@@ -169,6 +169,8 @@ typedef struct DnsEnt {
     f64 expires;
     Buf ech;
     bool h3;
+    OsAddr* alt;
+    size_t nalt;
     VEC(Conn*) wait;
 } DnsEnt;
 
@@ -179,33 +181,46 @@ typedef struct DnsJob {
     size_t n;
     OsLookup err;
     HttpsRr* rr;
-    u32 rr_priority;
-    Buf ech;
-    bool h3;
+    HttpsPick pick;
+    OsAddr alt[MAX_ADDRS];
+    size_t nalt;
 } DnsJob;
 
 /**
- * Resolve the host on a helper thread and keep the addresses, IPv4 and IPv6 interleaved.
+ * Look a name up at the system, IPv4 and IPv6 interleaved.
+ * @param host (const char*)
+ * @param out (OsAddr*) MAX_ADDRS
+ * @param n (size_t*)
+ * @return (OsLookup)
+ */
+static OsLookup look_up(const char* host, OsAddr* out, size_t* n) {
+    OsAddr all[4 * MAX_ADDRS];
+    size_t k, at[2] = {0};
+    OsLookup err = os_lookup(host, all, ARRAY_LEN(all), &k);
+
+    *n = 0;
+    for (int turn = 0, misses = 0; *n < MAX_ADDRS && misses < 2; turn ^= 1) {
+        while (at[turn] < k && (all[at[turn]].v6 == all[0].v6) != (turn == 0))
+            at[turn]++;
+        if (at[turn] >= k) {
+            misses++;
+            continue;
+        }
+        misses      = 0;
+        out[(*n)++] = all[at[turn]++];
+    }
+    return err;
+}
+
+/**
+ * Resolve the host on a helper thread and keep the addresses.
  * @param j (Job*)
  * @return (void)
  */
 static void dns_work(Job* j) {
     DnsJob* d = (DnsJob*)j;
-    OsAddr all[4 * MAX_ADDRS];
-    size_t n, at[2] = {0};
-    d->rr  = https_rr_ask(d->host);
-    d->err = os_lookup(d->host, all, ARRAY_LEN(all), &n);
-
-    for (int turn = 0, misses = 0; d->n < MAX_ADDRS && misses < 2; turn ^= 1) {
-        while (at[turn] < n && (all[at[turn]].v6 == all[0].v6) != (turn == 0))
-            at[turn]++;
-        if (at[turn] >= n) {
-            misses++;
-            continue;
-        }
-        misses       = 0;
-        d->a[d->n++] = all[at[turn]++];
-    }
+    d->rr     = d->pick.port ? https_rr_ask(d->pick.name) : NULL;
+    d->err    = look_up(d->host, d->a, &d->n);
 }
 
 /**
@@ -216,58 +231,80 @@ static void dns_work(Job* j) {
 static void dns_drop(Job* j) {
     DnsJob* d = (DnsJob*)j;
     https_rr_take(d->rr, 0, NULL, NULL);
-    buf_free(&d->ech);
+    buf_free(&d->pick.ech);
     free(d->key);
     free(d->host);
     free(d);
 }
 
 /**
- * Give a connection the addresses of a finished entry with its own port, or the error.
+ * Give a connection the addresses of a finished entry with its own port, or the error. An encrypted
+ * one goes where the HTTPS record says.
  * @param c (Conn*)
  * @param e (const DnsEnt*)
  * @return (void)
  */
 static void deliver(Conn* c, const DnsEnt* e) {
     OsAddr a[MAX_ADDRS];
-    for (size_t i = 0; i < e->n; i++) {
-        a[i]      = e->a[i];
+    c->moved           = e->nalt && c->tls && !c->g->proxy;
+    const OsAddr* from = c->moved ? e->alt : e->a;
+    size_t n           = c->moved ? e->nalt : e->n;
+    for (size_t i = 0; i < n; i++) {
+        a[i]      = from[i];
         a[i].port = (u16)conn_port(c);
     }
-    conn_dns_ready(c, a, e->n, e->n ? NULL : e->err);
+    conn_dns_ready(c, a, n, n ? NULL : e->err);
 }
 
 /**
- * Keep the keys in an HTTPS record unless a better record came before, and the word that HTTP/3 is
- * spoken (HttpsRrFn).
+ * Take a record into the choice (HttpsRrFn).
  * @param ud (void*) DnsJob
  * @param data (Str)
  * @return (void)
  */
-static void take_rr(void* ud, Str data) {
-    DnsJob* d = ud;
-    u32 priority;
-    Str ech;
-    bool h3;
-    if (!https_rr_read(data, str_c(d->host), 443, &priority, &ech, &h3))
-        return;
-    d->h3 |= h3;
-    if (!ech.n || (d->ech.n && priority >= d->rr_priority))
-        return;
-    d->rr_priority = priority;
-    d->ech.n       = 0;
-    buf_puts(&d->ech, ech);
-}
+static void take_rr(void* ud, Str data) { https_pick_add(&((DnsJob*)ud)->pick, data); }
 
 /**
- * Wait on a helper thread for the HTTPS record.
+ * Wait on a helper thread for the HTTPS record, follow its aliases and look up the endpoint it
+ * names.
  * @param j (Job*)
  * @return (void)
  */
 static void rr_work(Job* j) {
     DnsJob* d = (DnsJob*)j;
+    char at[HTTPS_NAME_MAX + 1];
     https_rr_take(d->rr, HTTPS_RR_WAIT, take_rr, d);
     d->rr = NULL;
+    while (https_pick_follow(&d->pick))
+        https_rr_take(https_rr_ask(d->pick.name), HTTPS_RR_WAIT, take_rr, d);
+    if (!https_pick_elsewhere(&d->pick, str_c(d->host), at))
+        return;
+    if (!dns_local_name(str_c(at)))
+        look_up(at, d->alt, &d->nalt);
+    if (!d->nalt) {
+        d->pick.ech.n = 0;
+        d->pick.h3    = false;
+    }
+}
+
+/**
+ * Keep what the HTTPS record says about an entry.
+ * @param e (DnsEnt*)
+ * @param ech (Str)
+ * @param h3 (bool)
+ * @param alt (const OsAddr*) of the endpoint, when it has another name
+ * @param n (size_t)
+ * @return (void)
+ */
+static void rr_keep(DnsEnt* e, Str ech, bool h3, const OsAddr* alt, size_t n) {
+    e->h3    = h3;
+    e->ech.n = 0;
+    buf_puts(&e->ech, ech);
+    free(e->alt);
+    e->nalt = n;
+    e->alt  = n ? xreallocarray(NULL, n, sizeof *alt) : NULL;
+    if (n)
+        memcpy(e->alt, alt, n * sizeof *alt);
 }
 
 /**
@@ -294,24 +331,47 @@ static void rr_finish(Net* n, Job* j) {
     rr_pump(n);
     DnsJob* d = (DnsJob*)j;
     DnsEnt* e = map_get(&n->dns, str_c(d->key));
-    if (e && !n->doh_on) {
-        Buf old = e->ech;
-        e->ech  = d->ech;
-        d->ech  = old;
-        e->h3   = d->h3;
-    }
+    if (e && !n->doh_on)
+        rr_keep(e, buf_str(&d->pick.ech), d->pick.h3, d->alt, d->nalt);
     dns_drop(j);
 }
 
 /**
- * Return the keys that the DNS has for encrypting a ClientHello to a host.
+ * Name the entry of the cache for a group: other ports than 443 have HTTPS records of their own.
+ * @param g (const Group*)
+ * @param b (Buf*) empty; gets the name, to be freed by the caller
+ * @return (Str)
+ */
+static Str ent_key(const Group* g, Buf* b) {
+    buf_puts(b, g->dns_key);
+    if (g->tls && !g->proxy && g->port != 443)
+        buf_printf(b, ":%d", g->port);
+    return buf_str(b);
+}
+
+/**
+ * Find the entry of the cache for a group.
  * @param n (Net*)
  * @param g (const Group*)
- * @return (Str) borrowed; empty when there are none or they have not come yet
+ * @return (DnsEnt*) or NULL
  */
-Str dns_ech(Net* n, const Group* g) {
-    const DnsEnt* e = map_get(&n->dns, g->dns_key);
-    return e && !g->proxy ? buf_str(&e->ech) : S("");
+static DnsEnt* ent_of(Net* n, const Group* g) {
+    Buf b     = {0};
+    DnsEnt* e = map_get(&n->dns, ent_key(g, &b));
+    buf_free(&b);
+    return e;
+}
+
+/**
+ * Return the keys that the DNS has for encrypting the ClientHello of a connection.
+ * @param n (Net*)
+ * @param c (const Conn*)
+ * @return (Str) borrowed; empty when there are none, they have not come yet or they belong to an
+ * endpoint that the connection does not go to
+ */
+Str dns_ech(Net* n, const Conn* c) {
+    const DnsEnt* e = ent_of(n, c->g);
+    return e && !c->g->proxy && (!e->nalt || c->moved) ? buf_str(&e->ech) : S("");
 }
 
 /**
@@ -321,7 +381,7 @@ Str dns_ech(Net* n, const Group* g) {
  * @return (bool) false as long as that is not known
  */
 bool dns_h3(Net* n, const Group* g) {
-    const DnsEnt* e = map_get(&n->dns, g->dns_key);
+    const DnsEnt* e = ent_of(n, g);
     return e && e->h3;
 }
 
@@ -345,11 +405,8 @@ void dns_answered(Net* n, Str key, const DnsAnswer* r) {
     e->err     = r->err;
     e->expires = e->stale ? 0 : now_ms() + (r->n ? r->ttl_ms : DNS_NEG_TTL);
     e->stale   = false;
-    if (!r->rr_unknown) {
-        e->h3    = r->h3;
-        e->ech.n = 0;
-        buf_puts(&e->ech, r->ech);
-    }
+    if (!r->rr_unknown)
+        rr_keep(e, r->ech, r->h3, r->alt, r->nalt);
     while (e->wait.n)
         deliver(vec_pop(&e->wait), e);
 }
@@ -434,6 +491,7 @@ static size_t literal_addrs(Net* n, Str host, OsAddr* a) {
  */
 static void ent_free(DnsEnt* e) {
     free(e->a);
+    free(e->alt);
     buf_free(&e->ech);
     vec_free(&e->wait);
     free(e);
@@ -468,8 +526,7 @@ void dns_expire(Net* n) {
             DnsEnt* e  = n->dns.ents[i].val;
             e->expires = 0;
             e->stale   = e->pending;
-            e->h3      = false;
-            e->ech.n   = 0;
+            rr_keep(e, S(""), false, NULL, 0);
         }
     dns_prune(n);
 }
@@ -489,7 +546,6 @@ void dns_wait(Net* n, Conn* c, Str host, int port) {
         return;
     }
     size_t k = doh_server_addrs(n, c->g, port, lit);
-    Str key  = c->g->dns_key;
     if (!k)
         k = literal_addrs(n, host, lit);
     if (n->insecure && str_starts(host, S("nonexistent.")) && k) {
@@ -502,8 +558,11 @@ void dns_wait(Net* n, Conn* c, Str host, int port) {
         conn_dns_ready(c, lit, k, NULL);
         return;
     }
+    Buf kb    = {0};
+    Str key   = ent_key(c->g, &kb);
     DnsEnt* e = map_get(&n->dns, key);
     if (e && !e->pending && e->expires > now_ms()) {
+        buf_free(&kb);
         deliver(c, e);
         return;
     }
@@ -514,18 +573,22 @@ void dns_wait(Net* n, Conn* c, Str host, int port) {
         map_set(&n->dns, key, e);
     }
     vec_push(&e->wait, c);
-    if (e->pending)
-        return;
-    e->pending = true;
-    if (doh_wanted(n, c->g)) {
-        doh_ask(n, key, host);
-        return;
+    if (!e->pending) {
+        int rr_port = c->g->tls ? c->g->port : 443;
+        e->pending  = true;
+        if (doh_wanted(n, c->g))
+            doh_ask(n, key, host, rr_port);
+        else {
+            DnsJob* d = xcalloc(1, sizeof *d);
+            d->key    = str_dupz(key);
+            d->j      = (Job){NULL, dns_work, dns_finish, dns_drop};
+            d->host   = str_dupz(host);
+            if (!c->g->proxy)
+                https_pick_begin(&d->pick, host, rr_port);
+            workers_push(n->workers, &d->j);
+        }
     }
-    DnsJob* d = xcalloc(1, sizeof *d);
-    d->key    = str_dupz(key);
-    d->j      = (Job){NULL, dns_work, dns_finish, dns_drop};
-    d->host   = str_dupz(host);
-    workers_push(n->workers, &d->j);
+    buf_free(&kb);
 }
 
 /**
@@ -535,7 +598,7 @@ void dns_wait(Net* n, Conn* c, Str host, int port) {
  * @return (void)
  */
 void dns_forget(Net* n, Conn* c) {
-    DnsEnt* e = map_get(&n->dns, c->g->dns_key);
+    DnsEnt* e = ent_of(n, c->g);
     if (e)
         for (size_t i = 0; i < e->wait.n; i++)
             if (e->wait.p[i] == c) {

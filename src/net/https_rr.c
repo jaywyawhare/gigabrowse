@@ -1,6 +1,6 @@
 #include "http.h"
 
-enum { TYPE_HTTPS = 65, NAME_MAX_BYTES = 255, FLAG_ANSWER = 0x8000, CODE_MASK = 15 };
+enum { TYPE_HTTPS = 65, FLAG_ANSWER = 0x8000, CODE_MASK = 15 };
 
 enum { KEY_MANDATORY, KEY_ALPN, KEY_NO_DEFAULT_ALPN, KEY_PORT, KEY_IPV4, KEY_ECH, KEY_IPV6 };
 
@@ -34,14 +34,12 @@ static bool take(Str* s, size_t n, Str* out) {
 }
 
 /**
- * Take the target name of a record and tell whether the addresses of host are its own.
+ * Take the target name of a record.
  * @param s (Str*)
- * @param host (Str)
- * @param same (bool*)
- * @return (bool) false when it is malformed
+ * @param name (char*) HTTPS_NAME_MAX + 1 bytes; empty for ".", which stands for the owner
+ * @return (bool) false when it is malformed or no host name
  */
-static bool take_target(Str* s, Str host, bool* same) {
-    char name[NAME_MAX_BYTES + 1];
+static bool take_target(Str* s, char* name) {
     size_t n = 0;
     Str label;
     for (;;) {
@@ -50,14 +48,18 @@ static bool take_target(Str* s, Str host, bool* same) {
         size_t len = (u8)label.p[0];
         if (!len)
             break;
-        if (len > 63 || n + len + 1 > NAME_MAX_BYTES || !take(s, len, &label))
+        if (len > 63 || n + len + 1 > HTTPS_NAME_MAX || !take(s, len, &label))
             return false;
+        for (size_t i = 0; i < len; i++)
+            if (!ch_alpha(label.p[i]) && !ch_digit(label.p[i]) && label.p[i] != '-' &&
+                label.p[i] != '_')
+                return false;
         if (n)
             name[n++] = '.';
         memcpy(name + n, label.p, len);
         n += len;
     }
-    *same = !n || str_ieq(str_n(name, n), host);
+    name[n] = 0;
     return true;
 }
 
@@ -91,24 +93,23 @@ static bool speaks_one(Str list, bool* h3) {
 }
 
 /**
- * Read an HTTPS record: which ECHConfigList it gives for connections to host:port, and whether
- * HTTP/3 is spoken there.
- * @param rr (Str) its data; borrowed by ech
- * @param host (Str)
- * @param port (int)
- * @param priority (u32*) lower is better
- * @param ech (Str*)
- * @param h3 (bool*)
- * @return (bool) false when it gives neither, is of no use for us or malformed
+ * Read an HTTPS record (RFC 9460): an alias, or which ECHConfigList it gives for connections to the
+ * origin's port, whether HTTP/3 is spoken and at which name.
+ * @param rr (Str) its data; borrowed by out
+ * @param port (int) of the origin
+ * @param out (HttpsRecord*) priority 0 is an alias to target
+ * @return (bool) false when it gives nothing, is of no use for us or malformed
  */
-bool https_rr_read(Str rr, Str host, int port, u32* priority, Str* ech, bool* h3) {
-    bool same, no_default = false, alpn = false;
+bool https_rr_read(Str rr, int port, HttpsRecord* out) {
+    bool no_default = false, alpn = false;
     u32 key, len, number;
     i64 last = -1;
-    *ech     = (Str){0};
-    *h3      = false;
-    if (!take16(&rr, priority) || !*priority || !take_target(&rr, host, &same) || !same)
+    out->ech = (Str){0};
+    out->h3  = false;
+    if (!take16(&rr, &out->priority) || !take_target(&rr, out->target))
         return false;
+    if (!out->priority)
+        return out->target[0] != 0;
     while (rr.n) {
         Str v;
         if (!take16(&rr, &key) || !take16(&rr, &len) || !take(&rr, len, &v) || (i64)key <= last)
@@ -117,15 +118,94 @@ bool https_rr_read(Str rr, Str host, int port, u32* priority, Str* ech, bool* h3
         if (key == KEY_MANDATORY && !knows_all(v))
             return false;
         if (key == KEY_ALPN)
-            alpn = speaks_one(v, h3);
+            alpn = speaks_one(v, &out->h3);
         if (key == KEY_NO_DEFAULT_ALPN)
             no_default = true;
         if (key == KEY_PORT && (!take16(&v, &number) || (int)number != port))
             return false;
         if (key == KEY_ECH)
-            *ech = v;
+            out->ech = v;
     }
-    return (ech->n || *h3) && (alpn || !no_default);
+    return (out->ech.n || out->h3) && (alpn || !no_default);
+}
+
+/**
+ * Begin to choose among the HTTPS records of an origin: at _port._https.host for other ports than
+ * 443.
+ * @param p (HttpsPick*) zeroed or freed of its keys
+ * @param host (Str)
+ * @param port (int)
+ * @return (void)
+ */
+void https_pick_begin(HttpsPick* p, Str host, int port) {
+    *p = (HttpsPick){.port = port};
+    if (port == 443)
+        snprintf(p->name, sizeof p->name, STR_FMT, STR_ARG(host));
+    else
+        snprintf(p->name, sizeof p->name, "_%d._https." STR_FMT, port, STR_ARG(host));
+}
+
+/**
+ * Take in a record of the name asked for: the best one with keys counts.
+ * @param p (HttpsPick*)
+ * @param rr (Str)
+ * @return (void)
+ */
+void https_pick_add(HttpsPick* p, Str rr) {
+    HttpsRecord r;
+    if (!https_rr_read(rr, p->port, &r))
+        return;
+    if (!r.priority) {
+        memcpy(p->alias, r.target, sizeof p->alias);
+        return;
+    }
+    bool same = p->got && str_ieq(str_c(p->target), str_c(r.target));
+    bool better =
+        !p->got || (r.ech.n && !p->ech.n) || (!r.ech.n == !p->ech.n && r.priority < p->priority);
+    if (!better) {
+        p->h3 |= same && r.h3;
+        return;
+    }
+    p->h3       = (same && p->h3) || r.h3;
+    p->got      = true;
+    p->priority = r.priority;
+    memcpy(p->target, r.target, sizeof p->target);
+    p->ech.n = 0;
+    buf_puts(&p->ech, r.ech);
+}
+
+/**
+ * Go on to the name that an alias gives, whose records then count alone.
+ * @param p (HttpsPick*)
+ * @return (bool) true: ask for the records of p->name
+ */
+bool https_pick_follow(HttpsPick* p) {
+    if (!p->alias[0])
+        return false;
+    p->got = p->h3 = false;
+    p->ech.n       = 0;
+    p->target[0]   = 0;
+    if (p->hops >= HTTPS_HOPS)
+        return false;
+    p->hops++;
+    memcpy(p->name, p->alias, sizeof p->alias);
+    p->alias[0] = 0;
+    return true;
+}
+
+/**
+ * Tell whether the chosen endpoint has another name than the origin.
+ * @param p (const HttpsPick*) after the last https_pick_follow
+ * @param host (Str) of the origin
+ * @param out (char*) HTTPS_NAME_MAX + 1 bytes: that name
+ * @return (bool)
+ */
+bool https_pick_elsewhere(const HttpsPick* p, Str host, char* out) {
+    const char* at = p->target[0] ? p->target : p->hops ? p->name : "";
+    if (p->alias[0] || !at[0] || str_ieq(str_c(at), host))
+        return false;
+    snprintf(out, HTTPS_NAME_MAX + 1, "%s", at);
+    return true;
 }
 
 /**

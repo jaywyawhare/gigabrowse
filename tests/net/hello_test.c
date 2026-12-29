@@ -1161,7 +1161,7 @@ static void test_records(void) {
         {S("\0\1\0\0\1\0\3\2h2\0\5\0\3abc"), "abc"},
         {S("\0\1\4a.b\0\0\0\5\0\3abc"), NULL},
         {S("\0\1\1a\4test\0\0\5\0\3abc"), "abc"},
-        {S("\0\1\1b\4test\0\0\5\0\3abc"), NULL},
+        {S("\0\1\1b\4test\0\0\5\0\3abc"), "abc"},
         {S("\0\0\0\0\5\0\3abc"), NULL},
         {S("\0\1\0"), NULL},
         {S("\0\1\0\0\5\0\4abc"), NULL},
@@ -1175,15 +1175,51 @@ static void test_records(void) {
     };
 
     for (size_t i = 0; i < ARRAY_LEN(t); i++) {
-        u32 priority;
-        Str ech;
-        bool h3, ok = https_rr_read(t[i].rr, S("a.test"), 443, &priority, &ech, &h3);
+        HttpsRecord r;
+        bool ok = https_rr_read(t[i].rr, 443, &r);
         CHECK(ok == (t[i].want != NULL));
         if (ok && t[i].want)
-            CHECK_STR(ech, str_c(t[i].want));
+            CHECK_STR(r.ech, str_c(t[i].want));
         for (size_t cut = 0; cut < t[i].rr.n; cut++)
-            https_rr_read(str_sub(t[i].rr, 0, cut), S("a.test"), 443, &priority, &ech, &h3);
+            https_rr_read(str_sub(t[i].rr, 0, cut), 443, &r);
     }
+}
+
+/**
+ * Check which name is asked for HTTPS records, where aliases and other endpoint names lead, and
+ * that a chain of aliases ends.
+ * @return (void)
+ */
+static void test_pick(void) {
+    HttpsPick p;
+    char at[HTTPS_NAME_MAX + 1];
+    https_pick_begin(&p, S("a.test"), 443);
+    CHECK_STR(str_c(p.name), S("a.test"));
+    https_pick_begin(&p, S("a.test"), 8443);
+    CHECK_STR(str_c(p.name), S("_8443._https.a.test"));
+    https_pick_add(&p, S("\0\1\0\0\5\0\3own"));
+    https_pick_add(&p, S("\0\0\1b\4test\0"));
+    CHECK(https_pick_follow(&p) && !p.ech.n);
+    CHECK_STR(str_c(p.name), S("b.test"));
+    CHECK(!https_pick_follow(&p));
+    CHECK(https_pick_elsewhere(&p, S("a.test"), at));
+    CHECK_STR(str_c(at), S("b.test"));
+    https_pick_add(&p, S("\0\2\1c\4test\0\0\5\0\3two"));
+    https_pick_add(&p, S("\0\1\1d\4test\0\0\5\0\3one"));
+    CHECK_STR(buf_str(&p.ech), S("one"));
+    CHECK(https_pick_elsewhere(&p, S("a.test"), at));
+    CHECK_STR(str_c(at), S("d.test"));
+    buf_free(&p.ech);
+
+    https_pick_begin(&p, S("a.test"), 443);
+    https_pick_add(&p, S("\0\1\0\0\5\0\3own"));
+    CHECK(!https_pick_follow(&p) && !https_pick_elsewhere(&p, S("a.test"), at));
+    int hops = 0;
+    do
+        https_pick_add(&p, S("\0\0\4loop\4test\0"));
+    while (https_pick_follow(&p) && ++hops < 100);
+    CHECK(hops == HTTPS_HOPS && !https_pick_elsewhere(&p, S("a.test"), at));
+    buf_free(&p.ech);
 }
 
 /**
@@ -1332,6 +1368,7 @@ int main(void) {
     test_small_hello(&cert);
     test_hammering(&cert);
     test_records();
+    test_pick();
     test_messages();
     test_headers();
     cert_free(&cert);

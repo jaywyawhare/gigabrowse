@@ -178,6 +178,7 @@ typedef enum { P_H1, P_H2, P_WS, P_H3 } Proto;
 
 struct Conn {
     bool small_hello;
+    bool moved;
     bool ech;
     bool ech_refused;
     u32 ech_round;
@@ -398,6 +399,8 @@ typedef struct DnsAnswer {
     Str ech;
     bool h3;
     bool rr_unknown;
+    const OsAddr* alt;
+    size_t nalt;
 } DnsAnswer;
 
 void dns_answered(Net* n, Str key, const DnsAnswer* r);
@@ -411,11 +414,11 @@ bool doh_wanted(const Net* n, const Group* g);
 bool dns_local_name(Str host);
 size_t doh_server_addrs(const Net* n, const Group* g, int port, OsAddr* out);
 bool doh_question(Str host, u32 type, Buf* out);
-void doh_ask(Net* n, Str key, Str host);
+void doh_ask(Net* n, Str key, Str host, int port);
 void doh_timers(Net* n, f64 now, f64* wake);
 void doh_free(Net* n);
 bool dns_h3(Net* n, const Group* g);
-Str dns_ech(Net* n, const Group* g);
+Str dns_ech(Net* n, const Conn* c);
 
 typedef struct HttpsRr HttpsRr;
 typedef void (*HttpsRrFn)(void* ud, Str data);
@@ -423,7 +426,31 @@ HttpsRr* https_rr_ask(const char* host);
 void https_rr_take(HttpsRr* q, int wait_ms, HttpsRrFn got, void* ud);
 void https_rr_message(Str msg, HttpsRrFn got, void* ud);
 bool dns_message(Str msg, u32 want, u32* code, u32* ttl, HttpsRrFn got, void* ud);
-bool https_rr_read(Str rr, Str host, int port, u32* priority, Str* ech, bool* h3);
+
+enum { HTTPS_NAME_MAX = 255, HTTPS_HOPS = 8 };
+
+typedef struct HttpsRecord {
+    u32 priority;
+    Str ech;
+    bool h3;
+    char target[HTTPS_NAME_MAX + 1];
+} HttpsRecord;
+
+typedef struct HttpsPick {
+    char name[HTTPS_NAME_MAX + 24];
+    char alias[HTTPS_NAME_MAX + 1];
+    char target[HTTPS_NAME_MAX + 1];
+    int hops, port;
+    u32 priority;
+    bool got, h3;
+    Buf ech;
+} HttpsPick;
+
+bool https_rr_read(Str rr, int port, HttpsRecord* out);
+void https_pick_begin(HttpsPick* p, Str host, int port);
+void https_pick_add(HttpsPick* p, Str rr);
+bool https_pick_follow(HttpsPick* p);
+bool https_pick_elsewhere(const HttpsPick* p, Str host, char* out);
 void conn_dns_ready(Conn* c, const OsAddr* a, size_t n, const char* err);
 
 typedef struct CacheEnt {

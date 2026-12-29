@@ -100,7 +100,8 @@ static int read_question(Str q, Buf* name) {
 
 /**
  * Write the answer to a question: names below missing.example do not exist, hidden.example has keys
- * that hide it, all others are on this machine.
+ * that hide it, all others are on this machine. alias.hidden.example is an alias and
+ * moved.hidden.example has its endpoint at another name; neither has addresses of its own.
  * @param q (Str)
  * @param o (Buf*)
  * @return (void)
@@ -112,7 +113,10 @@ static void answer(Str q, Buf* o) {
     bool none = str_ends(buf_str(&name), S("missing.example"));
     bool keys = str_ends(buf_str(&name), S("hidden.example"));
     atomic_fetch_add(&asked[type == A ? 0 : type == AAAA ? 1 : type == HTTPS ? 2 : 3], 1);
-    bool one = !none && (type == A || (type == HTTPS && keys));
+    bool alias = str_eq(buf_str(&name), S("alias.hidden.example"));
+    bool moved = str_eq(buf_str(&name), S("moved.hidden.example"));
+    keys |= str_eq(buf_str(&name), S("svc.target.example"));
+    bool one = !none && ((type == A && !alias && !moved) || (type == HTTPS && keys));
     put16(o, 0);
     put16(o, none ? 0x8183 : 0x8180);
     put16(o, 1);
@@ -123,8 +127,16 @@ static void answer(Str q, Buf* o) {
     buf_puts(o, str_sub(q, 12, end));
     if (one && type == A)
         put_record(o, A, ttl, S("\x7f\0\0\1"));
-    else if (one) {
-        buf_put(&rr, "\0\1\0\0\1\0\3\2h2\0\5", 12);
+    else if (one && alias) {
+        buf_put(&rr, "\0\0\3svc\6target\7example\0", 22);
+        put_record(o, HTTPS, ttl, buf_str(&rr));
+    } else if (one) {
+        buf_put(&rr, "\0\1", 2);
+        if (moved)
+            buf_put(&rr, "\3svc\6target\7example\0", 20);
+        else
+            buf_putc(&rr, 0);
+        buf_put(&rr, "\0\1\0\3\2h2\0\5", 9);
         put16(&rr, ech_list.n);
         buf_puts(&rr, buf_str(&ech_list));
         put_record(o, HTTPS, ttl, buf_str(&rr));
@@ -382,7 +394,8 @@ static void test_haste(Net* n, int names, int web) {
 static void serve_hidden(Peer* p) {
     char *inner = NULL, *outer = NULL;
     SCHECK(SSL_ech_get1_status(p->ssl, &inner, &outer) == SSL_ECH_STATUS_SUCCESS);
-    SCHECK(inner && outer && !strcmp(inner, "www.hidden.example") && !strcmp(outer, "cover.test"));
+    SCHECK(inner && outer && str_ends(str_c(inner), S(".hidden.example")) &&
+           !strcmp(outer, "cover.test"));
     OPENSSL_free(inner);
     OPENSSL_free(outer);
     serve_http(p);
@@ -456,18 +469,56 @@ static void test_hidden(Net* n, const Cert* ca) {
 }
 
 /**
+ * Load from an address whose site only answers a hello that hides its name.
+ * @param n (Net*)
+ * @param url (Str)
+ * @return (void)
+ */
+static void load_named(Net* n, Str url) {
+    Res r = load(n, url, S(""));
+    CHECK_STR(str_c(r.err), S(""));
+    CHECK_STR(buf_str(&r.body), S("hidden"));
+    res_free(&r);
+}
+
+/**
+ * Check that the name stays hidden on other ports, behind an alias and at an endpoint with another
+ * name, each from the first connection on.
+ * @param n (Net*)
+ * @param ca (const Cert*)
+ * @return (void)
+ */
+static void test_elsewhere(Net* n, const Cert* ca) {
+    Cert cert           = make_cert("e",
+                                    "DNS:port.hidden.example,DNS:alias.hidden.example,"
+                                    "DNS:moved.hidden.example",
+                                    ca, -3600, 3600);
+    OSSL_ECHSTORE* keys = make_keys();
+    SSL_CTX* ctx        = srv_ctx(&cert, NULL);
+    Srv s;
+    SSL_CTX_set1_echstore(ctx, keys);
+    srv_start(&s, serve_hidden, ctx);
+    atomic_store(&port_443, s.port);
+    load_named(n, U("https://port.hidden.example:%d/resp?body=hidden&h=Connection:close", s.port));
+    load_named(n, S("https://alias.hidden.example/resp?body=hidden&h=Connection:close"));
+    load_named(n, S("https://moved.hidden.example/resp?body=hidden&h=Connection:close"));
+    srv_stop(&s);
+    SSL_CTX_free(ctx);
+    OSSL_ECHSTORE_free(keys);
+    cert_free(&cert);
+}
+
+/**
  * Take a record of a message (HttpsRrFn).
  * @param ud (void*) counts bytes
  * @param d (Str)
  * @return (void)
  */
 static void eat(void* ud, Str d) {
-    u32 priority;
-    Str ech;
-    bool h3;
+    HttpsRecord r;
     *(size_t*)ud += d.n;
-    if (https_rr_read(d, S("www.hidden.example"), 443, &priority, &ech, &h3) && ech.n)
-        *(size_t*)ud += (u8)ech.p[ech.n - 1];
+    if (https_rr_read(d, 443, &r) && r.ech.n)
+        *(size_t*)ud += (u8)r.ech.p[r.ech.n - 1];
 }
 
 /**
@@ -528,8 +579,13 @@ int main(void) {
     test_question();
     test_lookups(n, web.port);
     test_failures(n, web.port);
-    if (!is_apart())
+    if (!is_apart()) {
         test_hidden(n, &ca);
+        buf_free(&ech_list);
+        test_elsewhere(n, &ca);
+    }
+    for (int i = 0; i < 4; i++)
+        atomic_store(&asked[i], 0);
     test_nowhere(n, web.port);
     test_haste(n, names.port, web.port);
     net_set_dns(n, U("https://localhost:%d/dns-query", names.port));

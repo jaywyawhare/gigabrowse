@@ -50,17 +50,18 @@ typedef struct DohPart {
 struct DohAsk {
     struct DohAsk* next;
     Str key, host;
-    DohPart part[3];
+    DohPart part[5];
     f64 began, addressed;
+    HttpsPick pick;
+    u32 ttl;
+    bool rr_heard, moved;
 };
 
 typedef struct Found {
     const struct DohAsk* ask;
     OsAddr a[2][MAX_EACH];
     size_t n[2];
-    u32 type, priority;
-    Str ech;
-    bool h3;
+    u32 type;
 } Found;
 
 /**
@@ -301,50 +302,72 @@ static void on_done(Xfer* x, const char* err) {
 }
 
 /**
+ * Send one question, in place of the one that part has asked before.
+ * @param n (Net*)
+ * @param p (DohPart*) not under way
+ * @param host (Str)
+ * @param type (u32)
+ * @return (void)
+ */
+static void part_ask(Net* n, DohPart* p, Str host, u32 type) {
+    static const XferOps ops  = {.headers = on_head, .data = on_data, .done = on_done};
+    const struct DohServer* s = n->doh;
+    if (p->x.net)
+        xfer_free(&p->x);
+    p->x       = (Xfer){0};
+    p->query.n = p->body.n = 0;
+    p->status              = 0;
+    p->ok                  = false;
+    p->type                = type;
+    p->over                = !s->host.n || !doh_question(host, type, &p->query);
+    n->pump                = true;
+    if (p->over)
+        return;
+    p->x = (Xfer){.ops       = &ops,
+                  .owner     = p,
+                  .method    = S("POST"),
+                  .scheme    = S("https"),
+                  .host      = s->host,
+                  .port      = s->port,
+                  .target    = s->target,
+                  .authority = s->authority,
+                  .partition = S(DOH_PARTITION),
+                  .proxy     = n->doh_proxy,
+                  .body      = buf_str(&p->query),
+                  .priority  = 1 << 20,
+                  .urgency   = 1};
+    char len[16];
+    snprintf(len, sizeof len, "%zu", p->query.n);
+    headers_add(&p->x.h, S("Content-Length"), str_c(len));
+    headers_add(&p->x.h, S("Accept"), S("application/dns-message"));
+    headers_add(&p->x.h, S("Content-Type"), S("application/dns-message"));
+    xfer_start(n, &p->x);
+}
+
+/**
  * Ask the chosen server for a name; dns_answered gets the result.
  * @param n (Net*)
  * @param key (Str) of the entry in the cache
  * @param host (Str)
+ * @param port (int) of the origin, for its HTTPS record
  * @return (void)
  */
-void doh_ask(Net* n, Str key, Str host) {
-    static const XferOps ops  = {.headers = on_head, .data = on_data, .done = on_done};
-    static const u32 types[]  = {TYPE_AAAA, TYPE_A, TYPE_HTTPS};
-    const struct DohServer* s = n->doh;
-    struct DohAsk* a          = xcalloc(1, sizeof *a);
-    a->next                   = n->doh_asks;
-    a->key                    = str_own(key);
-    a->host                   = str_own(host);
-    a->began                  = now_ms();
-    n->doh_asks               = a;
-    n->pump                   = true;
-    for (size_t i = 0; i < ARRAY_LEN(types); i++) {
-        DohPart* p = &a->part[i];
-        p->ask     = a;
-        p->type    = types[i];
-        p->over    = !s->host.n || !doh_question(host, types[i], &p->query);
-        if (p->over)
-            continue;
-        p->x = (Xfer){.ops       = &ops,
-                      .owner     = p,
-                      .method    = S("POST"),
-                      .scheme    = S("https"),
-                      .host      = s->host,
-                      .port      = s->port,
-                      .target    = s->target,
-                      .authority = s->authority,
-                      .partition = S(DOH_PARTITION),
-                      .proxy     = n->doh_proxy,
-                      .body      = buf_str(&p->query),
-                      .priority  = 1 << 20,
-                      .urgency   = 1};
-        char len[16];
-        snprintf(len, sizeof len, "%zu", p->query.n);
-        headers_add(&p->x.h, S("Content-Length"), str_c(len));
-        headers_add(&p->x.h, S("Accept"), S("application/dns-message"));
-        headers_add(&p->x.h, S("Content-Type"), S("application/dns-message"));
-        xfer_start(n, &p->x);
+void doh_ask(Net* n, Str key, Str host, int port) {
+    struct DohAsk* a = xcalloc(1, sizeof *a);
+    a->next          = n->doh_asks;
+    a->key           = str_own(key);
+    a->host          = str_own(host);
+    a->began         = now_ms();
+    a->ttl           = TTL_MOST_S;
+    n->doh_asks      = a;
+    https_pick_begin(&a->pick, host, port);
+    for (size_t i = 0; i < ARRAY_LEN(a->part); i++) {
+        a->part[i].ask  = a;
+        a->part[i].over = true;
     }
+    part_ask(n, &a->part[0], host, TYPE_AAAA);
+    part_ask(n, &a->part[1], host, TYPE_A);
+    part_ask(n, &a->part[2], str_c(a->pick.name), TYPE_HTTPS);
 }
 
 /**
@@ -366,7 +389,7 @@ void doh_proxy_changed(Net* n) {
 }
 
 /**
- * Take one record of an answer (HttpsRrFn).
+ * Take one address of an answer (HttpsRrFn).
  * @param ud (void*) Found
  * @param d (Str)
  * @return (void)
@@ -374,24 +397,76 @@ void doh_proxy_changed(Net* n) {
 static void on_record(void* ud, Str d) {
     Found* f = ud;
     int v4   = f->type == TYPE_A;
-    if (f->type == TYPE_HTTPS) {
-        u32 priority;
-        Str ech;
-        bool h3;
-        if (!https_rr_read(d, f->ask->host, 443, &priority, &ech, &h3))
-            return;
-        f->h3 |= h3;
-        if (ech.n && (!f->ech.n || priority < f->priority)) {
-            f->ech      = ech;
-            f->priority = priority;
-        }
-        return;
-    }
     if (d.n != (v4 ? 4u : 16u) || f->n[v4] == MAX_EACH)
         return;
     OsAddr* a = &f->a[v4][f->n[v4]++];
     *a        = (OsAddr){.v6 = !v4};
     memcpy(a->ip, d.p, d.n);
+}
+
+/**
+ * Take one HTTPS record of an answer (HttpsRrFn).
+ * @param ud (void*) HttpsPick
+ * @param d (Str)
+ * @return (void)
+ */
+static void on_https(void* ud, Str d) { https_pick_add(ud, d); }
+
+/**
+ * Go on once an HTTPS record is there: follow an alias, or ask for the addresses of the endpoint.
+ * @param n (Net*)
+ * @param a (struct DohAsk*)
+ * @return (bool) true: nothing more is to be waited for
+ */
+static bool step(Net* n, struct DohAsk* a) {
+    if (a->moved)
+        return a->part[3].over && a->part[4].over;
+    DohPart* p = &a->part[2];
+    u32 code   = 0;
+    char at[HTTPS_NAME_MAX + 1];
+    if (!p->over)
+        return false;
+    a->rr_heard = p->ok &&
+                  dns_message(buf_str(&p->body), TYPE_HTTPS, &code, &a->ttl, on_https, &a->pick) &&
+                  (!code || code == NO_NAME);
+    if (!a->rr_heard)
+        return true;
+    if (https_pick_follow(&a->pick)) {
+        a->rr_heard = false;
+        part_ask(n, p, str_c(a->pick.name), TYPE_HTTPS);
+        return false;
+    }
+    if (!https_pick_elsewhere(&a->pick, a->host, at) || dns_local_name(str_c(at)))
+        return true;
+    a->moved = true;
+    part_ask(n, &a->part[3], str_c(at), TYPE_AAAA);
+    part_ask(n, &a->part[4], str_c(at), TYPE_A);
+    return false;
+}
+
+/**
+ * Read the addresses in the answers about one name, IPv4 and IPv6 interleaved.
+ * @param a (struct DohAsk*)
+ * @param first (size_t) of its two parts
+ * @param out (OsAddr*) 2 * MAX_EACH
+ * @param heard (bool*) set when an answer says what there is
+ * @return (size_t)
+ */
+static size_t addresses(struct DohAsk* a, size_t first, OsAddr* out, bool* heard) {
+    Found f  = {.ask = a};
+    size_t k = 0;
+    for (size_t i = first; i < first + 2; i++) {
+        DohPart* p = &a->part[i];
+        u32 code   = 0;
+        f.type     = p->type;
+        if (p->ok && dns_message(buf_str(&p->body), p->type, &code, &a->ttl, on_record, &f))
+            *heard |= !code || code == NO_NAME;
+    }
+    for (size_t i = 0; i < MAX_EACH; i++)
+        for (int v = 0; v < 2; v++)
+            if (i < f.n[v])
+                out[k++] = f.a[v][i];
+    return k;
 }
 
 /**
@@ -401,34 +476,30 @@ static void on_record(void* ud, Str d) {
  * @return (void)
  */
 static void conclude(Net* n, struct DohAsk* a) {
-    Found f    = {.ask = a};
-    u32 ttl    = TTL_MOST_S;
-    bool heard = false, rr_heard = false;
-    OsAddr all[2 * MAX_EACH];
-    size_t k = 0;
-    for (size_t i = 0; i < ARRAY_LEN(a->part); i++) {
-        DohPart* p = &a->part[i];
-        u32 code   = 0;
-        f.type     = p->type;
-        if (!p->ok || !dns_message(buf_str(&p->body), p->type, &code, &ttl, on_record, &f))
-            continue;
-        bool said = !code || code == NO_NAME;
-        heard |= p->type != TYPE_HTTPS && said;
-        rr_heard |= p->type == TYPE_HTTPS && said;
+    OsAddr all[2 * MAX_EACH], alt[2 * MAX_EACH];
+    bool heard = false, alt_heard = false, pending = a->pick.alias[0] || !a->rr_heard;
+    size_t k = addresses(a, 0, all, &heard), m = 0;
+    Str ech = buf_str(&a->pick.ech);
+    bool h3 = a->pick.h3;
+    if (a->moved) {
+        m = addresses(a, 3, alt, &alt_heard);
+        if (!m) {
+            ech     = S("");
+            h3      = false;
+            pending = !alt_heard;
+        }
     }
-    for (size_t i = 0; i < MAX_EACH; i++)
-        for (int v = 0; v < 2; v++)
-            if (i < f.n[v])
-                all[k++] = f.a[v][i];
     dns_answered(n, a->key,
                  &(DnsAnswer){.a          = all,
                               .n          = k,
                               .err        = heard ? "dns: host not found"
                                                   : "dns: the encrypted name server did not answer",
-                              .ttl_ms     = MAX(ttl, (u32)TTL_LEAST_S) * 1000.0,
-                              .ech        = f.ech,
-                              .h3         = f.h3,
-                              .rr_unknown = !rr_heard});
+                              .ttl_ms     = MAX(a->ttl, (u32)TTL_LEAST_S) * 1000.0,
+                              .ech        = ech,
+                              .h3         = h3,
+                              .alt        = alt,
+                              .nalt       = m,
+                              .rr_unknown = pending});
 }
 
 /**
@@ -445,6 +516,7 @@ static void ask_free(struct DohAsk* a) {
     }
     str_free(&a->key);
     str_free(&a->host);
+    buf_free(&a->pick.ech);
     free(a);
 }
 
@@ -460,11 +532,12 @@ void doh_timers(Net* n, f64 now, f64* wake) {
     for (struct DohAsk** p = &n->doh_asks; *p;) {
         struct DohAsk* a = *p;
         bool addressed   = a->part[0].over && a->part[1].over;
+        bool done        = step(n, a);
         if (addressed && !a->addressed)
             a->addressed = now;
         f64 until =
             MIN(a->began + ASK_LIMIT_MS, addressed ? a->addressed + KEYS_WAIT_MS : INFINITY);
-        if ((addressed && a->part[2].over) || now >= until) {
+        if ((addressed && done) || now >= until) {
             *p      = a->next;
             a->next = ready;
             ready   = a;

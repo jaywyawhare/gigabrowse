@@ -240,7 +240,7 @@ void offer_connection(Conn* c) {
     c->ech_round = g->ech_round;
     if (now_ms() < g->ech_off_until)
         return;
-    Str keys          = g->port == 443 ? dns_ech(c->net, g) : S("");
+    Str keys          = dns_ech(c->net, c);
     OSSL_ECHSTORE* es = g->ech ? g->ech : read_keys(keys);
     c->ech            = es && SSL_set1_echstore(c->ssl, es) == 1;
     if (es != g->ech)
