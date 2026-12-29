@@ -26,7 +26,7 @@ What the browser does, mostly on macOS. Keys: [SHORTCUTS.md](SHORTCUTS.md). Gaps
 - Strips tracking parameters, limits referrers, partitions third-party storage, sends `Sec-GPC`, tries https first. Optional https-only mode, encrypted DNS and proxy settings, proxy scripts included.
 - The browser contacts no server of its own accord, unless you allowed a site to push (`tests/shell/test_quiet.c`).
 - Site questions (location, camera and so on) are answered per visit, session or always; `about:permissions` takes answers back.
-- A page of the internet asks before it reaches your local network or this computer.
+- A page of the internet asks before it loads from or sends to your local network or this computer; one that came over plain http is refused. Not asked about: see [LIMITS.md](LIMITS.md).
 - Details: [PRIVACY.md](PRIVACY.md).
 
 ## Passwords and forms

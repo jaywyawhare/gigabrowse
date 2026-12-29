@@ -61,7 +61,7 @@ A proxy set in the system (HTTP or SOCKS 5) is used for everything. Settings > P
 - **Proxy scripts (PAC)** are followed on macOS, Windows and KDE; other Linux desktops run them themselves. A script is fetched without proxy and cookies, every hour, and runs in a confined process without files or network (`src/sandbox/pac.c`), 2 seconds and 64 MB at most. It hears scheme, host and port, never the rest. The names it asks for go to the system's name server, unless encrypted DNS is on.
 - **Linux:** environment variables count first, then KDE's settings, then the desktop portal, which hears scheme and host. No desktop or no portal means no proxy.
 - **Windows:** automatic detection searches the network for a script for up to 10 seconds, again every 5 minutes. Finding none means no proxy.
-- Not supported: TLS proxies (left out when a script names one), SOCKS 4, Digest, NTLM, Kerberos.
+- Not supported: TLS proxies (left out when a script names one; if it then names no other proxy, the request stops, also before a `DIRECT`), SOCKS 4, Digest, NTLM, Kerberos.
 
 ## Certificates
 
