@@ -1871,6 +1871,12 @@ void nav_go(Page* p, Page* from, Str url, HistMode m) {
     }
     if (m == HIST_PUSH || m == HIST_REPLACE)
         nav_tidy(p, from != NULL, &u);
+    if (from == p && p->v->is_error && str_eq(u.scheme, S("file")) &&
+        str_eq(p->v->url.href, u.href)) {
+        history_retry(p);
+        url_free(&u);
+        return;
+    }
     if ((!from || may_go(p, from, u.href)) &&
         !nav_outside(p, from, from ? page_origin(from) : S(""), u.href, 0)) {
         if (!str_eq(u.scheme, S("javascript"))) {

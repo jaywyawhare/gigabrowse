@@ -155,6 +155,7 @@ void login_hide(Str url, Buf* out);
 bool login_ask(Nav* n);
 int page_ask(Page* p, int kind, Str msg, Str deflt, Buf* out);
 void history_load(Page* p);
+void history_retry(Page* p);
 
 const Color* waking_ground(const Page* p);
 const Url* waking_from(const Page* p);

@@ -1511,7 +1511,8 @@ void pages_error(Page* pg, Document* d, Str url, Str err) {
         say(m, T_p, "dim", host);
     say(m, T_p, NULL, str_c(t->why));
     Element* b = add(m, T_p, "buttons");
-    link_to(b, "btn", url, t == troubles ? S("Reload") : S("Try Again"));
+    if (!str_starts(err, S("blocked: file")))
+        link_to(b, "btn", url, t == troubles ? S("Reload") : S("Try Again"));
     kept_offer(b, url);
     if (t->plain && str_starts(url, S("https://"))) {
         Buf plain = {0};

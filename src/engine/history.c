@@ -833,6 +833,14 @@ void page_reload(Page* p, bool bypass) {
 }
 
 /**
+ * Load the current entry again for the user who asks from the error page itself, which has no
+ * origin that could reach it by a link.
+ * @param p (Page*)
+ * @return (void)
+ */
+void history_retry(Page* p) { load_entry(p, p->cur, HIST_RELOAD, CACHE_NO_CACHE, false); }
+
+/**
  * Load the current entry as if the user had come back to it.
  * @param p (Page*)
  * @return (void)
