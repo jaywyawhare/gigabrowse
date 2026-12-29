@@ -847,6 +847,9 @@ static void test_script(void) {
         CHECK(all[i].out < 0 || is_apart() || strstr(all[i].says ? all[i].says : "", "missing") ||
               d.asked == c.asked);
         CHECK(net_scripts_work() == (all[i].says != NULL));
+        NetGate* gate = net_gate(n);
+        CHECK(net_gate_shut(gate));
+        net_gate_drop(gate);
         CHECK_STR(str_c(script_heard),
                   U("https://pac%zu.t.example:%d/ pac%zu.t.example", i, tls.port, i));
         net_free(n);
