@@ -98,6 +98,14 @@ int main(void) {
     page_run(p, 3000);
     eval(p, "document.childNodes.length", "0");
     CHECK(!log_.n);
+    words_use(S("ar"));
+    page_navigate(p, S("about:version"));
+    page_run(p, 3000);
+    eval(p,
+         "(s => document.documentElement.dir+s.paddingLeft+s.paddingRight)(getComputedStyle("
+         "document.querySelector('td')))",
+         "rtl24px0px");
+    words_use(S("en"));
     page_load_html(
         p, S("<style>p::after{content:'x'}b{display:inline-block;float:left}</style><p><b>"),
         S("https://t.example/"));
