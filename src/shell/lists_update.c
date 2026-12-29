@@ -12,6 +12,9 @@
 #define LOOK_AGAIN 300.
 #define FIRST_WAIT 25e3
 #define STALE (30 * DAY)
+#define GROWTH_SPARE (1u << 20)
+#define VALIDATOR_MAX 200
+#define AGENT "Mozilla/5.0"
 
 #define UASSETS "https://ublockorigin.github.io/uAssets/"
 #define ADGUARD "https://filters.adtidy.org/extension/ublock/filters/"
@@ -48,6 +51,13 @@ static const ListSource sources[] = {
 
 enum { SOURCES = ARRAY_LEN(sources) };
 
+typedef struct Seen {
+    f64 tried;
+    char *etag, *modified;
+} Seen;
+
+static const char* g_mirror;
+
 static struct {
     f64 due[SOURCES];
     bool known;
@@ -61,6 +71,9 @@ static struct {
     int status;
     bool pending, too_long;
     char* error;
+    Buf url;
+    bool read, asked_new;
+    Seen seen[SOURCES], fresh[SOURCES];
 } g_up;
 
 /**
@@ -89,6 +102,96 @@ const ListSource* lists_source_of(Str file) {
  */
 bool lists_wanted(const ListSource* s) {
     return s->group == LIST_BASE || map_has(&app_home()->prof.set.list_extras, str_c(s->file));
+}
+
+/**
+ * Have the lists fetched from another place, for a test with a server of its own.
+ * @param base (const char*) the address before the name of the file, kept; NULL: their own
+ * @return (void)
+ */
+void lists_mirror(const char* base) { g_mirror = base; }
+
+/**
+ * Return the address of a list.
+ * @param i (int)
+ * @return (Str) borrowed until the next call
+ */
+static Str list_url(int i) {
+    g_up.url.n = 0;
+    buf_printf(&g_up.url, "%s%s", g_mirror ? g_mirror : sources[i].url,
+               g_mirror ? sources[i].file : "");
+    return buf_str(&g_up.url);
+}
+
+/**
+ * Forget the validators of an answer.
+ * @param s (Seen*)
+ * @return (void)
+ */
+static void seen_drop(Seen* s) {
+    free(s->etag);
+    free(s->modified);
+    s->etag = s->modified = NULL;
+}
+
+/**
+ * Take the part of a text up to a mark, and move behind it.
+ * @param rest (Str*)
+ * @param mark (char)
+ * @return (Str)
+ */
+static Str cut(Str* rest, char mark) {
+    const ptrdiff_t e = str_find_ch(*rest, mark);
+    const Str out     = str_sub(*rest, 0, e < 0 ? rest->n : (size_t)e);
+    *rest             = str_sub(*rest, out.n + 1, rest->n);
+    return out;
+}
+
+/**
+ * Read when each list was last asked for, and what its server said of it then.
+ * @return (void)
+ */
+static void seen_read(void) {
+    char path[PATH_MAX];
+    Buf b = {0};
+    if (g_up.read || !lists_path(path, "fetched"))
+        return;
+    g_up.read = true;
+    file_read(path, &b);
+    for (Str rest = buf_str(&b); rest.n;) {
+        Str line            = cut(&rest, '\n');
+        const ListSource* s = lists_source_of(cut(&line, '\t'));
+        if (!s)
+            continue;
+        Seen* to = &g_up.seen[s - sources];
+        for (Str digits = cut(&line, '\t'); digits.n && digits.p[0] >= '0' && digits.p[0] <= '9';
+             digits     = str_sub(digits, 1, digits.n))
+            to->tried = to->tried * 10 + (digits.p[0] - '0');
+        set_z(&to->etag, cut(&line, '\t'));
+        set_z(&to->modified, line);
+    }
+    buf_free(&b);
+}
+
+/**
+ * Write what seen_read reads, in place of what was there.
+ * @return (void)
+ */
+static void seen_write(void) {
+    char path[PATH_MAX], part[PATH_MAX], dir[PATH_MAX];
+    Buf b = {0};
+    if (!lists_path(dir, "") || !lists_path(path, "fetched") || !lists_path(part, "fetched.part"))
+        return;
+    for (int i = 0; i < SOURCES; i++) {
+        const Seen* s = &g_up.seen[i];
+        if (s->tried > 0 || s->etag || s->modified)
+            buf_printf(&b, "%s\t%.0f\t%s\t%s\n", sources[i].file, s->tried, s->etag ? s->etag : "",
+                       s->modified ? s->modified : "");
+    }
+    os_make_dir(dir);
+    if (!file_write(part, buf_str(&b)) || !os_rename(part, path))
+        os_remove(part);
+    buf_free(&b);
 }
 
 /**
@@ -131,6 +234,27 @@ static bool checksum_right(Str text) {
 }
 
 /**
+ * Tell whether a text reads like rules: UTF-8 without zeros, and few lines that look like a page or
+ * like prose.
+ * @param text (Str)
+ * @return (bool) false also when there is no rule at all
+ */
+static bool mostly_rules(Str text) {
+    size_t rules = 0, odd = 0;
+    if (memchr(text.p, 0, text.n) || !utf8_valid(text))
+        return false;
+    for (Str rest = text; rest.n;) {
+        const Str line = str_trim(cut(&rest, '\n'));
+        if (!line.n || line.p[0] == '!' || line.p[0] == '[')
+            continue;
+        rules++;
+        odd += line.p[0] == '<' || (str_find_ch(line, ' ') >= 0 && str_find_ch(line, '#') < 0 &&
+                                    str_find_ch(line, '$') < 0);
+    }
+    return rules && odd * 4 <= rules;
+}
+
+/**
  * Tell whether a text can be the list that a source says it is.
  * @param s (const ListSource*) or NULL
  * @param text (Str)
@@ -139,7 +263,7 @@ static bool checksum_right(Str text) {
 bool lists_plausible(const ListSource* s, Str text) {
     const Str head = str_sub(text, 0, 1024);
     const bool is  = str_find(head, S("[Adblock")) >= 0 || str_starts(head, S("! Title:"));
-    return is && text.n && (text.p[0] == '[' || text.p[0] == '!') &&
+    return is && text.n && (text.p[0] == '[' || text.p[0] == '!') && mostly_rules(text) &&
            (!s || !s->checked || checksum_right(text));
 }
 
@@ -160,6 +284,21 @@ static f64 file_age(int i, size_t* size) {
 }
 
 /**
+ * Keep what a server says of its list, if it can be written in a line.
+ * @param out (char**)
+ * @param h (const Headers*)
+ * @param name (Str)
+ * @return (void)
+ */
+static void keep_validator(char** out, const Headers* h, Str name) {
+    const Str v = headers_get(h, name);
+    free(*out);
+    *out = v.n && v.n <= VALIDATOR_MAX && str_find_ch(v, '\t') < 0 && str_find_ch(v, '\n') < 0
+               ? str_dupz(v)
+               : NULL;
+}
+
+/**
  * Fetch: keep the status; an answer without encryption or from another host counts as none.
  * @param ud (void*)
  * @param r (const NetResponse*)
@@ -167,9 +306,14 @@ static f64 file_age(int i, size_t* size) {
  */
 static void on_headers(void* ud, const NetResponse* r) {
     UNUSED(ud);
-    const bool from_it = str_eq(r->raw_url.scheme, S("https")) &&
-                         str_eq(r->raw_url.host, url_host_of(str_c(sources[g_up.at - 1].url)));
-    g_up.status        = from_it ? r->raw_status : -1;
+    const int i   = g_up.at - 1;
+    const Str url = list_url(i);
+    const bool from_it =
+        str_eq(r->raw_url.scheme, str_starts(url, S("https:")) ? S("https") : S("http")) &&
+        str_eq(r->raw_url.host, url_host_of(url));
+    g_up.status = from_it ? r->raw_status : -1;
+    keep_validator(&g_up.fresh[i].etag, &r->raw_headers, S("ETag"));
+    keep_validator(&g_up.fresh[i].modified, &r->raw_headers, S("last-modified"));
 }
 
 /**
@@ -202,13 +346,27 @@ static void on_done(void* ud, const char* err) {
 }
 
 /**
- * Begin with a list.
+ * Begin with a list: nothing is sent that tells who asks, and only what changed is wanted.
  * @param i (int)
  * @return (void)
  */
 static void fetch_list(int i) {
+    seen_read();
+    Seen* s = &g_up.seen[i];
+    size_t size;
+    Headers h = {0};
+    headers_add(&h, S("user-agent"), S(AGENT));
+    g_up.asked_new = file_age(i, &size) > 0 && (s->etag || s->modified);
+    if (g_up.asked_new && s->etag && *s->etag)
+        headers_add(&h, S("if-none-match"), str_c(s->etag));
+    if (g_up.asked_new && s->modified && *s->modified)
+        headers_add(&h, S("if-modified-since"), str_c(s->modified));
+    s->tried = wall_ms();
+    seen_write();
+    seen_drop(&g_up.fresh[i]);
     NetFetch q      = {.method    = S("GET"),
-                       .url       = str_c(sources[i].url),
+                       .url       = list_url(i),
+                       .headers   = &h,
                        .mode      = MODE_NO_CORS,
                        .cred      = CRED_OMIT,
                        .cache     = CACHE_NO_STORE,
@@ -223,6 +381,7 @@ static void fetch_list(int i) {
     g_up.status     = -1;
     g_up.got[i].n   = 0;
     NetRequest* r   = net_fetch(browser_net(app.b), &q, &cb);
+    headers_free(&h);
     if (g_up.pending)
         g_up.req = r;
     if (!r)
@@ -230,36 +389,53 @@ static void fetch_list(int i) {
 }
 
 /**
+ * Tell why what came cannot take the place of the list there is.
+ * @param i (int)
+ * @return (const char*) NULL when it can
+ */
+static const char* list_trouble(int i) {
+    const Buf* b = &g_up.got[i];
+    size_t old;
+    const f64 when = file_age(i, &old);
+    if (g_up.status < 0)
+        return "No connection to";
+    if (g_up.status == 304 && g_up.asked_new)
+        return NULL;
+    if (g_up.status != 200 || g_up.too_long)
+        return "There is no usable list at";
+    const bool odd_size =
+        old && wall_ms() - when < STALE && (b->n < old / 3 || b->n > old * 4 + GROWTH_SPARE);
+    return !lists_plausible(&sources[i], buf_str(b)) || odd_size
+               ? "The list made no sense that came from"
+               : NULL;
+}
+
+/**
  * Look at what came for the list in hand, and set the time of its next turn.
  * @return (void)
  */
 static void list_end(void) {
-    const int i         = g_up.at - 1;
-    const char* trouble = NULL;
-    Buf* b              = &g_up.got[i];
-    size_t old;
-    const f64 now = wall_ms(), when = file_age(i, &old);
+    const int i = g_up.at - 1;
     if (g_up.req)
         net_cancel(g_up.req);
-    g_up.req     = NULL;
-    g_up.pending = false;
-    if (g_up.status < 0)
-        trouble = "No connection to";
-    else if (g_up.status != 200 || g_up.too_long)
-        trouble = "There is no usable list at";
-    else if (!lists_plausible(&sources[i], buf_str(b)) || (b->n < old / 3 && now - when < STALE))
-        trouble = "The list made no sense that came from";
+    g_up.req            = NULL;
+    g_up.pending        = false;
+    const char* trouble = list_trouble(i);
     if (trouble) {
         Buf why       = {0};
-        const Str who = url_host_of(str_c(sources[i].url));
-        buf_free(b);
+        const Str who = url_host_of(list_url(i));
+        buf_free(&g_up.got[i]);
         buf_printf(&why, "%s " STR_FMT ".", tr(trouble), STR_ARG(who));
         set_z(&g_up.error, buf_str(&why));
         buf_free(&why);
+    } else if (g_up.status == 304) {
+        char path[PATH_MAX];
+        if (lists_path(path, sources[i].file))
+            os_touch(path);
     }
     g_up.at        = 0;
     g_up.wanted[i] = false;
-    g_up.due[i]    = now + (trouble ? HOUR : sources[i].days * DAY);
+    g_up.due[i]    = wall_ms() + (trouble ? DAY : sources[i].days * DAY);
 }
 
 /**
@@ -269,10 +445,16 @@ static void list_end(void) {
 static void round_end(void) {
     int n = 0;
     for (int i = 0; i < SOURCES; i++) {
-        if (g_up.got[i].n)
-            n += lists_accept(sources[i].file, buf_str(&g_up.got[i]));
+        if (g_up.got[i].n && lists_accept(sources[i].file, buf_str(&g_up.got[i]))) {
+            seen_drop(&g_up.seen[i]);
+            g_up.seen[i].etag     = g_up.fresh[i].etag;
+            g_up.seen[i].modified = g_up.fresh[i].modified;
+            g_up.fresh[i]         = (Seen){0};
+            n++;
+        }
         buf_free(&g_up.got[i]);
     }
+    seen_write();
     const bool bad = g_up.error && *g_up.error;
     if (g_up.loud && app_front())
         win_toast(app_front(), bad ? g_up.error : "Filter lists updated", 0);
@@ -283,14 +465,16 @@ static void round_end(void) {
 }
 
 /**
- * Work out when each list is due, from the age of its file.
+ * Work out when each list is due: from the age of its file, and never within a day of the last try.
  * @return (void)
  */
 static void dates_read(void) {
     size_t size;
+    seen_read();
     for (int i = 0; i < SOURCES; i++) {
-        const f64 when = file_age(i, &size);
-        g_up.due[i]    = when > 0 ? MIN(when, wall_ms()) + sources[i].days * DAY : 0;
+        const f64 when = file_age(i, &size), tried = g_up.seen[i].tried, now = wall_ms();
+        const f64 by_file = when > 0 ? MIN(when, now) + sources[i].days * DAY : 0;
+        g_up.due[i]       = MAX(by_file, tried > 0 ? MIN(tried, now) + DAY : 0);
     }
     g_up.known = true;
 }
@@ -356,6 +540,9 @@ void lists_agree(bool on) {
     profile_save_settings(p);
     if (on) {
         set_z(&g_up.error, S(""));
+        seen_read();
+        for (int i = 0; i < SOURCES; i++)
+            g_up.seen[i].tried = 0;
         dates_read();
         g_up.loud = true;
     } else
@@ -420,8 +607,12 @@ Str lists_state(bool* busy) {
 void lists_stop(void) {
     if (g_up.req)
         net_cancel(g_up.req);
-    for (int i = 0; i < SOURCES; i++)
+    for (int i = 0; i < SOURCES; i++) {
         buf_free(&g_up.got[i]);
+        seen_drop(&g_up.seen[i]);
+        seen_drop(&g_up.fresh[i]);
+    }
+    buf_free(&g_up.url);
     free(g_up.error);
     memset(&g_up, 0, sizeof g_up);
 }

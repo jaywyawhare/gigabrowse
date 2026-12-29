@@ -19,6 +19,10 @@ A server that looks closely can still tell us apart:
 
 Six of the fifteen ciphers are old, because the browser we name offers them. Four of those six do not protect a recording if the server key leaks later. RC4, 3DES, finite field Diffie-Hellman, TLS 1.0 and 1.1 are not offered.
 
+## Filter lists
+
+The larger lists are fetched only after you turn on "Fetch filter lists and keep them up to date" in the settings, or press the button there. Only the lists that are on are asked for, each from its own address (easylist.to, ublockorigin.github.io, filters.adtidy.org, easylist-downloads.adblockplus.org), at most once a day by itself; "Update Now" asks at once. A request has no cookies, no referrer and a user agent that says only `Mozilla/5.0`, and asks for the list only if it has changed (`If-None-Match`, `If-Modified-Since`). If you turned on Global Privacy Control, it is sent too. A download that fails, is over 32 MB, does not read like a filter list, or is less than a third or more than four times (and 1 MB) the size of a recent one is dropped, and the old list stays.
+
 ## Short links
 
 Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_short`, `src/net/signals.c`) knows where it leads, so it is still visited. While trackers are blocked, a tab that opens one sends it no cookies and no referrer, and keeps no cookie it answers with. It still sees your IP address and which link. Short links loaded as parts of a page, and shorteners that are not in the list, are asked as any site.

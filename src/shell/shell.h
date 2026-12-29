@@ -1891,6 +1891,7 @@ bool lists_plausible(const ListSource* s, Str text);
 void lists_agree(bool on);
 void lists_want(ListGroup group, Str file, bool on);
 void lists_update(void);
+void lists_mirror(const char* base);
 f64 lists_pump(void);
 Str lists_state(bool* busy);
 void lists_stop(void);
