@@ -877,6 +877,13 @@ void page_inject_sheet(Page* p, struct Sheet* s, bool user) {}
 bool page_rests(Page* p) { return false; }
 
 /**
+ * Tell that no page keeps the pace of its timers.
+ * @param p (Page*)
+ * @return (bool)
+ */
+bool page_keeps_pace(Page* p) { return false; }
+
+/**
  * Return the page: there are no frames.
  * @param p (Page*)
  * @return (Page*)

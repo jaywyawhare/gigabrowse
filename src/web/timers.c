@@ -237,13 +237,15 @@ static void drop_stale(Web* w) {
 
 /**
  * Return when a timer runs: in a tab that is loaded and out of sight, at full
- * seconds only, unless it plays something.
+ * seconds only, unless it plays something or holds a call, in any of its frames.
  * @param w (Web*)
  * @param due (f64) now_ms() time
  * @return (f64)
  */
 static f64 runs_at(Web* w, f64 due) {
-    return page_rests(w->page) && !web_av_live(w) ? ceil(due / 1000) * 1000 : due;
+    return page_rests(w->page) && !web_av_live(w) && !page_keeps_pace(w->page)
+               ? ceil(due / 1000) * 1000
+               : due;
 }
 
 /**

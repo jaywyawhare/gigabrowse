@@ -44,8 +44,8 @@ static const IpcMessage messages[] = {
         BITS(FmView, dpr), BITS(FmView, zoom), BITS(FmView, text), IPC_NUM(FmView, darken, 1),
         IPC_NUM(FmView, dark, 1), IPC_NUM(FmView, shown, 1), IPC_NUM(FmView, focused, 1),
         IPC_NUM(FmView, less_motion, 1), IPC_NUM(FmView, more_contrast, 1),
-        IPC_NUM(FmView, sparing, 1), IPC_STR(FmView, locale, sizeof picker_habits.locale - 1),
-        IPC_STR(FmView, language, 8)),
+        IPC_NUM(FmView, sparing, 1), IPC_NUM(FmView, paced, 1),
+        IPC_STR(FmView, locale, sizeof picker_habits.locale - 1), IPC_STR(FmView, language, 8)),
     [FM_SURFACE] =
         IPC_MESSAGE(FmSurface, IPC_BROKER, IPC_NUM(FmSurface, w, 32767),
                     IPC_NUM(FmSurface, h, 32767), IPC_MEMORY(FmSurface, pixels, SCENE_MOST)),

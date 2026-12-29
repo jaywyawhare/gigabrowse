@@ -252,6 +252,33 @@ static void test_keys(void) {
 }
 
 /**
+ * A tab that is out of sight and heard keeps the pace of the timers of its frames and workers.
+ * @return (void)
+ */
+static void test_pace(void) {
+    Page* p = fresh();
+    page_mouse_button(p, &(MouseInfo){.x = 500, .y = 350, .detail = 1}, true);
+    page_mouse_button(p, &(MouseInfo){.x = 500, .y = 350, .detail = 1}, false);
+    CHECK(
+        is(later(p, "const f = document.createElement('iframe'); f.srcdoc = '<script>var n = 0; "
+                    "setInterval(() => n++, 20)</' + 'script>'; document.body.append(f); "
+                    "window.f = f; window.w = 0; new Worker(URL.createObjectURL(new Blob("
+                    "['setInterval(() => postMessage(1), 20)']))).onmessage = () => w++; "
+                    "v.src = wav(30); await v.play(); await new Promise(r => setTimeout(r, 300)); "
+                    "return 1"),
+           "1"));
+    const char* count = "const a = f.contentWindow.n, b = w; await new Promise(r => "
+                        "setTimeout(r, 1500)); return [f.contentWindow.n - a > 15, w - b > 15]"
+                        ".join()";
+    page_show(p, false);
+    CHECK(page_media_live(p));
+    CHECK(is(later(p, count), "true,true"));
+    CHECK(is(later(p, "v.pause(); return 1"), "1"));
+    CHECK(is(later(p, count), "false,true"));
+    page_free(p);
+}
+
+/**
  * Sound needs the user; what is muted does not.
  * @return (void)
  */
@@ -500,6 +527,7 @@ int main(void) {
     test_events();
     test_autoplay();
     test_keys();
+    test_pace();
     test_source();
     test_proof();
     test_captions();

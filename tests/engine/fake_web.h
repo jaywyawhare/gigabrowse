@@ -1235,6 +1235,13 @@ bool web_av_any(const Web* w) { return false; }
 bool web_av_live(Web* w) { return false; }
 
 /**
+ * Stand in for web_rtc_calls.
+ * @param w (const Web*)
+ * @return (bool)
+ */
+bool web_rtc_calls(const Web* w) { return false; }
+
+/**
  * Return NULL: nothing plays.
  * @param w (Web*)
  * @return (Element*)

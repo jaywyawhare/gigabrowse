@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "media.h"
 #include "server.h"
 #include "../sandbox/children.h"
 #include "../test.h"
@@ -347,6 +348,51 @@ static void test_drag_gone(Browser* b) {
 }
 
 /**
+ * Sound in a frame of one process keeps the pace of the timers of the page in another, out of
+ * sight, and only for as long as it plays.
+ * @param br (Browser*)
+ * @return (void)
+ */
+static void test_pace(Browser* br) {
+    Buf b               = {0};
+    Page* p             = open_top(br);
+    const MouseInfo m   = {.x = 60, .y = 60, .buttons = 1, .detail = 1};
+    const MouseInfo off = {.x = 60, .y = 60, .detail = 1};
+    page_eval(p,
+              S("heard.length = 0; var n = 0; setInterval(() => n++, 20); var count = async () => "
+                "{ n = 0; await new Promise(r => setTimeout(r, 1500)); heard.push(n > 15) }; "
+                "f.contentWindow.postMessage(`onclick = () => { const k = 8000 * 30, d = new "
+                "DataView(new ArrayBuffer(44 + k)), t = (o, x) => { for (let i = 0; i < x.length; "
+                "i++) d.setUint8(o + i, x.charCodeAt(i)) }; t(0, 'RIFF'); d.setUint32(4, 36 + k, "
+                "true); t(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); "
+                "d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, "
+                "true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); t(36, 'data'); "
+                "d.setUint32(40, k, true); new Uint8Array(d.buffer, 44).fill(128); window.s = new "
+                "Audio(URL.createObjectURL(new Blob([d]))); s.play().then(() => say('up'), e => "
+                "say(e.name)) }; say('set')`, '*')"),
+              &b);
+    CHECK(gives(p, "'' + heard", "set"));
+    Surface* seen = surface_new(400, 300);
+    page_settle(p);
+    page_paint(p, seen);
+    surface_free(seen);
+    page_mouse_button(p, &m, true);
+    page_mouse_button(p, &off, false);
+    CHECK(gives(p, "'' + heard", "set,up"));
+    run_for(p, 300);
+    page_show(p, false);
+    page_eval(p, S("heard.length = 0; count()"), &b);
+    CHECK(gives(p, "'' + heard", "true"));
+    page_eval(p, S("heard.length = 0; f.contentWindow.postMessage('s.pause(); say(0)', '*')"), &b);
+    CHECK(gives(p, "'' + heard", "0"));
+    run_for(p, 300);
+    page_eval(p, S("heard.length = 0; count()"), &b);
+    CHECK(gives(p, "'' + heard", "false"));
+    page_free(p);
+    buf_free(&b);
+}
+
+/**
  * Two browsers, as those of private windows are, have no process in common.
  * @param p (const Page*) of the first
  * @return (void)
@@ -374,6 +420,7 @@ static void test_apart(const Page* p) {
 int main(int argc, char** argv) {
     if (!SANDBOXES)
         return 0;
+    media_set_silent(true);
     srv_start(routes);
     snprintf(top_page, sizeof top_page,
              "<body style=margin:0><script>there = 0; heard = []; onmessage = e => "
@@ -404,6 +451,7 @@ int main(int argc, char** argv) {
     test_apart(p);
     test_card(p);
     test_drag_gone(b);
+    test_pace(b);
     page_free(p);
     test_long(b);
     browser_free(b);

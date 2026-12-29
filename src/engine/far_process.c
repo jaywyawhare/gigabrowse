@@ -157,6 +157,7 @@ Far* far_enter(FarProcess* pr, Page* p, u32 number) {
  */
 void far_leave(Far* f) {
     FarProcess* pr = f->pr;
+    Page* top      = root_of(f->p);
     far_ties_end(f);
     far_cancel(pr, f->number, FAR_DOCUMENT);
     far_send(f, FM_CLOSE, &(FmNothing){0});
@@ -174,6 +175,8 @@ void far_leave(Far* f) {
         far_record_tell(f->p);
     far_authn_end(f);
     far_frame_left(f);
+    if (f->paced)
+        far_pace(top);
     if (f->plays.n && far_host(f)->media)
         far_host(f)->media(far_host(f)->ud);
     far_scene_drop(f);

@@ -131,7 +131,7 @@ typedef struct FmHistory {
 typedef struct FmView {
     u32 w, h, dpr, zoom;
     u32 text;
-    bool darken, dark, shown, focused, less_motion, more_contrast, sparing;
+    bool darken, dark, shown, focused, less_motion, more_contrast, sparing, paced;
     Str locale;
     Str language;
 } FmView;
@@ -622,6 +622,7 @@ struct Far {
     struct FarWait* waits;
     Buf chosen;
     Buf plays;
+    bool paced;
     f64 plays_at;
     bool locked;
     bool lock_free;
@@ -853,6 +854,7 @@ void far_record_tell(Page* p);
 void far_authn_said(Far* f, const FmAsk* m, Str bytes);
 
 void far_plays(Far* f, const FmAsk* m);
+void far_pace(Page* top);
 void far_pip_said(Far* f, const FmAsk* m);
 void far_pip_end(Far* f);
 bool far_media_info(const Page* p, AvInfo* out);

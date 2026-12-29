@@ -1006,6 +1006,7 @@ static void look(u32 number, const FmView* m) {
     page_set_zoom(p, far_real(m->zoom));
     page_set_dark(p, m->dark);
     page_set_look(p, (PageLook){.text = far_real(m->text), .darken = m->darken});
+    p->paced = m->paced;
     page_show(p, m->shown);
     page_focus(p, m->focused);
     if (!m->shown)

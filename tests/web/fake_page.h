@@ -590,6 +590,13 @@ bool page_hidden(Page* p) { return false; }
 bool page_rests(Page* p) { return false; }
 
 /**
+ * Tell that no page keeps the pace of its timers.
+ * @param p (Page*)
+ * @return (bool)
+ */
+bool page_keeps_pace(Page* p) { return false; }
+
+/**
  * Do nothing: there is no style engine.
  * @param p (Page*)
  * @return (void)

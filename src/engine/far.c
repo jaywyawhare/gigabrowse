@@ -396,6 +396,7 @@ static void view(Page* p) {
                        .less_motion   = p->b->less_motion,
                        .more_contrast = p->b->more_contrast,
                        .sparing       = p->b->sparing,
+                       .paced         = root_of(p)->paced,
                        .locale        = picker_locale(),
                        .language      = str_c(words_language()->tag)});
     if (p->hidden) {

@@ -43,7 +43,7 @@ void far_plays_tell(void* ud) {
             buf_putc(&b, s.p[k] == '\n' ? ' ' : s.p[k]);
         buf_putc(&b, '\n');
     }
-    far_child_tell(v, FAR_PLAYS, on, S(""), buf_str(&b));
+    far_child_tell(v, FAR_PLAYS, (u32)on | (u32)page_holds_pace(v->p) << 1, S(""), buf_str(&b));
     buf_free(&b);
     buf_free(&hold);
 }
@@ -58,11 +58,39 @@ void far_plays(Far* f, const FmAsk* m) {
     const Str s = buf_str(&f->pr->now);
     f->plays.n  = 0;
     f->plays_at = now_ms();
-    if (m->n && s.n >= sizeof(Plays) && s.n < sizeof(Plays) + 4 * WORDS_MOST &&
+    f->paced    = m->n & 2;
+    if (m->n & 1 && s.n >= sizeof(Plays) && s.n < sizeof(Plays) + 4 * WORDS_MOST &&
         utf8_valid(str_sub(s, sizeof(Plays), s.n)))
         buf_puts(&f->plays, s);
+    far_pace(root_of(f->p));
     if (far_host(f)->media)
         far_host(f)->media(far_host(f)->ud);
+}
+
+/**
+ * Stop at the first page of a tab that says it needs the pace kept.
+ * @param f (Far*)
+ * @param ud (void*) unused
+ * @return (bool)
+ */
+static bool not_paced(Far* f, void* ud) {
+    UNUSED(ud);
+    return !f->paced;
+}
+
+/**
+ * Tell every renderer of a tab when one of them begins or ceases to need the pace of the timers.
+ * @param top (Page*)
+ * @return (void)
+ */
+void far_pace(Page* top) {
+    if (top->dead || !top->far)
+        return;
+    const bool paced = !far_each(top, not_paced, NULL);
+    if (paced == top->paced)
+        return;
+    top->paced = paced;
+    far_view(top);
 }
 
 /**

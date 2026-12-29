@@ -63,6 +63,33 @@ bool page_rests(Page* p) {
 }
 
 /**
+ * Tell whether something in the documents that are here needs the tab to keep the pace of its
+ * timers: it plays something, or holds a call.
+ * @param p (Page*)
+ * @return (bool)
+ */
+bool page_holds_pace(Page* p) {
+    Page* top = p ? root_of(p) : NULL;
+    if (!top || top->dead)
+        return false;
+    bool on     = page_media_live(top);
+    ViewList vs = {0};
+    views_of(top, &vs);
+    for (size_t i = 0; i < vs.n && !on; i++)
+        on = live(vs.p[i]) && vs.p[i]->web && web_rtc_calls(vs.p[i]->web);
+    vec_free(&vs);
+    return on;
+}
+
+/**
+ * Tell whether the timers of a tab keep their pace out of sight, also for what another process of
+ * the tab does.
+ * @param p (Page*)
+ * @return (bool)
+ */
+bool page_keeps_pace(Page* p) { return p && (root_of(p)->paced || page_holds_pace(p)); }
+
+/**
  * Page host: a page nobody looks at asks in vain.
  * @param ud (void*)
  * @param kind (int)
@@ -231,7 +258,7 @@ static bool fields_keep(Node* root, PageState* s, bool used) {
         if (field_changed(e, &text)) {
             const Control* c = e->data;
             bool back        = ++changed <= KEEP_MAX && n->from_source && t != CTL_FILE &&
-                        t != CTL_PASSWORD && !c->secret && place_of(e, &f.at);
+                               t != CTL_PASSWORD && !c->secret && place_of(e, &f.at);
             if (!back && used) {
                 buf_free(&text);
                 return false;

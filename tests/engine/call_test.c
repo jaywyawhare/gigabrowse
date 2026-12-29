@@ -212,6 +212,11 @@ static void channels(void) {
                        "d.protocol, d.id === c.id, a.connectionState, b.connectionState, "
                        "a.sctp.state, a.sctp.maxMessageSize].join()"),
               S("chat,false,2,p1,true,connected,connected,connected,262144"));
+    const char* count = "let n = 0; const i = setInterval(() => n++, 20); await new Promise(r => "
+                        "setTimeout(r, 1500)); clearInterval(i); return n > 15";
+    page_show(p, false);
+    CHECK_STR(later(p, count), S("true"));
+    page_show(p, true);
     CHECK_STR(later(p, "c.send('hallo \\u{1f600}'); c.send(new Uint8Array([1, 2, 3])); c.send(''); "
                        "d.send('back'); d.binaryType = 'blob'; await until(() => d.got.length == 3 "
                        "&& c.got.length == 1); return d.got[0] + (d.got[1].size || "

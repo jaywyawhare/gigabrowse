@@ -445,6 +445,20 @@ static u8 whole_state(Peer* pc) {
 }
 
 /**
+ * Tell whether a connection of a window stands.
+ * @param w (const Web*)
+ * @return (bool)
+ */
+bool web_rtc_calls(const Web* w) {
+    for (size_t i = 0; w->grants && i < w->grants->peers.n; i++) {
+        const Peer* pc = w->grants->peers.p[i];
+        if (!pc->closed && pc->state == CONN_CONNECTED)
+            return true;
+    }
+    return false;
+}
+
+/**
  * ICE or DTLS stand otherwise than before.
  * @param pc (Peer*)
  * @return (void)
@@ -462,6 +476,8 @@ static void on_state(Peer* pc) {
     const u8 now = pc->closed ? pc->state : whole_state(pc);
     if (now != pc->state) {
         pc->state = now;
+        if (w->page)
+            page_media_changed(w->page);
         web_fire(w, SELF(pc), S("connectionstatechange"), (EventInit){0});
     }
     if (pc->closed || rtc_dtls_state(pc->k) != RTC_DTLS_CLOSED)
@@ -1507,5 +1523,7 @@ WEB_OP(RTCPeerConnection, close) {
     for (u32 i = 0; (t = peer_transceiver(pc, i)); i++)
         transceiver_stop(t);
     let_go(pc);
+    if (w->w->page)
+        page_media_changed(w->w->page);
     return JS_UNDEFINED;
 }

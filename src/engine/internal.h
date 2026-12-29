@@ -300,7 +300,7 @@ struct Page {
     Nav* nav;
     int w, hgt;
     f32 dpr, zoom;
-    bool dark, dead, focused, closing;
+    bool dark, dead, focused, closing, paced;
     f64 declined;
     f64 stayed;
     u32 held;
