@@ -889,7 +889,7 @@ static void unload(Media* m) {
     m->w_now = m->h_now = 0;
     m->ready            = HAVE_NOTHING;
     m->loaded = m->started = m->seeking = m->ended = m->locked = false;
-    m->pictures = m->sounds = false;
+    m->pictures = m->sounds = m->unsaid = false;
     m->duration = m->play_from = m->stopped = NAN;
     m->played.n                             = 0;
 }

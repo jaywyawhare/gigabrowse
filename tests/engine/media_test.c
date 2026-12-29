@@ -221,9 +221,34 @@ static void test_silent_and_pieces(void) {
     CHECK(is(later(p, "v.src = '/pieces.mp4'; await on('loadedmetadata'); return v.duration"),
              "Infinity"));
     CHECK(web_av_info(doc_by_id(page_document(p), ATOM("v")), &in) && !in.live);
+    CHECK(is(later(p,
+                   "const m = new MediaSource(); v.src = URL.createObjectURL(m); await new "
+                   "Promise(r => m.onsourceopen = r); m.duration = Infinity; const s = "
+                   "m.addSourceBuffer('video/mp4; codecs=\"avc1.42E01E\"'); const x = await (await "
+                   "fetch('/pieces.mp4')).arrayBuffer(); s.appendBuffer(x); await "
+                   "on('loadedmetadata'); return v.duration"),
+             "Infinity"));
+    CHECK(web_av_info(doc_by_id(page_document(p), ATOM("v")), &in) && in.live);
     page_free(p);
     srv_binary = whole;
     buf_free(&frag);
+}
+
+/**
+ * The keys for the next and the previous title reach what the page has asked to be told.
+ * @return (void)
+ */
+static void test_keys(void) {
+    Page* p = fresh();
+    CHECK(is(later(p, "window.got = []; for (const a of ['nexttrack', 'previoustrack']) "
+                      "navigator.mediaSession.setActionHandler(a, d => got.push(d.action)); "
+                      "v.muted = true; v.loop = true; v.src = '/v.mp4'; await v.play(); return 1"),
+             "1"));
+    page_media_do(p, AV_NEXT, 0);
+    page_media_do(p, AV_PREVIOUS, 0);
+    CHECK(is(later(p, "await new Promise(r => setTimeout(r, 50)); return got.join()"),
+             "nexttrack,previoustrack"));
+    page_free(p);
 }
 
 /**
@@ -474,6 +499,7 @@ int main(void) {
     B = browser_new(&(BrowserConfig){.insecure_test_mode = true});
     test_events();
     test_autoplay();
+    test_keys();
     test_source();
     test_proof();
     test_captions();

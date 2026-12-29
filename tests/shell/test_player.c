@@ -121,6 +121,17 @@ static void for_the_system(Win* w) {
     CHECK(!av->paused);
     w->owner->prof.incognito = false;
     CHECK(playing_now(&n));
+    av->duration = INFINITY;
+    CHECK(playing_now(&n) && !n.live);
+    av->live = true;
+    CHECK(playing_now(&n) && n.live);
+    av->live       = false;
+    av->duration   = 60;
+    Tab* b         = film(w, "http://b.test/");
+    AvInfo* second = fake_media(b->page);
+    playing_command(AV_PAUSE, 0);
+    CHECK(second->paused && !av->paused);
+    win_close_tab(w, tabs_find(w, b));
     win_close_tab(w, tabs_find(w, a));
     CHECK(!playing_now(&n));
 }

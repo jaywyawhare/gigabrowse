@@ -129,7 +129,7 @@ void plat_playing(const NowPlaying* n) {
     put(d, "MPNowPlayingInfoPropertyElapsedPlaybackTime", number(MAX(n->time, 0)));
     if (ends)
         put(d, "MPMediaItemPropertyPlaybackDuration", number(n->duration));
-    else
+    else if (n->live)
         put(d, "MPNowPlayingInfoPropertyIsLiveStream", CFRetain(kCFBooleanTrue));
     MSG(void, info, "setNowPlayingInfo:", (id)d);
     CFRelease(d);

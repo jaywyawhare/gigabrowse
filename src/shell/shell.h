@@ -2222,7 +2222,7 @@ typedef struct NowPlaying {
     Str title, artist, album;
     f64 time, duration;
     f64 rate;
-    bool playing, next, previous;
+    bool playing, next, previous, live;
 } NowPlaying;
 
 void playing_report(void);
