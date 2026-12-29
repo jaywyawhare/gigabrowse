@@ -307,6 +307,28 @@ static void test_late_start(f64 offset, int late) {
 }
 
 /**
+ * Making room removes whole groups of pictures and never the one that holds the time asked for.
+ * @return (void)
+ */
+static void test_evict(void) {
+    Buf b = {0};
+    make_file(&b, MAKE_FRAG, 50);
+    MediaBuffer* m  = media_buffer_new();
+    MediaAppend how = {.to = INFINITY};
+    media_buffer_append(m, buf_str(&b), &how);
+    MediaSpans have = {0};
+    media_buffer_evict(m, 0.5);
+    media_buffer_spans(m, &have);
+    CHECK(have.n == 1 && fabs(have.p[0].from - 0.4) < 0.01 && fabs(have.p[0].to - 2) < 0.05);
+    media_buffer_evict(m, 0.1);
+    media_buffer_spans(m, &have);
+    CHECK(have.n == 1 && fabs(have.p[0].from - 0.4) < 0.01);
+    vec_free(&have);
+    media_buffer_unref(m);
+    buf_free(&b);
+}
+
+/**
  * Fill with one value.
  * @param ud (void*) f32*
  * @param out (f32*)
@@ -354,6 +376,7 @@ int main(int argc, char** argv) {
     test_sound();
     test_pictures(MAKE_MP4);
     test_pictures(MAKE_FRAG);
+    test_evict();
     test_pictures(MAKE_MKV);
     test_waiting(25);
     test_waiting(30);

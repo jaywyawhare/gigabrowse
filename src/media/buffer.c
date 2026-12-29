@@ -387,6 +387,31 @@ void media_buffer_remove(MediaBuffer* b, f64 from, f64 to) {
 }
 
 /**
+ * Remove whole groups of pictures from the start: the group that holds a time stays, however long
+ * it is.
+ * @param b (MediaBuffer*)
+ * @param before (f64)
+ * @return (void)
+ */
+void media_buffer_evict(MediaBuffer* b, f64 before) {
+    pthread_mutex_lock(&b->lock);
+    f64 to = before;
+    for (int i = 0; i < MEDIA_KINDS; i++) {
+        const Lane* l = &b->lane[i];
+        if (!l->f.n || !l->fmt || l->fmt->kind != MEDIA_VIDEO)
+            continue;
+        f64 key = 0;
+        for (size_t k = 0; k < l->f.n && l->f.p[k].dts <= before; k++)
+            if (l->f.p[k].key && l->f.p[k].pts <= before)
+                key = l->f.p[k].pts;
+        to = MIN(to, key);
+    }
+    for (int i = 0; i < MEDIA_KINDS && to > 0; i++)
+        lane_cut(b, &b->lane[i], 0, to);
+    pthread_mutex_unlock(&b->lock);
+}
+
+/**
  * Say whether the last frame is the end of it all.
  * @param b (MediaBuffer*)
  * @param ended (bool)

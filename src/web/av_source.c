@@ -648,7 +648,7 @@ static bool make_room(AvSource* s, SrcBuf* b, size_t n) {
         return true;
     const f64 t = s->m ? av_time(s->m) : 0;
     if (t > KEEP_BEHIND)
-        media_buffer_remove(b->b, 0, t - KEEP_BEHIND);
+        media_buffer_evict(b->b, t - KEEP_BEHIND);
     return media_buffer_bytes(b->b) + n <= quota;
 }
 

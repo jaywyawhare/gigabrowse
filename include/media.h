@@ -140,6 +140,7 @@ void media_buffer_flush(MediaBuffer* b, MediaAppend* how);
 void media_buffer_restart(MediaBuffer* b, f64 at);
 void media_buffer_reset(MediaBuffer* b);
 void media_buffer_remove(MediaBuffer* b, f64 from, f64 to);
+void media_buffer_evict(MediaBuffer* b, f64 before);
 void media_buffer_ended(MediaBuffer* b, bool ended);
 void media_buffer_spans(MediaBuffer* b, MediaSpans* out);
 size_t media_buffer_bytes(MediaBuffer* b);
