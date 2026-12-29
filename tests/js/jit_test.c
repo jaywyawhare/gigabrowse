@@ -309,6 +309,34 @@ static const struct {
     {"let h=0;const S={c:x=>{if(++h>50)throw 0;return x}},U=function(){},q=x=>x;function Z(){let "
      "e=7,f=2;for(;;){(q+q(((e<5)+S.c(((((f)|0)*3-(U[0]&5))&3)))))}}try{Z()}catch{}",
      "51"},
+    {PRELUDE "let kept,f;const R=[],mk=(x,y)=>kept=()=>y;\n"
+             "function g(){f=()=>R[1];let k=0,s=0;"
+             "do{s+=({x:mk(f(),({p:{q:1}}).p)}).x().q}while(++k<1);return s}\n"
+             "for(let i=0;i<3000;i++)h+=g();\n",
+     "3000"},
+    {PRELUDE "const R=[];for(let i=0;i<50;i++){let n=i;R.push(()=>n++)}\n"
+             "const a=i=>{let x=i;const g=()=>x;x+=2;const p={f:g,x};x=i*3;return p.f()+p.x},\n"
+             "b=i=>{const o={v:i};const g=()=>o.v;o.v++;return g()+o.v},\n"
+             "c=i=>{let s=0;for(let j=0;j<3;j++){const g=()=>j+i;s+=g()}return s},\n"
+             "d=(i,v)=>{let x=v;const s=()=>{x+=1};const u={s,g:()=>x};u.s();return u.g()};\n"
+             "let kept;const e=i=>{let n=i;const g=()=>++n;if(i==2500)kept=g;g();return n};\n"
+             "const odd=['s',1.5,null,undefined,-0,2147483647,7n,{valueOf(){return 3}}];\n"
+             "for(let i=0;i<3000;i++){h=(h+a(i)*3+b(i)*5+c(i)*7+e(i)+R[i%50]())|0;\n"
+             " if(i>2000&&i%97==0){const v=odd[i%8];try{add(d(i,v))}catch(z){add(z.name)}}else "
+             "h=(h+d(i,i))|0}\n"
+             "add(kept());add(kept())\n",
+     "2055751474"},
+    {PRELUDE "function f(i){const o={a:i};const g=()=>o.a.b.c;if(i%700==699)o.a=null;\n"
+             "if(i%900==899){const t=()=>late;t();let late=1}return i%700==699?g():i}\n"
+             "for(let i=0;i<4000;i++)try{h=(h+f(i))|0}catch(x){add(x.stack)}\n",
+     "-47414361"},
+    {PRELUDE "function* G(n){for(let i=0;i<n;i++){let x=i;const o={g:()=>x,p:{q:i}};x+=o.p.q;\n"
+             "yield o.g();x++;yield o.g()+o.p.q}}\n"
+             "async function A(n){let t=0;for(let i=0;i<n;i++){let x=i;const g=()=>x,u={g};\n"
+             "if(i%64==0)await 0;x+=2;t=(t+u.g())|0}return t}\n"
+             "for(let r=0;r<40;r++)for(const v of G(60))h=(h*31+v)|0;\n"
+             "A(3000).then(add);0\n",
+     "-2098086240"},
 };
 
 /**

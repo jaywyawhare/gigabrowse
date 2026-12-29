@@ -567,7 +567,8 @@ static Outcome try_stretch(Melt* m, u32 pc, u32* end) {
 }
 
 /**
- * Append the jump behind `slow` and `slow` itself, and lead there what goes wrong in the stretch.
+ * Append the jump behind `slow` and `slow` itself, lead there what goes wrong in the stretch, and
+ * let the interpreter take over only where the stretch begins.
  * @param m (Melt*)
  * @param pc (u32) the stretch in f
  * @param end (u32)
@@ -579,8 +580,10 @@ static void put_slow(Melt* m, u32 pc, u32 end) {
     u32 jump = (u32)m->out.n, slow = jump + jit_ins_len[OP_JMP], after = slow + n;
     put(m, (JitOrigin){.pc = from},
         (u16[]){OP_JMP, (u16)(after - jump), (u16)((after - jump) >> 16)}, 3);
-    for (u32 at = m->start; at < jump; at++)
+    for (u32 at = m->start; at < jump; at++) {
+        m->origin.p[at].pc       = from;
         m->origin.p[at].fallback = slow;
+    }
     for (u32 at = m->start; at < jump; at += jit_ins_len[(u8)m->out.p[at]])
         if ((u8)m->out.p[at] == JOP_INLINE) {
             m->out.p[at + 4] = (u16)(slow - at);

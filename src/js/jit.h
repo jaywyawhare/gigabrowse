@@ -75,7 +75,7 @@ enum {
     JIT_INLINES = 6,
     JIT_PINS    = 5,
     JIT_UNSEEN  = 4,
-    JIT_MELTS   = 0
+    JIT_MELTS   = 4
 };
 
 #define JIT_THRESHOLD 750
