@@ -322,6 +322,23 @@ static void signed_lists(void) {
     CHECK(fetch_both().n > 0);
     says("https://bad77-7.example/", true, "threat bad77-7.example");
 
+    char table[300];
+    snprintf(table, sizeof table, "%s/danger/threats", app.prof.dir);
+    danger_stop();
+    CHECK(!remove(table));
+    danger_start();
+    CHECK(fetch_both().n > 0 && !danger_size(0, &when));
+
+    release_info.has_key = false;
+    CHECK_STR(str_c(danger_source(0)->host), S("127.0.0.1"));
+    if (str_eq(str_c(danger_source(0)->host), S("127.0.0.1"))) {
+        sign_both(9, 30, secret, box);
+        free(bodies[0]);
+        routes[0].body = bodies[0] = str_dupz(buf_str(&box[0]));
+        CHECK(fetch_both().n > 0 && !danger_size(0, &when));
+    }
+    release_info.has_key = true;
+
     CHECK(update_open_key(secret, open));
     for (size_t i = 0; i < 400; i++) {
         box[0].p[i] ^= 4;
@@ -329,8 +346,9 @@ static void signed_lists(void) {
         box[0].p[i] ^= 4;
         CHECK(!list_read(str_n(box[0].p, i), open, &h, &list, &why) && why);
     }
-    CHECK(list_read(buf_str(&box[0]), open, &h, &list, &why) && h.serial == 6 && !why);
-    CHECK(str_starts(list, S("bad0-6.example\n")));
+    CHECK(!list_read(str_n(box[0].p, box[0].n - 1), open, &h, &list, &why) && why);
+    CHECK(list_read(buf_str(&box[0]), open, &h, &list, &why) && h.serial && !why);
+    CHECK(str_starts(list, S("bad0-")));
     release_info.lists_url[0] = 0;
     release_info.has_key      = false;
     danger_forget();

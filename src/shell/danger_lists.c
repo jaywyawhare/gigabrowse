@@ -74,10 +74,11 @@ static bool path_of(char out[PATH_MAX], int list) {
 }
 
 /**
- * Tell whether this build takes lists that are signed, and no others.
+ * Tell whether this build takes lists that are signed, and no others. One that lacks the key to
+ * check them takes none.
  * @return (bool)
  */
-static bool has_signed(void) { return release_info.lists_url[0] && release_info.has_key; }
+static bool has_signed(void) { return release_info.lists_url[0] != 0; }
 
 /**
  * Tell where a list comes from.
@@ -104,8 +105,7 @@ const DangerSource* danger_source(int list) {
 static u64 serial_of(int list) {
     char path[PATH_MAX + 8];
     Buf b = {0};
-    f64 when;
-    if (!g_up.serial[list] && danger_size(list, &when) && path_of(path, list)) {
+    if (!g_up.serial[list] && path_of(path, list)) {
         strcat(path, ".serial");
         if (file_read(path, &b))
             g_up.serial[list] = (u64)MAX(whole_number(str_trim(buf_str(&b))), 0);
@@ -296,7 +296,9 @@ static void* work(void* net) {
     Str text       = buf_str(&g_up.text);
     ListHead h     = {0};
     g_up.refused   = NULL;
-    if (has_signed() && list_read(text, release_info.key, &h, &text, &g_up.refused))
+    if (has_signed() && !release_info.has_key)
+        g_up.refused = "This build has no key to check the list with.";
+    else if (has_signed() && list_read(text, release_info.key, &h, &text, &g_up.refused))
         g_up.refused =
             list_judge(&h, sources[list].file, g_up.serial[list], (i64)(g_up.when / 1e3));
     g_up.came = h.serial;

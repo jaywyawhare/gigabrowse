@@ -279,6 +279,7 @@ $(CONFINED): $(OUT)/%$(EXE): $(OUT)/tools/%.o $(call libs,$(MODULES)) $(HARDEN) 
 	$(if $(findstring probe,$@),cp $@ $(@:$(EXE)=)-child$(EXE) && cp $@ $(@:$(EXE)=)-child-jit$(EXE)$(if $(GPUCHILD), && cp $@ $@-child-gpu)$(if $(NETCHILD), && cp $@ $@-child-net))
 	$(if $(and $(HARDEN),$(filter release app train,$(CFG))),$(if $(findstring probe,$@),$(HARDEN) $@-child && $(HARDEN) $@-child-gpu && $(HARDEN) $@-child-net && $(HARDEN) $@-child-jit --jit,$(HARDEN) $@ $(if $(findstring jit,$@),--jit)))
 test-sandbox test-gpu test-engine test-net: | $(CONFINED) $(HARDEN)
+$(OUT)/tests/shell/test_update_mac: | $(if $(filter mac,$(OS)),$(OUT)/release $(OUT)/bundle)
 $(OUT)/tests/shell/test_blocking $(OUT)/tests/shell/test_ranges $(OUT)/tests/shell/test_dev_far $(OUT)/tests/shell/test_dev_data $(OUT)/tests/sandbox/test_network: | $(OUT)/browser-child$(EXE) $(OUT)/browser-child-jit$(EXE) $(NETCHILD)
 # The browser stands alone, but for the program of its children. On Windows it opens no console; started from one it writes there.
 $(OUT)/browser.exe: LDFLAGS += -mwindows

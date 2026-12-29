@@ -332,8 +332,12 @@ static bool options(int* argc, char*** argv) {
         if (!found)
             return false;
     }
+    u8 key[32];
+    const Str lists = str_c(release_opts.lists_url), shown = str_c(release_opts.update_key);
     return !release_opts.update_url == !release_opts.update_key &&
-           (!release_opts.lists_url || release_opts.update_key);
+           (!shown.n || hex_read(shown, key, sizeof key)) &&
+           (!lists.n || (shown.n && (str_starts(lists, S("https://")) ||
+                                     str_starts(lists, S("http://127.0.0.1:")))));
 }
 
 /**

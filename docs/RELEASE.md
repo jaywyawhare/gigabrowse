@@ -51,7 +51,9 @@ Then put `VERSION.package` beside `notice` on the server: the package first, the
 Their makers do not sign them. With `--lists-url=FOLDER` (and `--update-key`) a build fetches `FOLDER/threats` and `FOLDER/phishing` and takes only what your key has
 signed. **You** have to serve them then, and sign them anew each day: `release list KEYFILE threats FILE out/threats --serial=N`, the same for `phishing`, where FILE is the
 list as it came from the address in `src/shell/danger_lists.c`. The number goes up with each version, an older one is refused, and a list is good for 30 days
-(`--days`). Without the option the lists come from their makers, unsigned.
+(`--days`). Without the option the lists come from their makers, unsigned. Serve the two signed files from one folder of any static HTTPS server,
+under the names `threats` and `phishing`; KEYFILE is the one from `release keys` and stays off that server (`chmod 600`). A build with `--lists-url` takes nothing
+that your key did not sign, and with no usable key it takes no list at all. `bundle` refuses a folder that is not HTTPS and a key that is not 64 hex digits.
 
 ## When a version is bad
 

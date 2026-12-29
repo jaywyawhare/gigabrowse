@@ -246,6 +246,73 @@ static UpdateState look(const char** note) {
 }
 
 /**
+ * Run a program that was built beside this test, and give its exit status.
+ * @param built (Str) folder of the build
+ * @param args (char**) the first is its name
+ * @return (int) -1 when it did not run or end
+ */
+static int status_of(Str built, char** args) {
+    char path[1024];
+    snprintf(path, sizeof path, STR_FMT "%s", STR_ARG(built), args[0]);
+    args[0] = path;
+    pid_t pid;
+    int st;
+    return !posix_spawn(&pid, path, NULL, NULL, args, environ) && waitpid(pid, &st, 0) == pid &&
+                   WIFEXITED(st)
+               ? WEXITSTATUS(st)
+               : -1;
+}
+
+/**
+ * Sign a list with the release tool and a key made for this test, and check that bundle takes no
+ * list folder without HTTPS and no key that is cut off.
+ * @param built (Str) folder of the build
+ * @return (void)
+ */
+static void list_tools(Str built) {
+    char key[260], text[260], out[260], hex[65];
+    snprintf(key, sizeof key, "%s/list.key", g_dir);
+    snprintf(text, sizeof text, "%s/list.txt", g_dir);
+    snprintf(out, sizeof out, "%s/threats", g_dir);
+    CHECK(file_write(text, S("bad.example\n")));
+    CHECK(!status_of(built, (char*[]){"release", "keys", key, NULL}));
+    Buf b = {0}, box = {0};
+    u8 secret[32], open_key[32];
+    CHECK(file_read(key, &b) && hex_read(str_trim(buf_str(&b)), secret, 32));
+    CHECK(update_open_key(secret, open_key));
+    CHECK(!status_of(built,
+                     (char*[]){"release", "list", key, "threats", text, out, "--serial=3", NULL}));
+    ListHead h;
+    Str list = {0};
+    const char* why;
+    CHECK(file_read(out, &box) && list_read(buf_str(&box), open_key, &h, &list, &why));
+    CHECK(h.serial == 3 && !strcmp(h.name, "threats"));
+    CHECK_STR(list, S("bad.example\n"));
+    CHECK(!chmod(key, 0644));
+    CHECK(status_of(built, (char*[]){"release", "list", key, "threats", text, out, "--serial=4",
+                                     NULL}) == 1);
+
+    Buf shown = {0};
+    hex_put(&shown, open_key, 32);
+    snprintf(hex, sizeof hex, STR_FMT, STR_ARG(buf_str(&shown)));
+    char with[90], cut[90];
+    snprintf(with, sizeof with, "--update-key=%s", hex);
+    snprintf(cut, sizeof cut, "--update-key=%.40s", hex);
+    CHECK(status_of(built, (char*[]){"bundle", "--update-url=https://a.test/n", with,
+                                     "--lists-url=http://a.test/lists", "/nonexistent", NULL}) ==
+          2);
+    CHECK(status_of(built, (char*[]){"bundle", "--update-url=https://a.test/n", cut,
+                                     "--lists-url=https://a.test/lists", "/nonexistent", NULL}) ==
+          2);
+    CHECK(status_of(built, (char*[]){"bundle", "--update-url=https://a.test/n", with,
+                                     "--lists-url=https://a.test/lists", "/nonexistent", NULL}) ==
+          1);
+    buf_free(&shown);
+    buf_free(&b);
+    buf_free(&box);
+}
+
+/**
  * Versions, notices and their signatures.
  * @return (void)
  */
@@ -664,9 +731,11 @@ static void after_failure(const char* profile, Str good) {
 
 /**
  * Test updates.
+ * @param argc (int)
+ * @param argv (char**) the first is build/CFG/tests/shell/test_update_mac
  * @return (int)
  */
-int main(void) {
+int main(int argc, char** argv) {
     alarm(240);
     bool busy;
     char profile[260];
@@ -676,6 +745,10 @@ int main(void) {
     snprintf(g_app, sizeof g_app, "%s/Test.app", g_dir);
     snprintf(profile, sizeof profile, "%s/profile", g_dir);
     server_start();
+    const Str self     = str_c(argv[0]);
+    const ptrdiff_t at = str_find(self, S("tests/shell/"));
+    CHECK(at >= 0);
+    list_tools(str_sub(self, 0, (size_t)MAX(at, 0)));
     notices();
     judgement();
     packages();
