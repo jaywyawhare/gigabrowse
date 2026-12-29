@@ -750,6 +750,7 @@ bool web_webgpu_busy(Web* w);
 bool web_webgpu_waiting(Web* w);
 void web_webgpu_shutdown(Web* w);
 void web_present_gpu(Web* w);
+void web_settle_gpu(Web* w);
 bool wg_on(void);
 bool web_may_sound(const Web* w);
 void web_audio_shutdown(Web* w);

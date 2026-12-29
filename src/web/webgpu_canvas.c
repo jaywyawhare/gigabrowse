@@ -396,6 +396,18 @@ bool web_webgpu_busy(Web* w) {
 }
 
 /**
+ * Have what was drawn on the canvases of a page in their bitmaps now, for a picture of the page
+ * that cannot wait for a later frame.
+ * @param w (Web*)
+ * @return (void)
+ */
+void web_settle_gpu(Web* w) {
+    for (WgCanvas* k = g_canvases; k; k = k->next)
+        if (shows_in(k, w) && k->device && on_page(k))
+            gpu_sync(&k->c);
+}
+
+/**
  * Show what was drawn since the last frame.
  * @param w (Web*)
  * @return (void)

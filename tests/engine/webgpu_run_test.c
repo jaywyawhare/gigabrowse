@@ -315,6 +315,31 @@ static void test_frames(Page* p) {
 }
 
 /**
+ * A picture of a page that was drawn once on a canvas has it, without any frame in between.
+ * @param p (Page*)
+ * @return (void)
+ */
+static void test_still(Page* p) {
+    CHECK_STR(wait_for(p, "(async () => { await start(); const c = document.body.appendChild("
+                          "document.createElement('canvas')); c.width = c.height = 64;"
+                          "const g = c.getContext('webgpu'); g.configure({device: d, format: "
+                          "navigator.gpu.getPreferredCanvasFormat()}); self.fill = color => {"
+                          "const e = d.createCommandEncoder(); e.beginRenderPass("
+                          "{colorAttachments: [{view: g.getCurrentTexture().createView(),"
+                          "clearValue: color, loadOp: 'clear', storeOp: 'store'}]}).end();"
+                          "d.queue.submit([e.finish()]); }; fill([1, 0, 0, 1]); return 'drawn' "
+                          "})()"),
+              S("drawn"));
+    Surface* s = surface_new(400, 300);
+    page_paint(p, s);
+    CHECK(s->px[10 * s->stride + 10] == 0xFFFF0000u);
+    ev(p, "fill([0, 1, 0, 1])");
+    page_paint_part(p, (Rect){0, 0, 400, 300}, 1, s);
+    CHECK(s->px[10 * s->stride + 10] == 0xFF00FF00u);
+    surface_free(s);
+}
+
+/**
  * Run all tests.
  * @param argc (int)
  * @param argv (char**)
@@ -335,6 +360,7 @@ int main(int argc, char** argv) {
     test_sums(p);
     test_drawings(p);
     test_frames(p);
+    test_still(p);
     page_free(p);
     browser_free(b);
     buf_free(&video);
