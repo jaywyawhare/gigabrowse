@@ -100,7 +100,7 @@ Cross-origin answers without CORS are passed only as pictures, sound, fonts, scr
 
 **Linux.** Namespaces (user, pid, network, mount, ipc, uts, cgroup), empty read-only root, no capabilities, `no_new_privs`, Landlock and seccomp (20 calls for a decoder). Where mounts are not allowed (Ubuntu without an AppArmor profile; the `.deb` installs `/etc/apparmor.d/gigabrowse`, which allows user namespaces for `/usr/bin/gigabrowse`, loaded at the next start of the system or by `sudo apparmor_parser -r /etc/apparmor.d/gigabrowse`), Landlock and seccomp hold alone. A kernel with neither is refused.
 
-**Windows.** Less privileged app container, restricted token, untrusted integrity (not for the network process), job object and process mitigation policies. **Only checked under Wine, which cannot show that anything holds.**
+**Windows.** Less privileged app container, restricted token, untrusted integrity (not for the network process), job object and process mitigation policies. Each child other than the network process has its own registered app container. The native Windows 11 probe started every child and found no open operation. The experimental network child could not look up a name; the browser still keeps Windows network connections in the browser process.
 
 **Android.** Pictures, media and PDF readers run in children held by the system call list, no new privileges and limits, under the app's user ID. No namespaces or Landlock. The network process does not run. Tried only in a container on Android 14, without SELinux.
 
@@ -132,6 +132,7 @@ Also `tests/sandbox/test_pages.c`, `test_frames.c`, `test_network.c`, `test_far_
 | Ubuntu 26.04 arm64, VM | 76 | 67 | 0 (also without mounts) |
 | Android 14 arm64, container | 76 | 62 | 0; network process: 1 (a user name) |
 | Windows under Wine | 41 | 40 | 37 before the emulator crashed; proves nothing |
+| Windows 11 x86_64 (build 26300.10251) | 41 | 40 | 0; the network child could not look up a name |
 
 `build/release/tests/sandbox/test_decoder --measure` times decoder starts and pictures.
 

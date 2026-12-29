@@ -36,6 +36,18 @@ static void open_all(const char* base) {
 }
 
 /**
+ * Build the path of a child program from its base path and kind suffix.
+ * @param base (const char*)
+ * @param suffix (const char*)
+ * @param out (char*)
+ * @param cap (size_t)
+ * @return (void)
+ */
+void sb_sys_program(const char* base, const char* suffix, char* out, size_t cap) {
+    snprintf(out, cap, "%s%s", base, suffix);
+}
+
+/**
  * Change the path of a program to one of ours, if the file there was replaced; under the lock of
  * process.c.
  * @param base (const char*) path of the programs without the end that tells them apart

@@ -98,7 +98,7 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 - The default browser is registered only when you press the button.
 - DLLs load from the system folder only.
 - `make OS=windows ARCH=x86_64 package` makes an unsigned `.zip`; there is no installer.
-- Mostly tried under Wine. On a real Windows PC images do not load, and there is no video or sound.
+- Sandbox children and image loading work on native Windows 11; there is no video or sound.
 - Its own dialogs are English only.
 
 ## Missing outside macOS

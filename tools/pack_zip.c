@@ -92,12 +92,13 @@ static const char* processor(Str exe) {
  */
 int main(int argc, char** argv) {
     static const char* const names[] = {APP_NAME "-" APP_VERSION "/" APP_PROGRAM ".exe",
-                                        APP_NAME "-" APP_VERSION "/browser-child.exe"};
+                                        APP_NAME "-" APP_VERSION "/browser-child.exe",
+                                        APP_NAME "-" APP_VERSION "/browser-child-jit.exe"};
     Buf file[ARRAY_LEN(names)]       = {0};
     Buf zip = {0}, list = {0};
     char path[1200];
-    if (argc != 4 || strlen(argv[3]) > 1000) {
-        fprintf(stderr, "usage: pack_zip BINARY CHILD DIRECTORY\n");
+    if (argc != 5 || strlen(argv[4]) > 1000) {
+        fprintf(stderr, "usage: pack_zip BINARY CHILD JIT_CHILD DIRECTORY\n");
         return 2;
     }
     for (size_t i = 0; i < ARRAY_LEN(names); i++) {
@@ -117,8 +118,8 @@ int main(int argc, char** argv) {
     put_le(&zip, (u32)list.n, 4);
     put_le(&zip, at, 4);
     put_le(&zip, 0, 2);
-    os_make_dirs(argv[3]);
-    snprintf(path, sizeof path, "%s/" APP_PROGRAM "-" APP_VERSION "-windows-%s.zip", argv[3],
+    os_make_dirs(argv[4]);
+    snprintf(path, sizeof path, "%s/" APP_PROGRAM "-" APP_VERSION "-windows-%s.zip", argv[4],
              processor(buf_str(&file[0])));
     if (!file_write(path, buf_str(&zip))) {
         fprintf(stderr, "pack_zip: cannot write %s\n", path);

@@ -77,7 +77,7 @@ AR       := $(TOOLBIN)/llvm-ar
 CFLAGS   += -D_GNU_SOURCE -D_WIN32_WINNT=0x0A00 -include src/base/libc_win.h -mguard=cf
 # The flag 0x800: DLLs come from the system's folder, never from that of the program, which may be Downloads.
 LDFLAGS  += -static -mguard=cf -Wl,--stack,8388608,--dynamicbase,--high-entropy-va,--nxcompat -Wl,-Xlink=-dependentloadflag:0x800
-BASELIBS += -lws2_32 -liphlpapi -lbcrypt -lcrypt32 -lwinhttp -lole32 -luuid -lshell32 -luser32 -lgdi32 -ladvapi32
+BASELIBS += -lws2_32 -liphlpapi -lbcrypt -lcrypt32 -lwinhttp -lole32 -luuid -lshell32 -luser32 -lgdi32 -ladvapi32 -luserenv
 SYSLIBS  := -ldwmapi -limm32 -luxtheme -ldxguid -loleaut32 -lcredui -lwtsapi32 -lshlwapi
 SANITIZE := undefined
 EXE      := .exe
@@ -272,11 +272,11 @@ $(CONFINED): LDLIBS := $(CHILDLIBS)
 # The renderer has the look of controls from the shell, and with it a window layer that it never calls. On Windows that is not even loaded.
 $(OUT)/browser-child-jit$(EXE): LDLIBS += $(if $(filter android windows,$(OS)),$(SYSLIBS))
 $(OUT)/browser-child-jit$(EXE): LDFLAGS += $(if $(filter windows,$(OS)),$(foreach d,gdi32 dwmapi imm32 uxtheme oleaut32 credui wtsapi32 shlwapi,-Wl$(comma)-Xlink=-delayload:$(d).dll))
-# shell32 and ole32 need user32, which does not start in a process without win32k. A child calls none of these, so they are not loaded.
-$(CONFINED): LDFLAGS += $(if $(filter windows,$(OS)),$(foreach d,user32 shell32 ole32 winhttp crypt32,-Wl$(comma)-Xlink=-delayload:$(d).dll) -ldelayimp)
+# These need win32k, which does not start in a process without it. A child calls none of these, so they are not loaded.
+$(CONFINED): LDFLAGS += $(if $(filter windows,$(OS)),$(foreach d,user32 gdi32 shell32 ole32 winhttp crypt32,-Wl$(comma)-Xlink=-delayload:$(d).dll) -ldelayimp)
 $(CONFINED): $(OUT)/%$(EXE): $(OUT)/tools/%.o $(call libs,$(MODULES)) $(HARDEN) | langcheck
 	$(call link,$< $(call libs,$(MODULES)))
-	$(if $(findstring probe,$@),cp $@ $(@:$(EXE)=)-child$(EXE) && cp $@ $(@:$(EXE)=)-child-jit$(EXE)$(if $(GPUCHILD), && cp $@ $@-child-gpu)$(if $(NETCHILD), && cp $@ $@-child-net))
+	$(if $(findstring probe,$@),cp $@ $(@:$(EXE)=)-child$(EXE) && cp $@ $(@:$(EXE)=)-child-jit$(EXE)$(if $(GPUCHILD), && cp $@ $@-child-gpu)$(if $(or $(NETCHILD),$(filter windows,$(OS))), && cp $@ $(@:$(EXE)=)-child-net$(EXE)))
 	$(if $(and $(HARDEN),$(filter release app train,$(CFG))),$(if $(findstring probe,$@),$(HARDEN) $@-child && $(HARDEN) $@-child-gpu && $(HARDEN) $@-child-net && $(HARDEN) $@-child-jit --jit,$(HARDEN) $@ $(if $(findstring jit,$@),--jit)))
 test-sandbox test-gpu test-engine test-net: | $(CONFINED) $(HARDEN)
 $(OUT)/tests/shell/test_blocking $(OUT)/tests/shell/test_ranges $(OUT)/tests/shell/test_dev_far $(OUT)/tests/shell/test_dev_data $(OUT)/tests/sandbox/test_network: | $(OUT)/browser-child$(EXE) $(OUT)/browser-child-jit$(EXE) $(NETCHILD)
@@ -352,8 +352,8 @@ STRIP ?= strip
 ifeq ($(OS),windows)
 package: $(OUT)/browser.exe
 	$(MAKE) OS=$(HOST_OS) ARCH=$(HOST_ARCH) CFG=release tool-pack_zip
-	@for f in browser browser-child; do $(TOOLBIN)/llvm-strip -o $(OUT)/packed-$$f.exe $(OUT)/$$f.exe || exit 1; done
-	@$(HERE)/pack_zip $(OUT)/packed-browser.exe $(OUT)/packed-browser-child.exe $(BUILD)/dist
+	@for f in browser browser-child browser-child-jit; do $(TOOLBIN)/llvm-strip -o $(OUT)/packed-$$f.exe $(OUT)/$$f.exe || exit 1; done
+	@$(HERE)/pack_zip $(OUT)/packed-browser.exe $(OUT)/packed-browser-child.exe $(OUT)/packed-browser-child-jit.exe $(BUILD)/dist
 else
 package: $(PACK) $(OUT)/pack_linux
 	@$(STRIP) -o $(OUT)/packed $< && $(STRIP) -o $(OUT)/packed-child $<-child && $(STRIP) -o $(OUT)/packed-child-net $<-child-net && $(OUT)/pack_linux $(OUT)/packed $(OUT)/packed-child $(OUT)/packed-child-net $(BUILD)/dist

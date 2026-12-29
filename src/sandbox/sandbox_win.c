@@ -1,8 +1,10 @@
 #if defined(_WIN32)
 #include "internal.h"
+#include "appinfo.h"
 #include <windows.h>
 #include <aclapi.h>
 #include <bcrypt.h>
+#include <errno.h>
 #include <psapi.h>
 #include <sddl.h>
 #include <stdio.h>
@@ -10,7 +12,7 @@
 
 #define ARGUMENT "--sandbox-child="
 
-enum { CONTAINER_NUMBERS = 7, ATTRIBUTES = 6, GROUPS_BYTES = 16 << 10 };
+enum { ATTRIBUTES = 6, GROUPS_BYTES = 16 << 10 };
 
 #ifdef SANDBOX_INCOMPLETE
 enum { COMPLETE = 0 };
@@ -30,22 +32,191 @@ static wchar_t* wide(const char* path) {
     return out;
 }
 
+static const char* const container_kinds[SB_KINDS] = {
+    "decoder", "renderer", "rendererjit", "network", "media",
+    "pdf",     "video",    "gpu",         "phone",   "pac"};
+
 /**
- * Make the name of an app container: new and random, so that no child can meet another, but always
- * the same for the network process, whose directory lets that name in.
+ * Get the SID of a registered app container by its profile name, registering it first. Windows
+ * starts no process whose container is not registered.
+ * @param name (const wchar_t*) profile name
+ * @param text (const char*) profile name for logging
+ * @param reuse (bool) derive the SID when the profile already exists
+ * @return (PSID) owned by the caller, or NULL
+ */
+static PSID container_sid(const wchar_t* name, const char* text, bool reuse) {
+    static SRWLOCK lock;
+    PSID sid = NULL;
+    AcquireSRWLockExclusive(&lock);
+    const HRESULT created = CreateAppContainerProfile(name, name, name, NULL, 0, &sid);
+    HRESULT hr            = created;
+    if (reuse && created == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS))
+        hr = DeriveAppContainerSidFromAppContainerName(name, &sid);
+    if (FAILED(hr)) {
+        LOGE("sandbox", "app container %s failed %lx", text, (unsigned long)hr);
+        sid = NULL;
+    }
+    ReleaseSRWLockExclusive(&lock);
+    return sid;
+}
+
+/**
+ * Tell whether another copy of this browser with the given process id is still running.
+ * @param pid (DWORD)
+ * @return (bool)
+ */
+static bool browser_alive(DWORD pid) {
+    if (!pid || pid == GetCurrentProcessId())
+        return true;
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!h)
+        return GetLastError() != ERROR_INVALID_PARAMETER;
+    const bool alive = WaitForSingleObject(h, 0) != WAIT_OBJECT_0;
+    CloseHandle(h);
+    return alive;
+}
+
+/**
+ * Parse the owning process id from a per-child profile name; false when it is not one of ours.
+ * @param moniker (const wchar_t*)
+ * @param pid (DWORD*)
+ * @return (bool)
+ */
+static bool child_profile_pid(const wchar_t* moniker, DWORD* pid) {
+    const wchar_t* digits = NULL;
+    for (int i = 0; i < SB_KINDS; i++) {
+        if (i == SB_NETWORK)
+            continue;
+        wchar_t prefix[64];
+        const int n =
+            swprintf(prefix, ARRAY_LEN(prefix), L"%hs.%hs.", APP_NAME, container_kinds[i]);
+        if (n > 0 && !wcsncmp(moniker, prefix, (size_t)n)) {
+            digits = moniker + n;
+            break;
+        }
+    }
+    if (!digits || *digits < L'1' || *digits > L'9')
+        return false;
+    wchar_t* end          = NULL;
+    errno                 = 0;
+    const unsigned long v = wcstoul(digits, &end, 10);
+    if (errno || !v || *end != L'.')
+        return false;
+    digits = end + 1;
+    if (wcsspn(digits, L"0123456789abcdef") != 16 || digits[16] != L'.')
+        return false;
+    digits += 17;
+    if (*digits < L'1' || *digits > L'9')
+        return false;
+    errno = 0;
+    wcstoul(digits, &end, 10);
+    if (errno || *end)
+        return false;
+    *pid = (DWORD)v;
+    return true;
+}
+
+/**
+ * Delete per-child app container profiles left behind by earlier crashed copies.
+ * @param once (PINIT_ONCE)
+ * @param param (PVOID)
+ * @param ctx (PVOID*)
+ * @return (BOOL)
+ */
+static BOOL CALLBACK container_sweep_once(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+    static const wchar_t mappings[] =
+        L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\"
+        L"AppContainer\\Mappings";
+    HKEY root = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, mappings, 0, KEY_READ, &root) != ERROR_SUCCESS)
+        return TRUE;
+    wchar_t** stale = NULL;
+    size_t nstale = 0, cap = 0;
+    for (DWORD i = 0;; i++) {
+        wchar_t sub[128], moniker[128];
+        DWORD sub_n = ARRAY_LEN(sub), mon_n = sizeof moniker;
+        const LONG enumerated = RegEnumKeyExW(root, i, sub, &sub_n, NULL, NULL, NULL, NULL);
+        if (enumerated == ERROR_MORE_DATA)
+            continue;
+        if (enumerated != ERROR_SUCCESS)
+            break;
+        if (RegGetValueW(root, sub, L"Moniker", RRF_RT_REG_SZ, NULL, moniker, &mon_n) !=
+            ERROR_SUCCESS)
+            continue;
+        DWORD pid = 0;
+        if (!child_profile_pid(moniker, &pid) || browser_alive(pid))
+            continue;
+        if (nstale == cap) {
+            cap   = cap ? cap * 2 : 16;
+            stale = xreallocarray(stale, cap, sizeof *stale);
+        }
+        const size_t len = wcslen(moniker) + 1;
+        stale[nstale]    = xmalloc(len * sizeof *moniker);
+        memcpy(stale[nstale++], moniker, len * sizeof *moniker);
+    }
+    RegCloseKey(root);
+    for (size_t i = 0; i < nstale; i++) {
+        DeleteAppContainerProfile(stale[i]);
+        free(stale[i]);
+    }
+    free(stale);
+    return TRUE;
+}
+
+/**
+ * Get the SID of the shared registered app container of a kind: the same for every child of that
+ * kind, so that a directory let in for a kind admits its children. Used for the network process,
+ * whose directory lets that name in, and by the policy that grants it.
  * @param kind (SbKind)
- * @return (PSID)
+ * @return (PSID) owned by the caller, or NULL
  */
 static PSID container_name(SbKind kind) {
-    u32 n[CONTAINER_NUMBERS] = {0x63627277, 0x6E657477, 0x6F726B31, 1, 2, 3, 4};
-    char text[128];
-    PSID sid = NULL;
-    if (kind != SB_NETWORK &&
-        BCryptGenRandom(NULL, (PUCHAR)n, sizeof n, BCRYPT_USE_SYSTEM_PREFERRED_RNG))
+    char text[64];
+    wchar_t name[64];
+    snprintf(text, sizeof text, APP_NAME ".%s", container_kinds[kind]);
+    MultiByteToWideChar(CP_UTF8, 0, text, -1, name, (int)ARRAY_LEN(name));
+    return container_sid(name, text, true);
+}
+
+/**
+ * Register a new app container for one child, so two children of one kind cannot reach each other.
+ * @param kind (SbKind)
+ * @param text (char*) gets the profile name, deleted when the child ends
+ * @param cap (size_t) size of the buffer at text
+ * @return (PSID) owned by the caller, or NULL
+ */
+static PSID container_child(SbKind kind, char* text, size_t cap) {
+    static INIT_ONCE swept = INIT_ONCE_STATIC_INIT;
+    static volatile LONG serial;
+    InitOnceExecuteOnce(&swept, container_sweep_once, NULL, NULL);
+    u32 rnd[2] = {0, 0};
+    if (BCryptGenRandom(NULL, (PUCHAR)rnd, sizeof rnd, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
         return NULL;
-    snprintf(text, sizeof text, "S-1-15-2-%u-%u-%u-%u-%u-%u-%u", n[0], n[1], n[2], n[3], n[4], n[5],
-             n[6]);
-    return ConvertStringSidToSidA(text, &sid) ? sid : NULL;
+    const DWORD n = (DWORD)InterlockedIncrement(&serial);
+    wchar_t name[80];
+    snprintf(text, cap, "%s.%s.%lu.%08x%08x.%lu", APP_NAME, container_kinds[kind],
+             (unsigned long)GetCurrentProcessId(), rnd[0], rnd[1], (unsigned long)n);
+    MultiByteToWideChar(CP_UTF8, 0, text, -1, name, (int)ARRAY_LEN(name));
+    return container_sid(name, text, false);
+}
+
+/**
+ * Delete the app container of a child that has ended.
+ * @param p (SbProcess*)
+ * @return (void)
+ */
+static void container_delete(SbProcess* p) {
+    if (!p->appcontainer_sid)
+        return;
+    wchar_t* name         = wide(p->appcontainer_name);
+    const HRESULT deleted = DeleteAppContainerProfile(name);
+    if (FAILED(deleted))
+        LOGE("sandbox", "app container %s delete failed %lx", p->appcontainer_name,
+             (unsigned long)deleted);
+    free(name);
+    FreeSid(p->appcontainer_sid);
+    p->appcontainer_sid     = NULL;
+    p->appcontainer_name[0] = 0;
 }
 
 /**
@@ -247,18 +418,53 @@ static bool fill_attributes(Launch* l, LPPROC_THREAD_ATTRIBUTE_LIST list, size_t
 }
 
 /**
- * Start the process with an environment that names nothing but the system's own directory.
+ * Append one required variable, reserving the final NUL that ends the environment block.
+ * @param block (wchar_t*)
+ * @param cap (size_t)
+ * @param used (size_t*)
+ * @param name (const wchar_t*)
+ * @param value (const wchar_t*)
+ * @return (bool)
+ */
+static bool env_entry(wchar_t* block, size_t cap, size_t* used, const wchar_t* name,
+                      const wchar_t* value) {
+    const size_t key = wcslen(name), len = wcslen(value);
+    if (*used >= cap || key >= cap - *used || len >= cap - *used - key ||
+        cap - *used - key - len < 3)
+        return false;
+    memcpy(block + *used, name, key * sizeof *block);
+    *used += key;
+    block[(*used)++] = L'=';
+    memcpy(block + *used, value, (len + 1) * sizeof *block);
+    *used += len + 1;
+    block[*used] = L'\0';
+    return true;
+}
+
+/**
+ * Start the process with the system directory and the two AppData variables Windows requires.
  * @param l (Launch*)
  * @param policy_bytes (size_t)
  * @param out (PROCESS_INFORMATION*)
  * @return (bool)
  */
 static bool launch(Launch* l, size_t policy_bytes, PROCESS_INFORMATION* out) {
-    SIZE_T n           = 0;
-    STARTUPINFOEXW s   = {.StartupInfo.cb = sizeof s};
-    wchar_t system[80] = L"SystemRoot=";
-    const size_t at    = wcslen(system);
-    if (!GetWindowsDirectoryW(system + at, (UINT)(ARRAY_LEN(system) - at - 1)))
+    static const wchar_t* const folders[] = {L"APPDATA", L"LOCALAPPDATA"};
+    SIZE_T n                              = 0;
+    STARTUPINFOEXW s                      = {.StartupInfo.cb = sizeof s};
+    wchar_t block[1024], system[1024];
+    const UINT got_system = GetWindowsDirectoryW(system, (UINT)ARRAY_LEN(system));
+    if (!got_system || got_system >= ARRAY_LEN(system))
+        return false;
+    size_t used = 0;
+    for (size_t i = 0; i < ARRAY_LEN(folders); i++) {
+        wchar_t value[1024];
+        const DWORD got = GetEnvironmentVariableW(folders[i], value, (DWORD)ARRAY_LEN(value));
+        if (!got || got >= ARRAY_LEN(value) ||
+            !env_entry(block, ARRAY_LEN(block), &used, folders[i], value))
+            return false;
+    }
+    if (!env_entry(block, ARRAY_LEN(block), &used, L"SystemRoot", system))
         return false;
     InitializeProcThreadAttributeList(NULL, ATTRIBUTES, 0, &n);
     s.lpAttributeList = xmalloc(n);
@@ -268,8 +474,13 @@ static bool launch(Launch* l, size_t policy_bytes, PROCESS_INFORMATION* out) {
              CreateProcessAsUserW(l->token, l->program, l->line, NULL, NULL, TRUE,
                                   EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT |
                                       DETACHED_PROCESS,
-                                  system, system + at, &s.StartupInfo, out);
+                                  block, system, &s.StartupInfo, out);
+        if (!ok)
+            LOGE("sandbox", "create failed %lu bytes %zu", (unsigned long)GetLastError(),
+                 policy_bytes);
         DeleteProcThreadAttributeList(s.lpAttributeList);
+    } else {
+        LOGE("sandbox", "attrlist init failed %lu", (unsigned long)GetLastError());
     }
     free(s.lpAttributeList);
     return ok;
@@ -283,11 +494,17 @@ static bool launch(Launch* l, size_t policy_bytes, PROCESS_INFORMATION* out) {
  * @return (bool)
  */
 bool sb_sys_start(SbProcess* p, const char* program, IpcHandle child_end) {
-    Launch l                 = {.channel                   = (HANDLE)child_end,
-                                .job                       = new_job(p->kind),
-                                .token                     = weak_token(),
-                                .container.AppContainerSid = container_name(p->kind),
-                                .program                   = wide(program)};
+    Launch l             = {.channel = (HANDLE)child_end,
+                            .job     = new_job(p->kind),
+                            .token   = weak_token(),
+                            .program = wide(program)};
+    const bool per_child = p->kind != SB_NETWORK;
+    if (per_child) {
+        l.container.AppContainerSid =
+            container_child(p->kind, p->appcontainer_name, sizeof p->appcontainer_name);
+        p->appcontainer_sid = l.container.AppContainerSid;
+    } else
+        l.container.AppContainerSid = container_name(p->kind);
     DWORD n                  = sizeof l.internet_sid;
     PROCESS_INFORMATION made = {0};
     Buf line                 = {0};
@@ -304,8 +521,15 @@ bool sb_sys_start(SbProcess* p, const char* program, IpcHandle child_end) {
     l.least = PROCESS_CREATION_ALL_APPLICATION_PACKAGES_OPT_OUT;
     mitigations(p->kind, l.mitigations);
     let_run(program);
+    if (!l.job || !l.token || !l.container.AppContainerSid)
+        LOGE("sandbox", "start prep job %p token %p sid %p err %lu", (void*)l.job, (void*)l.token,
+             (void*)l.container.AppContainerSid, (unsigned long)GetLastError());
+    const bool itself =
+        l.token && l.container.AppContainerSid && let_itself(l.token, l.container.AppContainerSid);
+    if (!itself)
+        LOGE("sandbox", "let_itself failed %lu", (unsigned long)GetLastError());
     const bool ok =
-        l.job && l.token && let_itself(l.token, l.container.AppContainerSid) &&
+        l.job && itself &&
         (launch(&l, sizeof l.mitigations, &made) || launch(&l, sizeof l.mitigations[0], &made));
     if (ok) {
         CloseHandle(made.hThread);
@@ -317,7 +541,8 @@ bool sb_sys_start(SbProcess* p, const char* program, IpcHandle child_end) {
     }
     if (l.token)
         CloseHandle(l.token);
-    LocalFree(l.container.AppContainerSid);
+    if (!per_child && l.container.AppContainerSid)
+        FreeSid(l.container.AppContainerSid);
     CloseHandle(l.channel);
     free(l.program);
     free(l.line);
@@ -338,7 +563,8 @@ bool sb_sys_policy(SbKind kind, Str store, Buf* out) {
     char* path    = str_dupz(store);
     PSID who      = container_name(kind);
     const bool ok = who && let_in(path, who, FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE);
-    LocalFree(who);
+    if (who)
+        FreeSid(who);
     free(path);
     return ok;
 }
@@ -355,14 +581,16 @@ IpcHandle sb_sys_child_end(const char* argument) {
 }
 
 /**
- * Read one number about the token of this process, 0 when there is none.
+ * Read one number about the token of this process; false when Windows does not answer.
  * @param token (HANDLE)
  * @param what (TOKEN_INFORMATION_CLASS)
- * @return (DWORD)
+ * @param out (DWORD*)
+ * @return (bool)
  */
-static DWORD token_number(HANDLE token, TOKEN_INFORMATION_CLASS what) {
-    DWORD value = 0, n;
-    return GetTokenInformation(token, what, &value, sizeof value, &n) ? value : 0;
+static bool token_dword(HANDLE token, TOKEN_INFORMATION_CLASS what, DWORD* out) {
+    DWORD n = 0;
+    *out    = 0;
+    return GetTokenInformation(token, what, out, sizeof *out, &n) != 0;
 }
 
 /**
@@ -419,6 +647,45 @@ static u32 layers_in_force(void) {
 }
 
 /**
+ * Tell whether a token is denied access to an object that only admits ALL APPLICATION PACKAGES.
+ * @param token (HANDLE)
+ * @return (bool)
+ */
+static bool denied_all_packages(HANDLE token) {
+    PSECURITY_DESCRIPTOR sd = NULL;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"O:SYG:SYD:(A;;0x1;;;WD)(A;;0x1;;;S-1-15-2-1)", SDDL_REVISION_1, &sd, NULL))
+        return false;
+    HANDLE imp = NULL;
+    bool ok    = false;
+    if (DuplicateToken(token, SecurityIdentification, &imp)) {
+        GENERIC_MAPPING map = {0x1, 0x2, 0x4, 0x7};
+        PRIVILEGE_SET privs = {0};
+        DWORD priv_len = sizeof privs, granted = 0;
+        BOOL allowed = FALSE;
+        ok = AccessCheck(sd, imp, 0x1, &map, &privs, &priv_len, &granted, &allowed) && !allowed;
+        CloseHandle(imp);
+    }
+    LocalFree(sd);
+    return ok;
+}
+
+/**
+ * Tell whether a token is a less-privileged app container. Refuse when the query answers no;
+ * only fall back to AccessCheck against ALL APPLICATION PACKAGES when the query itself fails.
+ * @param token (HANDLE)
+ * @return (bool)
+ */
+static bool appcontainer_token(HANDLE token) {
+    DWORD value = 0;
+    if (!token_dword(token, TokenIsAppContainer, &value) || !value)
+        return false;
+    if (token_dword(token, TokenIsLessPrivilegedAppContainer, &value))
+        return value != 0;
+    return denied_all_packages(token);
+}
+
+/**
  * Take the last rights away and see what holds.
  * @param e (const SbEnter*)
  * @param layers (u32*)
@@ -426,12 +693,12 @@ static u32 layers_in_force(void) {
  */
 bool sb_sys_enter(const SbEnter* e, u32* layers) {
     HANDLE token;
-    if (!OpenProcessToken(GetCurrentProcess(),
-                          TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES | TOKEN_ADJUST_DEFAULT, &token))
+    if (!OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ADJUST_PRIVILEGES | TOKEN_ADJUST_DEFAULT, &token))
         return false;
     *layers = layers_in_force();
-    if (token_number(token, TokenIsAppContainer) &&
-        token_number(token, TokenIsLessPrivilegedAppContainer))
+    if (appcontainer_token(token))
         *layers |= SB_LAYER_APPCONTAINER;
     if (drop_rights(token, e->kind != SB_NETWORK))
         *layers |= SB_LAYER_NO_PRIVILEGES;
@@ -447,6 +714,22 @@ const bool sb_sys_finds_less = false;
  * @return (u64) always 0
  */
 u64 sb_sys_settings(void) { return 0; }
+
+/**
+ * Build the path of a child program, placing any kind suffix before a .exe extension.
+ * @param base (const char*)
+ * @param suffix (const char*)
+ * @param out (char*)
+ * @param cap (size_t)
+ * @return (void)
+ */
+void sb_sys_program(const char* base, const char* suffix, char* out, size_t cap) {
+    const size_t len = strlen(base);
+    if (len >= 4 && str_ieq(str_n(base + len - 4, 4), S(".exe")))
+        snprintf(out, cap, "%.*s%s%s", (int)(len - 4), base, suffix, base + len - 4);
+    else
+        snprintf(out, cap, "%s%s", base, suffix);
+}
 
 /**
  * Return the layers a child has to have.
@@ -475,13 +758,20 @@ bool sb_sys_ended(SbProcess* p) {
  * @return (void)
  */
 void sb_sys_end(SbProcess* p) {
-    if (p->process == IPC_NO_HANDLE)
-        return;
-    if (!p->ended)
-        TerminateProcess((HANDLE)p->process, 1);
-    CloseHandle((HANDLE)p->process);
-    CloseHandle((HANDLE)p->job);
-    p->process = p->job = IPC_NO_HANDLE;
+    if (p->process != IPC_NO_HANDLE) {
+        if (!p->ended)
+            TerminateProcess((HANDLE)p->process, 1);
+        CloseHandle((HANDLE)p->job);
+        const bool stopped = WaitForSingleObject((HANDLE)p->process, 5000) == WAIT_OBJECT_0;
+        CloseHandle((HANDLE)p->process);
+        if (!stopped && p->appcontainer_sid) {
+            LOGE("sandbox", "child did not stop; defer app container removal");
+            FreeSid(p->appcontainer_sid);
+            p->appcontainer_sid = NULL;
+        }
+        p->process = p->job = IPC_NO_HANDLE;
+    }
+    container_delete(p);
 }
 
 /**

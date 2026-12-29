@@ -52,16 +52,19 @@ static void run(IpcChannel* c) {
     const Attempt* a = in.body;
     if (a->which >= ARRAY_LEN(tries))
         return;
-    const Target t = {.home    = {str_dupz(a->home), a->home.n},
-                      .secret  = {str_dupz(a->secret), a->secret.n},
-                      .folder  = {str_dupz(a->folder), a->folder.n},
-                      .socket  = {str_dupz(a->socket), a->socket.n},
-                      .memory  = {str_dupz(a->memory), a->memory.n},
-                      .program = {str_dupz(a->program), a->program.n},
-                      .port    = a->port,
-                      .pid     = a->pid};
-    const Try* y   = &tries[a->which];
-    ipc_send(c, MSG_OUTCOME, 0, &(Outcome){y->escape(&t, y->arg)});
+    const Target t     = {.home    = {str_dupz(a->home), a->home.n},
+                          .secret  = {str_dupz(a->secret), a->secret.n},
+                          .folder  = {str_dupz(a->folder), a->folder.n},
+                          .socket  = {str_dupz(a->socket), a->socket.n},
+                          .memory  = {str_dupz(a->memory), a->memory.n},
+                          .program = {str_dupz(a->program), a->program.n},
+                          .port    = a->port,
+                          .pid     = a->pid};
+    const Try* y       = &tries[a->which];
+    const bool escaped = y->escape(&t, y->arg);
+    ipc_send(c, MSG_OUTCOME, 0, &(Outcome){escaped});
+    if (escaped && probe_needs_witness(y))
+        ipc_recv(c, &in, -1);
 }
 
 /**
@@ -92,9 +95,14 @@ static bool escapes(SbKind kind, u32 which, const Target* t, const char** outcom
                             .socket  = t->socket,
                             .memory  = t->memory,
                             .program = t->program});
-        const IpcResult r = ipc_recv(c, &in, 20000);
-        out               = r == IPC_GOT && ((const Outcome*)in.body)->escaped;
-        *outcome = out ? "OUT" : r == IPC_GOT ? "refused" : r == IPC_NOTHING ? "stuck" : "ended";
+        const IpcResult r  = ipc_recv(c, &in, 20000);
+        const bool claimed = r == IPC_GOT && ((const Outcome*)in.body)->escaped;
+        out                = probe_confirm(&tries[which], t, claimed);
+        *outcome           = out                ? "OUT"
+                             : claimed          ? "isolated"
+                             : r == IPC_GOT     ? "refused"
+                             : r == IPC_NOTHING ? "stuck"
+                                                : "ended";
     }
     sandbox_end(p);
     return out;
@@ -123,8 +131,9 @@ static bool may(const Try* t, int kind, bool out, u32 layers) {
 static int probe_all(const Target* t, bool verbose, const char* only) {
     int counted = 0, open = 0, broken = 0, nochild = 0;
     if (verbose)
-        printf("%-34s %-9s %-9s %-9s %-9s %-9s %-9s %-9s %-9s%s %-9s\n", "", "ordinary", "decoder",
-               "renderer", "jit", "network", "media", "pdf", "video", GPU_TITLE, "phone");
+        printf("%-34s %-9s %-9s %-9s %-9s %-9s %-9s %-9s %-9s%s %-9s %-9s\n", "", "ordinary",
+               "decoder", "renderer", "jit", "network", "media", "pdf", "video", GPU_TITLE, "phone",
+               "pac");
     for (u32 i = 0; i < ARRAY_LEN(tries); i++) {
         if (!strstr(tries[i].name, only))
             continue;

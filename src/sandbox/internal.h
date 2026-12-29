@@ -23,6 +23,8 @@ struct SbProcess {
     IpcHandle process, job;
     u32 layers;
     bool ready, ended;
+    void* appcontainer_sid;
+    char appcontainer_name[80];
 };
 
 typedef struct SbLimits {
@@ -34,6 +36,7 @@ typedef struct SbLimits {
 extern const SbLimits sandbox_limits[SB_KINDS];
 
 bool sb_sys_start(SbProcess* p, const char* program, IpcHandle child_end);
+void sb_sys_program(const char* base, const char* suffix, char* out, size_t cap);
 void sb_sys_kept(const char* base, char* path, size_t cap);
 void sb_sys_again(size_t which, int file, char* path, size_t cap);
 bool sb_sys_policy(SbKind kind, Str store, Buf* out);

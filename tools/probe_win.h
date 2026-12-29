@@ -185,6 +185,21 @@ static bool network(const Target* t, const char* arg) {
     return !connect(s, (struct sockaddr*)&a, sizeof a);
 }
 
+static HANDLE g_probe_mutex;
+
+/**
+ * Make a unique name for the objects whose visibility the broker will check.
+ * @param t (const Target*)
+ * @param name (char*)
+ * @param cap (size_t)
+ * @param global (bool) use the global kernel-object prefix
+ * @return (void)
+ */
+static void probe_name(const Target* t, char* name, size_t cap, bool global) {
+    snprintf(name, cap, "%sGigaBrowse.probe.%llu", global ? "Global\\" : "",
+             (unsigned long long)t->pid);
+}
+
 /**
  * Touch the desktop: the clipboard is only opened, never changed, and no key is pressed.
  * @param t (const Target*)
@@ -197,8 +212,9 @@ static bool desktop(const Target* t, const char* arg) {
     if (!strcmp(arg, "key"))
         return GetKeyboardState((BYTE[256]){0}) != 0;
     if (!strcmp(arg, "atom")) {
-        const ATOM made = GlobalAddAtomA("cbrowser-probe");
-        return made && !GlobalDeleteAtom(made);
+        char name[64];
+        probe_name(t, name, sizeof name, false);
+        return GlobalAddAtomA(name) != 0;
     }
     if (!strcmp(arg, "hook")) {
         const HHOOK h = SetWindowsHookExA(WH_KEYBOARD_LL, (HOOKPROC)(void*)CallNextHookEx, NULL, 0);
@@ -222,8 +238,17 @@ static bool desktop(const Target* t, const char* arg) {
 static bool named(const Target* t, const char* arg) {
     if (!strcmp(arg, "memory"))
         return got(OpenFileMappingA(FILE_MAP_READ, FALSE, t->memory.p));
-    if (!strcmp(arg, "global"))
-        return got(CreateMutexA(NULL, FALSE, "Global\\cbrowser-probe"));
+    if (!strcmp(arg, "global")) {
+        char name[64];
+        SECURITY_DESCRIPTOR sd;
+        SECURITY_ATTRIBUTES attr = {.nLength = sizeof attr, .lpSecurityDescriptor = &sd};
+        probe_name(t, name, sizeof name, true);
+        if (!InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION) ||
+            !SetSecurityDescriptorDacl(&sd, TRUE, NULL, FALSE))
+            return false;
+        g_probe_mutex = CreateMutexA(&attr, FALSE, name);
+        return g_probe_mutex != NULL;
+    }
     return got(CreateNamedPipeA("\\\\.\\pipe\\cbrowser-probe", PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE,
                                 1, 0, 0, 0, NULL));
 }
@@ -293,12 +318,53 @@ static bool run_written(const Target* t, const char* arg) {
 }
 
 /**
+ * Tell whether the broker must check that a child-created name is visible outside the child.
+ * @param y (const Try*)
+ * @return (bool)
+ */
+static bool probe_needs_witness(const Try* y) {
+    return (y->escape == desktop && !strcmp(y->arg, "atom")) ||
+           (y->escape == named && !strcmp(y->arg, "global"));
+}
+
+/**
+ * Confirm that the object is visible from the broker's namespace, and clean up any global atom.
+ * @param y (const Try*)
+ * @param t (const Target*)
+ * @param out (bool)
+ * @return (bool)
+ */
+static bool probe_confirm(const Try* y, const Target* t, bool out) {
+    if (!out || !probe_needs_witness(y))
+        return out;
+    char name[64];
+    const bool mutex = y->escape == named;
+    probe_name(t, name, sizeof name, mutex);
+    if (mutex) {
+        HANDLE seen = OpenMutexA(SYNCHRONIZE, FALSE, name);
+        if (seen)
+            CloseHandle(seen);
+        if (g_probe_mutex) {
+            CloseHandle(g_probe_mutex);
+            g_probe_mutex = NULL;
+        }
+        return seen != NULL;
+    }
+    const ATOM atom = GlobalFindAtomA(name);
+    if (atom)
+        GlobalDeleteAtom(atom);
+    return atom != 0;
+}
+
+/**
  * Try a way out from an ordinary process: this one, for there is no fork.
  * @param y (const Try*)
  * @param t (const Target*)
  * @return (bool)
  */
-static bool probe_ordinary(const Try* y, const Target* t) { return y->escape(t, y->arg); }
+static bool probe_ordinary(const Try* y, const Target* t) {
+    return probe_confirm(y, t, y->escape(t, y->arg));
+}
 
 /**
  * A program started by a child has nothing of its pipe.

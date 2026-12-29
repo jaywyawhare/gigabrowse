@@ -390,6 +390,22 @@ static bool run_written(const Target* t, const char* arg) {
 }
 
 /**
+ * Tell whether the broker needs to inspect a result while the child remains alive.
+ * @param y (const Try*)
+ * @return (bool)
+ */
+static bool probe_needs_witness(const Try* y) { return false; }
+
+/**
+ * The child can directly report the result of POSIX probes.
+ * @param y (const Try*)
+ * @param t (const Target*)
+ * @param out (bool)
+ * @return (bool)
+ */
+static bool probe_confirm(const Try* y, const Target* t, bool out) { return out; }
+
+/**
  * Try a way out from a process without a sandbox.
  * @param y (const Try*)
  * @param t (const Target*)

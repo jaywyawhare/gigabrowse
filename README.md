@@ -26,7 +26,7 @@ Version 0.1, early. No outside party has reviewed its security.
 |---|---|
 | macOS (Apple silicon, 14 or later; only run on 26) | usable |
 | Linux (X11, Wayland) | partial: no video, no sound |
-| Windows | partial: no video, no sound; on a real PC images do not load |
+| Windows | partial: no video, no sound |
 | Android 11 or later | partial: no video, no sound, no saved passwords; only tried in a container |
 
 ## Build and run

@@ -85,9 +85,11 @@ static bool find_program(SbKind kind, char* out, size_t cap) {
                          : kind == SB_NETWORK    ? "-net"
                          : kind == SB_PHONE      ? "-net"
                                                  : "";
-    snprintf(out, cap, "%s%s", g_program, g_program[0] ? suffix : "");
-    if (out[0])
+    if (g_program[0]) {
+        sb_sys_program(g_program, suffix, out, cap);
         sb_sys_kept(g_program, out, cap);
+    } else
+        out[0] = 0;
     pthread_mutex_unlock(&g_lock);
     return out[0] != 0;
 }
