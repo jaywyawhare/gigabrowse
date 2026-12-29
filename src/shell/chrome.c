@@ -12,6 +12,7 @@
 #include "searches.h"
 #include "passkey_ask.h"
 #include "shelf.h"
+#include "mirror.h"
 #include <stdio.h>
 #define BAR_H 40.f
 #define MARKS_H 30.f
@@ -283,7 +284,7 @@ static void layout_notes(Win* w, Geom* g) {
     g->status = g->tip = (Rect){0};
     if (st.n && !app.touch) {
         f32 sw     = MIN(ui_text_w(str_sub(st, 0, 600), T_SMALL) + 20, W * .7f);
-        Rect p     = chrome_layer_rect(w, win_layer(t));
+        Rect p     = mirror_rect(w, chrome_layer_rect(w, win_layer(t)));
         sw         = MIN(sw, p.w - 16);
         bool dodge = w->my > p.y + p.h - 34 && w->mx > p.x && w->mx < p.x + sw + 12;
         g->status  = (Rect){dodge ? p.x + p.w - sw - 8 : p.x + 8, p.y + p.h - 32, sw, 24};
@@ -1022,7 +1023,7 @@ static Rect popup_layer(Win* w) {
  * @param l (LayerId)
  * @return (Rect) empty when hidden
  */
-Rect chrome_layer_rect(Win* w, LayerId l) {
+static Rect layer_at(Win* w, LayerId l) {
     Geom* g = &w->g;
     if (l <= L_BAR_LAST)
         return panes_bar(g, l - L_BAR1);
@@ -1072,6 +1073,14 @@ Rect chrome_layer_rect(Win* w, LayerId l) {
         return (Rect){0};
     }
 }
+
+/**
+ * Return where in the window a layer is.
+ * @param w (Win*)
+ * @param l (LayerId)
+ * @return (Rect) empty when hidden
+ */
+Rect chrome_layer_rect(Win* w, LayerId l) { return mirror_rect(w, layer_at(w, l)); }
 
 /**
  * Tell whether a layer shows a page, which leaves nothing transparent.
@@ -1336,7 +1345,7 @@ void site_icon(Canvas* c, const Theme* t, const Surface* s, Str url, f32 cx, f32
         Rect d = {cx - (f32)s->w * k / 2, cy - (f32)s->h * k / 2, (f32)s->w * k, (f32)s->h * k};
         if (ui_icon_tone(s) == (t->dark ? -1 : 1))
             ui_rrect(c, grow(d, 1), 5, col_hex(t->dark ? 0xe4e4e7 : 0x3c3d42));
-        canvas_draw_image(c, s, (Rect){0, 0, (f32)s->w, (f32)s->h}, d, true);
+        mirror_image(c, s, (Rect){0, 0, (f32)s->w, (f32)s->h}, d, true);
         return;
     }
     Str h = url_host_of(url);
@@ -1553,15 +1562,19 @@ static void paint_caret(Win* w, Canvas* c, const Theme* t, const TextField* f, f
  */
 void paint_text_field(Win* w, Canvas* c, const Theme* t, TextField* f, Rect box, bool focused,
                       const char* hint, f64 now) {
-    Str s        = buf_str(&f->text);
-    TextStyle st = focused ? chrome_field_style(w) : ADDR_STYLE;
+    Str s             = buf_str(&f->text);
+    TextStyle st      = focused ? chrome_field_style(w) : ADDR_STYLE;
+    const bool turned = canvas_transform(c).a < 0;
     if (!s.n) {
         f32 clear = focused ? 2 : 0;
+        canvas_save(c);
+        mirror_upright(c, box);
         if (hint)
-            ui_text(c, (Rect){box.x + clear, box.y, box.w - clear, box.h}, str_c(hint), st,
-                    t->faint, TX_FADE);
+            ui_text(c, (Rect){box.x + clear, box.y, box.w - (turned ? 2 : 1) * clear, box.h},
+                    str_c(hint), st, t->faint, TX_FADE | (turned ? TX_RIGHT : 0));
         if (focused)
-            paint_caret(w, c, t, f, box.x, box, now);
+            paint_caret(w, c, t, f, turned ? box.x + box.w - 2 : box.x, box, now);
+        canvas_restore(c);
         return;
     }
     f32 cx = ui_text_x(s, st, f->caret), full = ui_text_w(s, st);
@@ -1574,6 +1587,9 @@ void paint_text_field(Win* w, Canvas* c, const Theme* t, TextField* f, Rect box,
             f->scroll = cx - box.w + 2;
         f->scroll = CLAMP(f->scroll, 0, MAX(0, full - box.w + 2));
     }
+    canvas_save(c);
+    mirror_upright(c, box);
+    box.x += turned ? MAX(0, box.w - 2 - full) : 0;
     canvas_save(c);
     canvas_clip_rect(c, (Rect){box.x - 1, box.y, box.w + 2, box.h});
     if (focused && f->caret != f->anchor && f->mark_a == f->mark_b) {
@@ -1592,6 +1608,7 @@ void paint_text_field(Win* w, Canvas* c, const Theme* t, TextField* f, Rect box,
     canvas_restore(c);
     if (focused)
         paint_caret(w, c, t, f, box.x + cx - f->scroll, box, now);
+    canvas_restore(c);
 }
 
 /**
@@ -1669,7 +1686,7 @@ void paint_security(Win* w, Canvas* c, const Theme* t, const Tab* tab, Str url) 
  * @param box (Rect)
  * @return (void)
  */
-void paint_url(Canvas* c, const Theme* t, const Tab* tab, Str url, Rect box) {
+static void url_parts(Canvas* c, const Theme* t, const Tab* tab, Str url, Rect box) {
     UrlDisplay d = omni_display(url);
     TextStyle st = ADDR_STYLE;
     f32 x = box.x, right = box.x + box.w, host_w = ui_text_w(d.host, st);
@@ -1690,6 +1707,31 @@ void paint_url(Canvas* c, const Theme* t, const Tab* tab, Str url, Rect box) {
     x += ui_text(c, (Rect){x, box.y, right - x, box.h}, d.host, st, t->text, TX_FADE);
     ui_text(c, (Rect){x, box.y, right - x, box.h}, str_sub(d.rest, 0, 1024), st,
             d.host.n ? t->dim : t->text, TX_FADE);
+}
+
+/**
+ * Draw an address, which reads from left to right in every language.
+ * @param c (Canvas*)
+ * @param t (const Theme*)
+ * @param tab (const Tab*)
+ * @param url (Str)
+ * @param box (Rect)
+ * @return (void)
+ */
+void paint_url(Canvas* c, const Theme* t, const Tab* tab, Str url, Rect box) {
+    canvas_save(c);
+    if (canvas_transform(c).a < 0) {
+        mirror_upright(c, box);
+        UrlDisplay d = omni_display(url);
+        f32 full     = ui_text_w(d.pre, ADDR_STYLE) + ui_text_w(d.host, ADDR_STYLE) +
+                       ui_text_w(str_sub(d.rest, 0, 1024), ADDR_STYLE);
+        if (!is_insecure(tab, url) && full < box.w) {
+            box.x += box.w - full - 1;
+            box.w = full + 1;
+        }
+    }
+    url_parts(c, t, tab, url, box);
+    canvas_restore(c);
 }
 
 /**

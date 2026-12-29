@@ -21,6 +21,7 @@
 #include "remove.h"
 #include "spell.h"
 #include "motion.h"
+#include "mirror.h"
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <math.h>
@@ -1245,7 +1246,8 @@ static void mouse_mv(id self, SEL c, id ev) {
     if (dragout_lender())
         return;
     if (g_held)
-        q = (CGPoint){p->w->mx + MSG(f64, ev, "deltaX"), p->w->my + MSG(f64, ev, "deltaY")};
+        q = (CGPoint){mirror_x(p->w, p->w->mx) + MSG(f64, ev, "deltaX"),
+                      p->w->my + MSG(f64, ev, "deltaY")};
     win_mouse_move(p->w, (f32)q.x, (f32)q.y, ev_mods(ev), (f32)s.x, (f32)s.y);
     if (running && !drive_file)
         dragout_start(p->w, self, ev, (f32)q.x, (f32)q.y);
@@ -1322,7 +1324,7 @@ typedef struct CGAffineTransform AT;
  * @return (void)
  */
 static void pinch_show(PWin* p) {
-    Rect r = p->w->g.page;
+    Rect r = mirror_rect(p->w, p->w->g.page);
     f64 s = p->pinch, mx = p->pinch_at.x - (r.x + r.w / 2), my = -(p->pinch_at.y - (r.y + r.h / 2));
     MSG(void, CLS("CATransaction"), "begin");
     MSG(void, CLS("CATransaction"), "setDisableActions:", (BOOL)YES);
@@ -1338,7 +1340,7 @@ static void pinch_show(PWin* p) {
  * @return (void)
  */
 static void enter_pane(PWin* p, CGPoint at) {
-    HitId h = chrome_hit(p->w, (f32)at.x, (f32)at.y);
+    HitId h = chrome_hit(p->w, mirror_x(p->w, (f32)at.x), (f32)at.y);
     if (h.kind == H_PAGE2)
         win_press(p->w, h);
 }
@@ -1866,7 +1868,8 @@ static CGRect writing_rect(id self, SEL c) {
     const PWin* p = pw_of(self);
     if (!p || !p->w)
         return CGRectZero;
-    return on_screen(p, win_field(p->w) ? (Rect){0, 0, p->w->w, p->w->h} : p->w->g.page);
+    return on_screen(p, win_field(p->w) ? (Rect){0, 0, p->w->w, p->w->h}
+                                        : mirror_rect(p->w, p->w->g.page));
 }
 
 /**
@@ -2143,7 +2146,9 @@ static void place_lights(PWin* p) {
         r.origin.y    = H - strip;
         MSG(void, box, "setFrame:", r);
     }
-    if (fabs(f0.origin.y - (strip - f0.size.height) / 2) < .5 && fabs(f0.origin.x - 14) < .5 &&
+    const f64 wide = MSG_RECT(p->window, "frame").size.width;
+    const f64 lead = mirrored() ? wide - 14 - f0.size.width : 14;
+    if (fabs(f0.origin.y - (strip - f0.size.height) / 2) < .5 && fabs(f0.origin.x - lead) < .5 &&
         r.size.height == strip && r.origin.y == H - strip)
         return;
     CGRect br = MSG_RECT(bar, "frame");
@@ -2156,8 +2161,8 @@ static void place_lights(PWin* p) {
     if (!(step > 12 && step < 40))
         step = 20;
     for (int i = 0; i < 3; i++)
-        MSG(void, b[i],
-            "setFrameOrigin:", CGPointMake(14 + i * step, (strip - f0.size.height) / 2));
+        MSG(void, b[i], "setFrameOrigin:",
+            CGPointMake(lead + (mirrored() ? -i : i) * step, (strip - f0.size.height) / 2));
 }
 
 /**
@@ -3125,13 +3130,15 @@ int plat_menu_tree(Win* w, f32 x, f32 y, const MenuItem* it, const u8* levels, i
     void* pool = objc_autoreleasePoolPush();
     id m       = NEW("NSMenu");
     MSG(void, m, "setAutoenablesItems:", (BOOL)NO);
+    if (mirrored())
+        MSG(void, m, "setUserInterfaceLayoutDirection:", (long)1);
     MSG(void, m, "setDelegate:", delegate);
     menu_fill(m, it, levels, n);
     picked = lit = 0;
     app.in_page++;
     tracked  = m;
     BOOL hit = MSG(BOOL, m, "popUpMenuPositioningItem:atLocation:inView:", (id)NULL,
-                   CGPointMake(x, w->h - y), p->view);
+                   CGPointMake(mirror_x(w, x), w->h - y), p->view);
     app_enter(kept_app);
     app.in_page--;
     tracked = NULL;
@@ -3991,7 +3998,7 @@ static CGRect ax_frame(id self, SEL c) {
     AxRef* r = ax_live(self);
     if (!r)
         return CGRectZero;
-    Rect q = ax_rect(r->p->w, r->h);
+    Rect q = mirror_rect(r->p->w, ax_rect(r->p->w, r->h));
     return MSG_RECT(r->p->window,
                     "convertRectToScreen:", CGRectMake(q.x, r->p->w->h - q.y - q.h, q.w, q.h));
 }
@@ -4208,7 +4215,8 @@ static id ax_hit(id self, SEL c, CGPoint pt) {
     if (!p || !p->w || !win_tab(p->w))
         return self;
     CGRect f = MSG_RECT(p->window, "frame");
-    HitId h  = chrome_hit(p->w, (f32)(pt.x - f.origin.x), (f32)(f.origin.y + f.size.height - pt.y));
+    HitId h  = chrome_hit(p->w, mirror_x(p->w, (f32)(pt.x - f.origin.x)),
+                          (f32)(f.origin.y + f.size.height - pt.y));
     if (h.kind == H_TAB_CLOSE)
         h.kind = H_TAB;
     if (h.kind == H_PAGE) {

@@ -1,5 +1,6 @@
 #include "webax_cocoa.h"
 #include "cocoa.h"
+#include "mirror.h"
 #include <dlfcn.h>
 #include <math.h>
 #include <stdio.h>
@@ -335,7 +336,8 @@ static Rect from_screen(const WebTree* t, CGPoint at) {
     Page* p = page_on(t);
     f32 z   = page_zoom(p);
     page_scroll_pos(p, &sx, &sy);
-    return (Rect){(x - t->w->g.page.x) / z + sx, (y - t->w->g.page.y) / z + sy, 0, 0};
+    return (Rect){(x - mirror_rect(t->w, t->w->g.page).x) / z + sx, (y - t->w->g.page.y) / z + sy,
+                  0, 0};
 }
 
 /**

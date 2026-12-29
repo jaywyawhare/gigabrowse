@@ -7,6 +7,7 @@
 #include "sandbox.h"
 #include "softtext.h"
 #include "vault.h"
+#include "mirror.h"
 #include <android/log.h>
 #include <android/native_window.h>
 #include <dlfcn.h>
@@ -946,9 +947,9 @@ static void on_finger(void* ud, const FingerEvent* e) {
  * @return (void)
  */
 static void ask_page(PWin* p, f32 x, f32 y) {
-    const HitId h = chrome_hit(p->w, x, y);
+    const HitId h = chrome_hit(p->w, mirror_x(p->w, x), y);
     Tab* t        = win_tab(p->w);
-    const Rect at = p->w->g.page;
+    const Rect at = mirror_rect(p->w, p->w->g.page);
     fingers.pans  = FINGER_ACROSS | FINGER_ALONG;
     if (h.kind == H_PAGE && t && t->page && !app.in_page && !ask_open())
         fingers.pans = (u8)page_pans(t->page, x - at.x, y - at.y);

@@ -2,6 +2,7 @@
 #include "passkey_ask.h"
 #include "phones.h"
 #include "kit.h"
+#include "mirror.h"
 #include <stdio.h>
 
 #define PAD 6.f
@@ -34,8 +35,9 @@ static const char* const buttons[LC__N] = {
  * @return (void)
  */
 static void layout_pick(Win* w, LoginCard* c) {
-    const Rect page = w->g.page, at = c->spot.r;
-    const f32 bw  = MIN(CLAMP(at.w, PICK_W, PICK_W_MOST), page.w - 12);
+    const Rect page = w->g.page;
+    const Rect at   = mirror_rect_in((Rect){0, 0, page.w, page.h}, c->spot.r);
+    const f32 bw    = MIN(CLAMP(at.w, PICK_W, PICK_W_MOST), page.w - 12);
     const f32 top = page.y + at.y, low = top + at.h, base = HEAD_H + FOOT_H + PAD + 3;
     const f32 room  = MAX(page.y + page.h - 6 - low - 4, top - 4 - page.y);
     const f32 above = (c->spot.fresh || c->phone ? MADE_H : 0) + (f32)(c->nkeys + c->waits) * ROW_H;

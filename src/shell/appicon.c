@@ -1,4 +1,5 @@
 #include "shell.h"
+#include "mirror.h"
 
 #define TAU 6.2831853f
 #define ROUND(r) ((f32[8]){r, r, r, r, r, r, r, r})
@@ -20,6 +21,7 @@ static Color rgb(u32 v) {
  */
 void ui_app_icon(Canvas* c, f32 size) {
     canvas_save(c);
+    mirror_upright(c, (Rect){0, 0, size, size});
     canvas_concat(c, (Mat){size / 1024, 0, 0, size / 1024, 0, 0});
     Rect plate = {100, 100, 824, 824};
     Path p     = {0};

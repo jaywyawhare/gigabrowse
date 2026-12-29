@@ -2,6 +2,7 @@
 #include "access.h"
 #include "kit.h"
 #include "words.h"
+#include "mirror.h"
 
 #define LIGHTS_W 84.f
 
@@ -216,7 +217,22 @@ void inspect_fit(Win* w, Geom* g) {
  */
 Rect inspect_rect(const Win* w, int i) {
     const Inspect* v = inspect_of(w);
-    return v && !w->bare.on && i >= 0 && i < IN__N ? v->ctl[i] : (Rect){0};
+    if (!v || w->bare.on || i < 0 || i >= IN__N)
+        return (Rect){0};
+    return i == IN_EDGE || i == IN_BODY || rect_empty(v->ctl[i])
+               ? v->ctl[i]
+               : mirror_rect_in(v->box, v->ctl[i]);
+}
+
+/**
+ * Turn a place across the window into one in the tools, which read from left to right.
+ * @param w (const Win*)
+ * @param x (f32)
+ * @return (f32)
+ */
+f32 inspect_x(const Win* w, f32 x) {
+    const Inspect* v = inspect_of(w);
+    return v ? mirror_in(v->box, x) : x;
 }
 
 /**
@@ -230,8 +246,11 @@ int inspect_hit(const Win* w, f32 x, f32 y) {
     const Inspect* v = inspect_of(w);
     if (!v || w->bare.on)
         return -1;
+    if (mirrored() && in(v->ctl[IN_EDGE], x, y))
+        return IN_EDGE;
+    x = mirror_in(v->box, x);
     for (int i = IN__N - 1; i > 0; i--)
-        if (in(v->ctl[i], x, y))
+        if ((i != IN_EDGE || !mirrored()) && in(v->ctl[i], x, y))
             return i;
     return in(v->box, x, y) ? IN_BODY : -1;
 }
@@ -518,7 +537,7 @@ static void more_panels(Win* w, Inspect* v) {
     for (int i = 0; i < INSPECT__N; i++)
         if (panels[i] && rect_empty(v->ctl[IN_PANE + i]))
             items[n++] = (MenuItem){.title = panels[i]->name, .id = i + 1};
-    const int id = plat_menu(w, r.x, r.y + r.h + 2, items, n);
+    const int id = plat_menu(w, mirror_in(v->box, r.x), r.y + r.h + 2, items, n);
     if (id > 0 && inspect_of(w) == v)
         inspect_pane(v, id - 1);
 }
@@ -547,7 +566,7 @@ static void choose_place(Win* w, Inspect* v) {
     const MenuItem l[] = {{.title = "Below the Page", .id = BELOW, .checked = !own && !g_beside},
                           {.title = "Beside the Page", .id = BESIDE, .checked = !own && g_beside},
                           {.title = "In a Window of Their Own", .id = APART, .checked = own}};
-    const int id       = plat_menu(w, r.x, r.y + r.h + 2, l, ARRAY_LEN(l));
+    const int id       = plat_menu(w, mirror_in(v->box, r.x), r.y + r.h + 2, l, ARRAY_LEN(l));
     if (!id || inspect_of(w) != v)
         return;
     if (id != APART)
@@ -573,6 +592,7 @@ void inspect_press(Win* w, int i, f32 x, f32 y, int clicks) {
     if (!v)
         return;
     win_dirty(w, DIRTY(L_INSPECT));
+    x = mirror_in(v->box, x);
     if (i == IN_COLOR) {
         ipick_drag(v, x, y, true);
         return;
@@ -614,6 +634,7 @@ void inspect_menu(Win* w, int i, f32 x, f32 y) {
     Inspect* v = inspect_of(w);
     if (!v || i != IN_BODY || !panels[v->pane]->menu)
         return;
+    x          = mirror_in(v->box, x);
     v->by_menu = true;
     press_body(w, v, x, y, 1);
     v->by_menu = false;
@@ -633,6 +654,7 @@ void inspect_move(Win* w, f32 x, f32 y) {
     if (!v)
         return;
     const bool here = w->hover.kind == H_INSPECT;
+    x               = mirror_in(v->box, x);
     if (here)
         win_dirty(w, DIRTY(L_INSPECT));
     if (!panels[v->pane]->point || v->stale)
@@ -653,7 +675,7 @@ bool inspect_drag(Win* w, f32 x, f32 y) {
     if (!v || w->press.kind != H_INSPECT || (w->press.i != IN_EDGE && w->press.i != IN_COLOR))
         return false;
     if (w->press.i == IN_COLOR) {
-        ipick_drag(v, x, y, false);
+        ipick_drag(v, mirror_in(v->box, x), y, false);
         win_dirty(w, DIRTY(L_INSPECT));
         return true;
     }
@@ -679,6 +701,7 @@ bool inspect_wheel(Win* w, f32 x, f32 y, f32 dx, f32 dy) {
     Inspect* v = inspect_of(w);
     if (!v || !in(v->box, x, y))
         return false;
+    x = mirror_in(v->box, x);
     win_dirty(w, DIRTY(L_INSPECT));
     if (panels[v->pane]->wheel && panels[v->pane]->wheel(v, x, y, dx, dy))
         return true;

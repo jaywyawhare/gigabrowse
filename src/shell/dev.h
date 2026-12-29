@@ -68,6 +68,7 @@ void inspect_fit(Win* w, Geom* g);
 void inspect_layout(Win* w, Geom* g);
 Rect inspect_rect(const Win* w, int i);
 int inspect_hit(const Win* w, f32 x, f32 y);
+f32 inspect_x(const Win* w, f32 x);
 void inspect_name(const Win* w, int i, Buf* b);
 void inspect_paint(Win* w, Canvas* c, const Theme* t, f64 now);
 void inspect_frame(Win* w);

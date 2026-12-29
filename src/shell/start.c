@@ -1,5 +1,6 @@
 #include "pages_priv.h"
 #include "paint.h"
+#include "mirror.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -712,7 +713,8 @@ bool start_press(Win* w, f32 x, f32 y) {
     f32 sx, sy, z = page_zoom(p);
     page_update_rendering(p);
     page_scroll_pos(p, &sx, &sy);
-    Hit h = hit_test(page_layout(p), (x - w->g.page.x) / z + sx, (y - w->g.page.y) / z + sy);
+    Hit h = hit_test(page_layout(p), (mirror_in(w->g.page, x) - w->g.page.x) / z + sx,
+                     (y - w->g.page.y) / z + sy);
     for (const Node* n = h.node; n; n = n->parent) {
         if (!is_el(n))
             continue;

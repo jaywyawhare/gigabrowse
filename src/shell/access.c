@@ -7,6 +7,7 @@
 #include "passkey_ask.h"
 #include "live.h"
 #include "window_priv.h"
+#include "mirror.h"
 #include <limits.h>
 #include <stdio.h>
 
@@ -462,7 +463,7 @@ void access_edit(Win* w, Str cmd) {
     if (pick_key(w, cmd))
         return;
     for (size_t i = 0; i < ARRAY_LEN(arrows); i++)
-        if (str_eq(cmd, str_c(arrows[i].cmd)))
+        if (str_eq(mirror_arrow(cmd), str_c(arrows[i].cmd)))
             arrow(w, arrows[i].along, arrows[i].by);
     for (size_t i = 0; i < ARRAY_LEN(jumps); i++)
         if (str_eq(cmd, str_c(jumps[i].cmd)))

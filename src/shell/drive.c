@@ -3,6 +3,7 @@
 #include "passkey_ask.h"
 #include "shelf.h"
 #include "vault.h"
+#include "mirror.h"
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -520,14 +521,15 @@ static void find_place(Win* w, const char* selector, bool print) {
     Rect r;
     page_spot(p, str_c(selector), &r);
     if (print) {
-        printf("place: %.2f %.2f %.2f %.2f\n", r.x + w->g.page.x, r.y + w->g.page.y, r.w, r.h);
+        printf("place: %.2f %.2f %.2f %.2f\n", r.x + mirror_rect(w, w->g.page).x, r.y + w->g.page.y,
+               r.w, r.h);
         return;
     }
     if (r.w <= 0) {
         printf("at: nothing shown for %s\n", selector);
         return;
     }
-    at_x = r.x + r.w / 2 + w->g.page.x;
+    at_x = r.x + r.w / 2 + mirror_rect(w, w->g.page).x;
     at_y = r.y + r.h / 2 + w->g.page.y;
 }
 

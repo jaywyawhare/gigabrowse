@@ -226,7 +226,7 @@ void imenu_node(Win* w, Inspect* v, f32 x, f32 y) {
                        {0},
                        {.title = "Undo Change", .id = IM_UNDO},
                        {.title = "Redo Change", .id = IM_REDO}};
-    const int what  = plat_menu(w, x, y, list, ARRAY_LEN(list));
+    const int what  = plat_menu(w, inspect_x(w, x), y, list, ARRAY_LEN(list));
     if (inspect_of(w) != v || !what || (what < IM_UNDO && (!v->chosen || v->chosen->id != id)))
         return;
     v->stale = true;

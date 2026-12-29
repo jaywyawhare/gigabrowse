@@ -1,6 +1,7 @@
 #include "kit.h"
 #include "paint.h"
 #include "window_priv.h"
+#include "mirror.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -64,7 +65,7 @@ static Str name_of(const Tab* t) {
  * @return (void)
  */
 static void place_notice(Win* w, const Tab* t) {
-    const Rect over = chrome_layer_rect(w, win_layer(t));
+    const Rect over = mirror_rect(w, chrome_layer_rect(w, win_layer(t)));
     const f32 wide  = MIN(CARD_W, over.w - 16);
     g.card =
         (Rect){roundf(over.x + (over.w - wide) / 2), over.y + MIN(40, over.h / 8), wide, CARD_H};
@@ -222,7 +223,7 @@ static int answer(int i) {
  * @return (int) STUCK_
  */
 int stuck_pointer(Win* w, int what, f32 x, f32 y, bool* leave) {
-    const int i = w == g.w ? button_at(x, y) : B_NONE, was = g.down;
+    const int i = w == g.w ? button_at(mirror_x(w, x), y) : B_NONE, was = g.down;
     if (i != g.hot || what) {
         g.hot  = i;
         g.down = what > 0 ? i : what < 0 ? B_NONE : g.down;
@@ -230,7 +231,9 @@ int stuck_pointer(Win* w, int what, f32 x, f32 y, bool* leave) {
     }
     if (what < 0 && was == i && i != B_NONE)
         return answer(i);
-    const u8 on = what > 0 && !(w == g.w && in(g.card, x, y)) ? chrome_hit(w, x, y).kind : H_PAGE;
+    const u8 on = what > 0 && !(w == g.w && in(g.card, mirror_x(w, x), y))
+                      ? chrome_hit(w, mirror_x(w, x), y).kind
+                      : H_PAGE;
     *leave      = on != H_PAGE && on != H_NONE && on != H_TOAST && on != H_CHROME;
     return *leave ? STUCK_STOP : STUCK_GO_ON;
 }

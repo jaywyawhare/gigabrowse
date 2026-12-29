@@ -1,5 +1,6 @@
 #include "dev_far.h"
 #include "kit.h"
+#include "mirror.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,7 +101,7 @@ static void find_marks(const Tab* t, Node* n) {
  * @return (void)
  */
 static void follow_pointer(const Win* w, Tab* t, f32 z) {
-    const Point to = {(w->mx - w->g.page.x) / z, (w->my - w->g.page.y) / z};
+    const Point to = {(mirror_in(w->g.page, w->mx) - w->g.page.x) / z, (w->my - w->g.page.y) / z};
     if (!page_is_far(t->page)) {
         Node* n = dev_node_at(t, to.x, to.y);
         while (n && !is_el(n))
@@ -325,6 +326,8 @@ void dev_overlay_paint(Win* w, Canvas* c, const Theme* t) {
         return;
     const Paint in_ = paint_color(col_a(t->accent, .30f));
     canvas_save(c);
+    mirror_upright(c, w->g.page);
+    canvas_save(c);
     canvas_clip_rect(c, w->g.page);
     if (lit.shown) {
         if (!rect_empty(lit.at.content))
@@ -340,12 +343,15 @@ void dev_overlay_paint(Win* w, Canvas* c, const Theme* t) {
         paint_widths(c, t, lit.at.margin, lit.at.border);
     }
     canvas_restore(c);
-    if (!lit.shown)
+    if (!lit.shown) {
+        canvas_restore(c);
         return;
+    }
     ui_rrect(c, lit.tag, 6, t->card);
     ui_border(c, lit.tag, 6, 1 / w->dpr, t->card_edge);
     ui_text(c, (Rect){lit.tag.x + 8, lit.tag.y, lit.tag.w - 16, lit.tag.h}, str_c(lit.name), T_TAG,
             t->text, TX_FADE);
+    canvas_restore(c);
 }
 
 /**

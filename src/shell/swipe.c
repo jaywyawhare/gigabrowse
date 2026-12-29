@@ -1,6 +1,7 @@
 #include "kit.h"
 #include "window_priv.h"
 #include "motion.h"
+#include "mirror.h"
 
 #define LOOSE_MS 180
 #define LOOSE_END_MS 90
@@ -54,6 +55,7 @@ static Surface* draw_list(Win* w, int space) {
     Canvas* c  = canvas_new(s);
     Theme t    = chrome_theme(w);
     canvas_set_transform(c, (Mat){k, 0, 0, k, -r.x * k, -r.y * k});
+    mirror_canvas_in(c, r);
     side_paint_list(w, c, &t, now_ms());
     canvas_free(c);
     w->hover = over;
@@ -392,8 +394,8 @@ bool swipe_paint(Win* w, Canvas* c, const Theme* t) {
         const Surface* p = s->pic[i];
         f32 x            = r.x + roundf(((f32)(i - 1) * r.w - s->x) * w->dpr) / w->dpr;
         if (p && x < r.x + r.w && x + r.w > r.x)
-            canvas_draw_image(c, p, (Rect){0, 0, (f32)p->w, (f32)p->h},
-                              (Rect){x, r.y, (f32)p->w / w->dpr, (f32)p->h / w->dpr}, false);
+            mirror_image(c, p, (Rect){0, 0, (f32)p->w, (f32)p->h},
+                         (Rect){x, r.y, (f32)p->w / w->dpr, (f32)p->h / w->dpr}, false);
     }
     paint_fade(c, t, (Rect){l.x, l.y, l.w, FADE}, (Point){0, 1}, w->tab_scroll);
     paint_fade(c, t, (Rect){l.x, l.y + l.h - FADE, l.w, FADE}, (Point){0, -1},

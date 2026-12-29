@@ -429,7 +429,7 @@ static void line_menu(Win* w, Inspect* v, f32 x, f32 y) {
         {0},
         {.title = "Do Not Stop Here", .id = NONE, .disabled = !b}};
     char* const had = str_dupz(str_c(b ? b->when : NULL));
-    const int line = v->code_line, what = plat_menu(w, x, y, l, ARRAY_LEN(l));
+    const int line = v->code_line, what = plat_menu(w, inspect_x(w, x), y, l, ARRAY_LEN(l));
     if (inspect_of(w) == v && what) {
         v->asked_line = line;
         if (what == STOP)

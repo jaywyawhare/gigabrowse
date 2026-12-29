@@ -1,6 +1,7 @@
 #include "access.h"
 #include "linux_app.h"
 #include "linux_bus.h"
+#include "mirror.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -393,7 +394,9 @@ static Rect place_of(Ref r, bool screen) {
         return (Rect){0};
     Win* w = r.p->w;
     f32 k  = g_screen == &screen_x11 ? w->dpr : 1;
-    Rect q = r.item ? webax_rect(w, r.item) : r.h.kind ? ax_rect(w, r.h) : (Rect){0, 0, w->w, w->h};
+    Rect q = r.item     ? webax_rect(w, r.item)
+             : r.h.kind ? mirror_rect(w, ax_rect(w, r.h))
+                        : (Rect){0, 0, w->w, w->h};
     if (screen) {
         q.x += r.p->frame.x;
         q.y += r.p->frame.y;

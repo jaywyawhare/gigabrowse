@@ -2,6 +2,7 @@
 #include "kit.h"
 #include "os.h"
 #include "picture.h"
+#include "mirror.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -341,6 +342,7 @@ static bool measure_seen(Shot* s, Win* w, Rect area) {
     if (!s->full)
         return false;
     PG(page_paint(s->page, s->full));
+    area         = mirror_rect_in(w->g.page, area);
     const int x0 = CLAMP((int)lroundf((area.x - w->g.page.x) * k), 0, pw - 1),
               y0 = CLAMP((int)lroundf((area.y - w->g.page.y) * k), 0, ph - 1),
               x1 = CLAMP((int)lroundf((area.x + area.w - w->g.page.x) * k), x0 + 1, pw),
@@ -521,6 +523,12 @@ void picture_press(Win* w, int i) {
 static void nudge(Win* w, f32 dx, f32 dy, bool size) {
     const Rect p = w->g.page;
     Rect* a      = &ui.area;
+    if (mirrored()) {
+        a->x = size ? a->x : a->x - dx;
+        a->x -= size ? dx : 0;
+        a->w += size ? dx : 0;
+        dx = 0;
+    }
     if (size) {
         a->w = CLAMP(a->w + dx, LEAST, p.x + p.w - a->x);
         a->h = CLAMP(a->h + dy, LEAST, p.y + p.h - a->y);

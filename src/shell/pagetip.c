@@ -1,5 +1,6 @@
 #include "kit.h"
 #include "window_priv.h"
+#include "mirror.h"
 
 enum { LINES = 12, LINE = 17, PAD_X = 9, PAD_Y = 6, WIDTH = 340 };
 
@@ -73,7 +74,7 @@ Rect pagetip_rect(Win* w) {
     const Str s = w->tip_on ? pagetip_text(w) : S("");
     if (!s.n)
         return (Rect){0};
-    const Rect p   = chrome_layer_rect(w, win_layer(tab_under(w, w->hover)));
+    const Rect p   = mirror_rect(w, chrome_layer_rect(w, win_layer(tab_under(w, w->hover))));
     const f32 room = room_for(w);
     Str line[LINES];
     f32 wide    = 0;

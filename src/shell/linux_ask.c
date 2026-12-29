@@ -1,6 +1,7 @@
 #include "kit.h"
 #include "linux_app.h"
 #include "vault.h"
+#include "mirror.h"
 #include <stdio.h>
 
 #define ROW_H (app.touch ? 44.f : 28.f)
@@ -360,7 +361,7 @@ int ask_menu(Win* w, f32 x, f32 y, const MenuItem* items, int n) {
     pop.n      = n;
     pop.sel    = -1;
     pop.scroll = 0;
-    pop.x      = x;
+    pop.x      = mirror_x(w, x);
     pop.y      = y;
     pop.w      = w;
     pop.asks   = 0;

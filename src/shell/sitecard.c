@@ -1,6 +1,7 @@
 #include "kit.h"
 #include "os.h"
 #include "motion.h"
+#include "mirror.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <time.h>
@@ -380,6 +381,7 @@ void site_key(Win* w, Str cmd) {
                                                                                    "moveDown",
                                                                                    "moveRight"};
     u8 at = w->site.at;
+    cmd   = mirror_arrow(cmd);
     for (size_t i = 0; i < ARRAY_LEN(next); i++)
         if (str_eq(cmd, str_c(next[i])) || str_eq(cmd, str_c(back[i]))) {
             site_step(w, str_eq(cmd, str_c(next[i])) ? 1 : -1);

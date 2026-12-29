@@ -1,4 +1,5 @@
 #include "drive.h"
+#include "mirror.h"
 #include <stdio.h>
 
 /**
@@ -77,8 +78,8 @@ static void dump(Win* w, HitId h, int depth) {
             buf_putc(&value, (char)('0' + on));
         else
             ax_text(w, h, &value);
-        line(depth, ax_role_of(w, h), buf_str(&name), buf_str(&value), ax_rect(w, h),
-             ax_has_focus(w, h), ax_selected(w, h));
+        line(depth, ax_role_of(w, h), buf_str(&name), buf_str(&value),
+             mirror_rect(w, ax_rect(w, h)), ax_has_focus(w, h), ax_selected(w, h));
     } else
         line(depth, "AXGroup", S(""), S(""), (Rect){0, 0, w->w, w->h}, false, false);
     for (int n = 0; h.kind && n < AX__N; n++)

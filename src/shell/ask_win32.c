@@ -3,6 +3,7 @@
 #include "os.h"
 #include "win32.h"
 #include "release.h"
+#include "mirror.h"
 #include <shlwapi.h>
 #include <shobjidl.h>
 #include <stdio.h>
@@ -577,7 +578,7 @@ int plat_menu_tree(Win* w, f32 x, f32 y, const MenuItem* items, const u8* levels
     if (drive_asks())
         return drive_menu(items, n);
     HMENU m  = fill_menu(items, levels, n);
-    POINT at = {(LONG)(x * w->dpr), (LONG)(y * w->dpr)};
+    POINT at = {(LONG)(mirror_x(w, x) * w->dpr), (LONG)(y * w->dpr)};
     ClientToScreen(p->hwnd, &at);
     ReleaseCapture();
     KEEP_APP;
@@ -588,7 +589,9 @@ int plat_menu_tree(Win* w, f32 x, f32 y, const MenuItem* items, const u8* levels
         SetForegroundWindow(p->hwnd);
     int r      = TrackPopupMenuEx(m,
                                   TPM_RETURNCMD | TPM_RIGHTBUTTON |
-                                      (GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : 0),
+                                      (mirrored() ? TPM_LAYOUTRTL | TPM_RIGHTALIGN
+                                       : GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN
+                                                                                : 0),
                                   at.x, at.y, p->hwnd, NULL);
     int picked = w32_script_menu(NULL);
     menu_open  = false;

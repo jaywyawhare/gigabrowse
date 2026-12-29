@@ -690,7 +690,7 @@ static int menu(Win* w, const Inspect* v, int tool, const MenuItem* items, int n
     for (int i = 0; i < v->ntools; i++)
         if (v->tools[i].id == tool)
             r = v->ctl[IN_TOOL + i];
-    const int id = plat_menu(w, r.x, r.y + r.h + 2, items, n);
+    const int id = plat_menu(w, inspect_x(w, r.x), r.y + r.h + 2, items, n);
     return inspect_of(w) == v ? MAX(id, 0) : 0;
 }
 

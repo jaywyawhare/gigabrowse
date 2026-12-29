@@ -1,5 +1,6 @@
 #include "autofill.h"
 #include "kit.h"
+#include "mirror.h"
 #include <stdio.h>
 
 #define PAD 6.f
@@ -78,8 +79,9 @@ static int lines(const FillOffer* o, Buf out[3]) {
  * @return (void)
  */
 static void layout_list(Win* w, LoginCard* c) {
-    const Rect page = w->g.page, at = c->fill.r;
-    const f32 bw  = MIN(CLAMP(at.w, LIST_W, LIST_W_MOST), page.w - 12);
+    const Rect page = w->g.page;
+    const Rect at   = mirror_rect_in((Rect){0, 0, page.w, page.h}, c->fill.r);
+    const f32 bw    = MIN(CLAMP(at.w, LIST_W, LIST_W_MOST), page.w - 12);
     const f32 top = page.y + at.y, low = top + at.h;
     if (at.y + at.h < 0 || at.y > page.h || at.x > page.w || at.x + at.w < 0)
         return;

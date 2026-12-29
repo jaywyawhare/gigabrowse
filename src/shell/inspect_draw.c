@@ -1,6 +1,7 @@
 #include "inspect.h"
 #include "kit.h"
 #include "words.h"
+#include "mirror.h"
 #include <stdio.h>
 
 const TextStyle T_PANE = {12.5f, 500, false}, T_NOTE = {12, 400, false};
@@ -312,11 +313,14 @@ void inspect_paint(Win* w, Canvas* c, const Theme* t, f64 now) {
     const InspectPanel* panel = inspect_panel(v->pane);
     const f32 px = 1 / w->dpr, rad = win_side(w) && !v->host ? 9 : 0, top = v->box.y + BAR;
     const Paint line = paint_color(t->line);
+    const f32 edge   = v->box.x + (canvas_transform(c).a < 0 ? v->box.w - px : 0);
+    canvas_save(c);
+    mirror_upright(c, v->box);
     ui_rrect(c, v->box, rad, t->card);
     if (rad > 0)
         ui_border(c, v->box, rad, px, t->card_edge);
     else if (inspect_beside(w))
-        canvas_fill_rect(c, (Rect){v->box.x, v->box.y, px, v->box.h}, &line);
+        canvas_fill_rect(c, (Rect){edge, v->box.y, px, v->box.h}, &line);
     else
         canvas_fill_rect(c, (Rect){v->box.x, v->box.y, v->box.w, px}, &line);
     paint_bar(w, c, t, v, now);
@@ -345,4 +349,5 @@ void inspect_paint(Win* w, Canvas* c, const Theme* t, f64 now) {
     }
     paint_input(w, c, t, IN_EDIT, &v->edit, "", now);
     ipick_paint(w, c, t, v);
+    canvas_restore(c);
 }

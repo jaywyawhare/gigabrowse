@@ -1,6 +1,7 @@
 #include "keydown.h"
 #include "os.h"
 #include "win32.h"
+#include "mirror.h"
 #include <math.h>
 
 #define PAN_STILL 15.f
@@ -27,10 +28,10 @@ Mods w32_mods(void) {
  * @return (int)
  */
 static int count_click(PWin* p, int button, POINT pt) {
-    DWORD now = (DWORD)GetMessageTime();
-    bool more = p->click.button == button && now - p->click.at <= GetDoubleClickTime() &&
-                abs(pt.x - p->click.pt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
-                abs(pt.y - p->click.pt.y) <= GetSystemMetrics(SM_CYDOUBLECLK);
+    DWORD now       = (DWORD)GetMessageTime();
+    bool more       = p->click.button == button && now - p->click.at <= GetDoubleClickTime() &&
+                      abs(pt.x - p->click.pt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) &&
+                      abs(pt.y - p->click.pt.y) <= GetSystemMetrics(SM_CYDOUBLECLK);
     p->click.n      = more ? p->click.n + 1 : 1;
     p->click.button = button;
     p->click.at     = now;
@@ -63,7 +64,7 @@ static void pan(PWin* p, bool on, Point at) {
  * @return (bool)
  */
 static bool can_pan(Win* w, Point at) {
-    const u8 kind = (u8)chrome_hit(w, at.x, at.y).kind;
+    const u8 kind = (u8)chrome_hit(w, mirror_x(w, at.x), at.y).kind;
     return (kind == H_PAGE || kind == H_PAGE2) && w->cursor != CUR_POINTER && !w32_script.now;
 }
 

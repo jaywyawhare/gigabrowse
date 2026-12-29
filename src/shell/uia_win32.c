@@ -1,5 +1,6 @@
 #include "win32.h"
 #include "kit.h"
+#include "mirror.h"
 #include <uiautomationcore.h>
 #include <uiautomationcoreapi.h>
 #include <uiautomationclient.h>
@@ -183,7 +184,7 @@ static Rect place(Win* w, Ref at) {
     const WebAxItem* it = at.node ? item(w, at) : NULL;
     if (at.node)
         return it ? webax_rect(w, it) : (Rect){0};
-    return at.h.kind ? ax_rect(w, at.h) : (Rect){0, 0, w->w, w->h};
+    return at.h.kind ? mirror_rect(w, ax_rect(w, at.h)) : (Rect){0, 0, w->w, w->h};
 }
 
 /**

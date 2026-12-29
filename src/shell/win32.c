@@ -5,6 +5,7 @@
 #include "keydown.h"
 #include "os.h"
 #include "media.h"
+#include "mirror.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -495,7 +496,7 @@ static LRESULT frame_part(PWin* p, LPARAM lp) {
     ScreenToClient(p->hwnd, &pt);
     GetClientRect(p->hwnd, &c);
     f32 k   = p->w->dpr;
-    HitId h = chrome_hit(p->w, (f32)pt.x / k, (f32)pt.y / k);
+    HitId h = chrome_hit(p->w, mirror_x(p->w, (f32)pt.x / k), (f32)pt.y / k);
     int b = border_of(p->hwnd), top = h.kind == H_CAPTION ? b / 3 : b;
     if (!IsZoomed(p->hwnd) && pt.y < top)
         return pt.x < b ? HTTOPLEFT : pt.x >= c.right - b ? HTTOPRIGHT : HTTOP;

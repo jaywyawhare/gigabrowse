@@ -26,6 +26,7 @@
 #include "os.h"
 #include "motion.h"
 #include "palette.h"
+#include "mirror.h"
 #include <math.h>
 #include <limits.h>
 #include <stdio.h>
@@ -781,7 +782,7 @@ static void h_context(void* ud, const ContextInfo* ci) {
     w->ctx_video    = ci->video;
     w->ctx_table    = ci->table;
     const f32 k     = dev_scale(t);
-    w->ctx_x        = ci->x * k + w->g.page.x;
+    w->ctx_x        = mirror_in(w->g.page, ci->x * k + w->g.page.x);
     w->ctx_y        = ci->y * k + w->g.page.y;
     w->ctx_on       = true;
 }
@@ -2779,6 +2780,20 @@ static Rect field_box(Win* w) {
 }
 
 /**
+ * Return how far the text of a field starts from its left edge: at the other end, from right to
+ * left.
+ * @param w (Win*)
+ * @param f (const TextField*)
+ * @param box (Rect)
+ * @return (f32)
+ */
+static f32 field_lead(Win* w, const TextField* f, Rect box) {
+    if (!mirrored() || w->focus == FOCUS_INSPECT)
+        return 0;
+    return MAX(0, box.w - 2 - ui_text_w(buf_str(&f->text), chrome_field_style(w)));
+}
+
+/**
  * Return the caret in window points, for the windows of input methods.
  * @param w (Win*)
  * @return (Rect)
@@ -2788,20 +2803,26 @@ Rect win_caret_rect(Win* w) {
     TextField* f = win_field(w);
     Tab* t       = win_tab(w);
     if (f) {
-        Rect b = field_box(w);
-        return (Rect){b.x +
+        Rect b   = field_box(w);
+        f32 lead = field_lead(w, f, b);
+        if (w->focus == FOCUS_INSPECT)
+            b.x = mirror_x(w, inspect_x(w, b.x));
+        else
+            b = mirror_rect(w, b);
+        return (Rect){b.x + lead +
                           ui_text_x(buf_str(&f->text), chrome_field_style(w),
                                     f->mark_a != f->mark_b ? f->mark_a : f->caret) -
                           f->scroll,
                       b.y + 5, 1, b.h - 10};
     }
-    Rect r = {g->page.x + 20, g->page.y + 20, 1, 18};
+    const Rect page = mirror_rect(w, g->page);
+    Rect r          = {page.x + 20, page.y + 20, 1, 18};
     if (!t || !t->page || app.in_page || !page_layout(t->page))
         return r;
     Rect q;
     if (!page_caret_rect(t->page, &q))
         return r;
-    return (Rect){g->page.x + q.x, g->page.y + q.y, MAX(1, q.w), q.h};
+    return (Rect){page.x + q.x, page.y + q.y, MAX(1, q.w), q.h};
 }
 
 /**
@@ -2830,13 +2851,15 @@ static bool in_rect(Rect r, f32 x, f32 y) {
  */
 static MouseInfo mouse_info(Win* w, Rect at, f32 x, f32 y, int button, int clicks, Mods m, f32 sx,
                             f32 sy) {
-    const Tab* t = tab_under(w, w->hover);
-    const f32 k  = t ? dev_scale(t) : 1;
+    const Tab* t  = tab_under(w, w->hover);
+    const f32 k   = t ? dev_scale(t) : 1;
+    const f32 was = mirror_x(w, w->mx);
+    x             = mirror_x(w, x);
     return (MouseInfo){.x        = (x - at.x) / k,
                        .y        = (y - at.y) / k,
                        .screen_x = sx,
                        .screen_y = sy,
-                       .dx       = x - w->mx,
+                       .dx       = x - was,
                        .dy       = y - w->my,
                        .button   = button,
                        .buttons  = w->buttons,
@@ -2909,6 +2932,7 @@ static void set_hover(Win* w, HitId h) {
  * @return (u32)
  */
 static u32 field_hit(Win* w, TextField* f, Rect box, f32 x) {
+    x = w->focus == FOCUS_INSPECT ? inspect_x(w, x) : mirror_in(box, x) - field_lead(w, f, box);
     return ui_text_at(buf_str(&f->text), chrome_field_style(w), x - box.x + f->scroll);
 }
 
@@ -3120,12 +3144,13 @@ static void select_to(Win* w, f32 x) {
  * @return (void)
  */
 void win_mouse_move(Win* w, f32 x, f32 y, Mods m, f32 sx, f32 sy) {
+    x = mirror_x(w, x);
     locks_touch(w);
     Tab* t = win_tab(w);
     if (!t)
         return;
     if (w->lock) {
-        MouseInfo mi = mouse_info(w, w->g.page, x, y, 0, 0, m, sx, sy);
+        MouseInfo mi = mouse_info(w, mirror_rect(w, w->g.page), x, y, 0, 0, m, sx, sy);
         PG(page_mouse_move(w->lock->page, &mi));
         return;
     }
@@ -3866,12 +3891,13 @@ static void press_page(Win* w, Tab* t, MouseInfo* mi, f32 x, f32 y) {
  * @return (void)
  */
 void win_mouse_down(Win* w, f32 x, f32 y, int button, int clicks, Mods m, f32 sx, f32 sy) {
+    x = mirror_x(w, x);
     locks_touch(w);
     Tab* t = win_tab(w);
     if (!t)
         return;
     if (w->lock) {
-        MouseInfo mi = mouse_info(w, w->g.page, x, y, button, clicks, m, sx, sy);
+        MouseInfo mi = mouse_info(w, mirror_rect(w, w->g.page), x, y, button, clicks, m, sx, sy);
         press_page(w, t, &mi, x, y);
         return;
     }
@@ -3915,7 +3941,7 @@ void win_mouse_down(Win* w, f32 x, f32 y, int button, int clicks, Mods m, f32 sx
         if (dev_overlay_press(w, button) || picture_down(w, x, y, button) ||
             boost_press(w, button, clicks))
             return;
-        MouseInfo mi = mouse_info(w, w->g.page, x, y, button, clicks, m, sx, sy);
+        MouseInfo mi = mouse_info(w, mirror_rect(w, w->g.page), x, y, button, clicks, m, sx, sy);
         press_page(w, t, &mi, x, y);
         return;
     }
@@ -4240,7 +4266,8 @@ static void page_release(Win* w, f32 x, f32 y, int button, int clicks, Mods m, f
     w->page_down = w->buttons != 0;
     bool moved   = start_drop(w) || land;
     if (t->page && !app.in_page) {
-        MouseInfo mi  = mouse_info(w, w->g.page, moved ? -9999 : x, y, button, clicks, m, sx, sy);
+        MouseInfo mi  = mouse_info(w, mirror_rect(w, w->g.page), moved ? -9999 : x, y, button,
+                                   clicks, m, sx, sy);
         w->want_peek  = button == 0 && m.shift && !m.meta && !m.alt && !w->quick;
         w->fresh_peek = false;
         PG(page_mouse_button(t->page, &mi, false));
@@ -4327,6 +4354,7 @@ static void end_drag(Win* w, f32 x, f32 y, Tab* tab) {
  * @return (void)
  */
 void win_mouse_up(Win* w, f32 x, f32 y, int button, int clicks, Mods m, f32 sx, f32 sy) {
+    x      = mirror_x(w, x);
     Tab* t = win_tab(w);
     if (!t)
         return;
@@ -4380,7 +4408,7 @@ Rect webax_rect(Win* w, const WebAxItem* it) {
         return (Rect){0};
     f32 sx, sy, z = page_zoom(t->page) * dev_scale(t);
     page_scroll_pos(t->page, &sx, &sy);
-    Rect g = w->g.page;
+    Rect g = mirror_rect(w, w->g.page);
     return (Rect){(it->r.x - sx) * z + g.x, (it->r.y - sy) * z + g.y, it->r.w * z, it->r.h * z};
 }
 
@@ -4404,7 +4432,7 @@ void win_web_press(Win* w, const Node* node, bool focus_only) {
     plat_wake();
     if (did != WEBAX_CLICK || win_tab(w) != t)
         return;
-    x = x * dev_scale(t) + w->g.page.x;
+    x = x * dev_scale(t) + mirror_rect(w, w->g.page).x;
     y = y * dev_scale(t) + w->g.page.y;
     win_mouse_move(w, x, y, (Mods){0}, 0, 0);
     win_mouse_down(w, x, y, 0, 1, (Mods){0}, 0, 0);
@@ -4464,7 +4492,9 @@ void win_fingers(Win* w, f32 x, f32 y, f32 dx, f32 dy, Mods m, WheelPhase phase)
     Tab* t = win_tab(w);
     if (!t || app.in_page)
         return;
-    HitId h = chrome_hit(w, x, y);
+    x             = mirror_x(w, x);
+    const f32 lay = mirrored() ? -dx : dx;
+    HitId h       = chrome_hit(w, x, y);
     if (h.kind == H_INSPECT && inspect_wheel(w, x, y, dx, dy))
         return;
     if (palette_on(w) && in_rect(w->g.card, x, y)) {
@@ -4473,7 +4503,7 @@ void win_fingers(Win* w, f32 x, f32 y, f32 dx, f32 dy, Mods m, WheelPhase phase)
     }
     if (win_side(w) && h.kind != H_SITE && in_rect(w->g.side, x, y)) {
         tip_off(w);
-        if (!swipe_wheel(w, dx, dy, phase))
+        if (!swipe_wheel(w, lay, dy, phase))
             scroll_list(w, dy);
         return;
     }
@@ -4962,6 +4992,7 @@ static bool drag_pages(Win* w, f32 x, f32 y, int phase, const Str* paths, int n,
 bool win_drag_over(Win* w, f32 x, f32 y, const Str* paths, int n, Str text, bool left) {
     if (!win_tab(w))
         return false;
+    x = mirror_x(w, x);
     if (left)
         reveal_leave(w);
     else
@@ -5010,9 +5041,11 @@ void win_drop(Win* w, f32 x, f32 y, const Str* paths, int n, Str text) {
     if (!win_tab(w))
         return;
     chrome_layout(w);
-    HitId h = chrome_hit(w, x, y);
+    const f32 given = x;
+    x               = mirror_x(w, x);
+    HitId h         = chrome_hit(w, x, y);
     if (tab_under(w, h)) {
-        win_drag_over(w, x, y, paths, n, text, false);
+        win_drag_over(w, given, y, paths, n, text, false);
         if (drag_pages(w, x, y, 2, paths, n, text) || w->closing)
             return;
         if (h.kind == H_PAGE2)

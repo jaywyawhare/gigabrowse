@@ -1,4 +1,5 @@
 #include "kit.h"
+#include "mirror.h"
 #include <string.h>
 
 #define SHOW_MS 140
@@ -160,7 +161,7 @@ static void paint_face(Canvas* c, const Theme* t, Tab* tab, Rect r, f32 px) {
         canvas_save(c);
         canvas_clip_path(c, &p, false);
         Rect from = {0, 0, MIN(THUMB_W, r.w * THUMB_H / r.h), MIN(THUMB_H, r.h * THUMB_W / r.w)};
-        canvas_draw_image(c, s, from, r, true);
+        mirror_image(c, s, from, r, true);
         canvas_restore(c);
         path_free(&p);
     } else {
@@ -416,7 +417,7 @@ bool switch_key(Win* w, Str key) {
         return true;
     }
     if (str_eq(key, S("ArrowRight")) || str_eq(key, S("ArrowLeft"))) {
-        switch_step(w, str_eq(key, S("ArrowRight")) ? 1 : -1, false);
+        switch_step(w, str_eq(key, S("ArrowRight")) != mirrored() ? 1 : -1, false);
         return true;
     }
     bool down_ = str_eq(key, S("ArrowDown"));

@@ -2,6 +2,7 @@
 #include "paint.h"
 #include "window_priv.h"
 #include "motion.h"
+#include "mirror.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -214,9 +215,9 @@ static bool pick(Win* w, PagePick* k, Buf* selector) {
         return false;
     bool found = false;
 
-    PG(found = page_pick(p, w->mx - w->g.page.x, w->my - w->g.page.y, w->boost.up, k, selector));
-    k->at.x += w->g.page.x;
-    k->at.y += w->g.page.y;
+    PG(found = page_pick(p, mirror_in(w->g.page, w->mx) - w->g.page.x, w->my - w->g.page.y,
+                         w->boost.up, k, selector));
+    k->at = mirror_page(w->g.page, k->at);
     return found && win_tab(w) == t && t->page == p;
 }
 

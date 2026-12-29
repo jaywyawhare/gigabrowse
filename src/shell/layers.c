@@ -2,6 +2,7 @@
 #include "dev.h"
 #include "same.h"
 #include "motion.h"
+#include "mirror.h"
 #include <math.h>
 
 /**
@@ -70,6 +71,7 @@ void layer_paint(Win* w, LayerId l, Rect r, Surface* out, CanvasSum* shown) {
         memset(out->px + (size_t)y * (size_t)out->stride, 0, (size_t)out->w * 4);
     Canvas* c = canvas_new(out);
     canvas_set_transform(c, (Mat){w->dpr, 0, 0, w->dpr, -r.x * w->dpr, -r.y * w->dpr});
+    mirror_canvas(w, c);
     chrome_paint(w, l, c);
     canvas_free(c);
 }
@@ -88,6 +90,7 @@ void layers_ground(Win* w, Canvas* c) {
     canvas_clear(c, look.bg);
     canvas_save(c);
     canvas_set_transform(c, (Mat){w->dpr, 0, 0, w->dpr, 0, 0});
+    mirror_canvas(w, c);
     theme_fill(c, &look, (Rect){0, 0, w->w, w->h});
     if (!rect_empty(ringed))
         ui_border(c, ringed, FRAME_ROUND, 2, ring);

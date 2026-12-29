@@ -1,5 +1,6 @@
 #include "motion.h"
 #include "kit.h"
+#include "mirror.h"
 
 const f32 motion_ms[MOTION__N] = {[MOTION_GLOW] = 110, [MOTION_LEAVE] = 110, [MOTION_ENTER] = 160,
                                   [MOTION_FOLD] = 180, [MOTION_SLIDE] = 200, [MOTION_LINE] = 300};
@@ -252,7 +253,7 @@ LayerLook motion_look(Win* w, LayerId l) {
     } else if (l == L_CHROME) {
         k.a = 1 - w->chrome_away;
         if (w->side_away > 0 && side_docked(w))
-            k.r.x -= snap(w->g.side.w * w->side_away, w->dpr);
+            k.r.x -= (mirrored() ? -1 : 1) * snap(w->g.side.w * w->side_away, w->dpr);
     } else if (w->peek && (l == L_PEEK || l == L_PAGE))
         k.a = 1 - w->peek->pale;
     else if (chrome_opaque(l)) {
@@ -330,6 +331,7 @@ void ghost_leave(Win* w, int i) {
     g->a      = 1;
     Canvas* c = canvas_new(g->pic);
     canvas_set_transform(c, (Mat){w->dpr, 0, 0, w->dpr, -r.x * w->dpr, -r.y * w->dpr});
+    mirror_canvas_in(c, r);
     tab_paint_alone(w, c, i);
     canvas_free(c);
 }
@@ -347,9 +349,9 @@ void ghosts_paint(Win* w, Canvas* c) {
             continue;
         canvas_save(c);
         canvas_set_alpha(c, g->a);
-        canvas_draw_image(c, g->pic, (Rect){0, 0, (f32)g->pic->w, (f32)g->pic->h},
-                          (Rect){g->r.x, g->r.y, (f32)g->pic->w / w->dpr, (f32)g->pic->h / w->dpr},
-                          false);
+        mirror_image(c, g->pic, (Rect){0, 0, (f32)g->pic->w, (f32)g->pic->h},
+                     (Rect){g->r.x, g->r.y, (f32)g->pic->w / w->dpr, (f32)g->pic->h / w->dpr},
+                     false);
         canvas_restore(c);
     }
 }
