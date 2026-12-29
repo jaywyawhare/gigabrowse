@@ -10,6 +10,7 @@ static int answer_dialog(Win* win, int kind, const char* heading, Str msg, Str d
 #define MESSAGE "Your code is 482 913. Do not share it"
 
 static int answer, dialogs;
+static const char *host_asked = "localhost", *said = "bank.test";
 
 /**
  * Stand in for plat_dialog.
@@ -28,8 +29,7 @@ static int answer_dialog(Win* win, int kind, const char* heading, Str msg, Str d
     UNUSED(deflt);
     UNUSED(out);
     UNUSED(suppress);
-    CHECK(kind == DIALOG_CODE && strstr(heading, "localhost") &&
-          str_find(msg, S("bank.test")) >= 0);
+    CHECK(kind == DIALOG_CODE && strstr(heading, host_asked) && str_find(msg, str_c(said)) >= 0);
     CHECK(!strcmp(dialog_title(kind, true), "Give Code"));
     dialogs++;
     return answer;
@@ -50,11 +50,13 @@ static Route routes[] = {
           "log.push(e.clipboardData.getData('text'))}</script>",
      0, 0, 0, 0},
     {"/framed", "text/html",
-     HEAD "<script>got='';onmessage=e=>got=e.data;document.write('<iframe id=f src=//127.0.0.1:'"
+     HEAD "<script>got=text='';onmessage=e=>e.data[0]=='='?text=e.data:got=e.data;document.write('<"
+          "iframe id=f src=//127.0.0.1:'"
           "+location.port+'/inner>')</script>",
      0, 0, 0, 0},
     {"/inner", "text/html",
      HEAD "<form>" ROW "</form><script>onmessage=()=>{a.focus();parent.postMessage('in','*')};"
+          "a.onpaste=e=>parent.postMessage('='+e.clipboardData.getData('text'),'*');"
           "oninput=()=>parent.postMessage(" JOINED ",'*')</script>",
      0, 0, 0, 0},
     {"/four", "text/html", HEAD "<input id=c name=otp maxlength=4>", 0, 0, 0, 0},
@@ -160,6 +162,35 @@ static void test_frame(void) {
 }
 
 /**
+ * A message that names no site gives its code to a frame of another site only when the user wants
+ * that.
+ * @return (void)
+ */
+static void test_unnamed(void) {
+    Win* w     = app.wins.p[0];
+    host_asked = "127.0.0.1";
+    said       = "does not say";
+    answer     = 0;
+    visit("localhost", "/framed");
+    win_focus(w, FOCUS_PAGE);
+    EVAL("f.focus(),f.contentWindow.postMessage('go','*'),document.activeElement.id", "f");
+    EVAL("got", "in");
+    rest(60);
+    const int before = dialogs;
+    plat_clip_write(S(MESSAGE));
+    win_edit(w, "paste");
+    rest(100);
+    CHECK(dialogs == before + 1);
+    EVAL("got", "in");
+    answer = 1;
+    win_edit(w, "paste");
+    rest(100);
+    CHECK(dialogs == before + 2);
+    EVAL("got", "482913");
+    EVAL("text", "=482913");
+}
+
+/**
  * A pasted text with one link offers that link first.
  * @return (void)
  */
@@ -245,6 +276,7 @@ int main(void) {
     test_pages();
     test_sites();
     test_frame();
+    test_unnamed();
     test_address();
     test_handoff();
     fx_end();

@@ -235,6 +235,20 @@ const WordRow words_logins[] = {
       "メッセージによると、このコードは%"
       "s用です。別のサイトのコードを求めるページは詐欺の可能性があります。",
       "تقول الرسالة إن هذا الرمز مخصص لـ %s. الصفحة التي تطلب رمز موقع آخر قد تكون احتيالية."}},
+    {{"The message does not say what site this code is for, and the field is in a frame of another "
+      "site than the page.",
+      "संदेश यह नहीं बताता कि यह कोड किस साइट के लिए है, और फ़ील्ड पेज से अलग साइट के फ़्रेम में है।",
+      "El mensaje no dice para qué sitio es este código, y el campo está en un marco de un sitio "
+      "distinto del de la página.",
+      "Die Nachricht sagt nicht, für welche Website dieser Code ist, und das Feld liegt in einem "
+      "Rahmen einer anderen Website als die Seite.",
+      "Le message ne dit pas à quel site ce code est destiné, et le champ se trouve dans un cadre "
+      "d’un autre site que la page.",
+      "A mensagem não diz para qual site é este código, e o campo está num quadro de um site "
+      "diferente do da página.",
+      "メッセージにはこのコードがどのサイト用か書かれておらず、入力欄はページとは別のサイトのフレー"
+      "ム内にあります。",
+      "لا تذكر الرسالة الموقع المخصص له هذا الرمز، والحقل موجود في إطار من موقع غير موقع الصفحة."}},
     {{"Give Code", "कोड दें", "Dar código", "Code geben", "Donner le code", "Dar código",
       "コードを渡す", "إعطاء الرمز"}},
     {{"Offer the page in front to my other devices", "सामने वाला पेज मेरे दूसरे डिवाइसों को दें",

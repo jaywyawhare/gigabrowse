@@ -3,7 +3,7 @@
 #include "window_priv.h"
 
 /**
- * Tell that a code is for another site than the page, and ask whether it is to go there.
+ * Tell that a code is not said to be for this field, and ask whether it is to go there.
  * @param w (Win*)
  * @param m (const MessageCode*)
  * @param s (const LoginSpot*)
@@ -14,10 +14,15 @@ static bool sure(Win* w, const MessageCode* m, const LoginSpot* s) {
     vault_origin_shown(str_c(s->origin), &at);
     buf_printf(&head, tr("Give the code to %.*s?"), STR_ARG(buf_str(&at)));
     buf_putc(&head, 0);
-    buf_printf(&msg,
-               tr("The message says that this code is for %s. A page that asks for the code "
-                  "of another site may be a fraud."),
-               m->host);
+    if (*m->host)
+        buf_printf(&msg,
+                   tr("The message says that this code is for %s. A page that asks for the code "
+                      "of another site may be a fraud."),
+                   m->host);
+    else
+        buf_puts(&msg,
+                 tr_text(S("The message does not say what site this code is for, and the field is "
+                           "in a frame of another site than the page.")));
     const bool yes = plat_dialog(w, DIALOG_CODE, head.p, buf_str(&msg), S(""), NULL, NULL) == 1;
     buf_free(&head);
     buf_free(&msg);
@@ -43,13 +48,16 @@ bool code_paste(Win* w, Tab* t) {
     if (plat_clip_read(&text) && message_code(buf_str(&text), &m) &&
         !str_eq(buf_str(&text), str_c(m.code))) {
         PG(done = page_login_at(t->page, &s) && s.code);
-        if (done && !message_code_for(&m, str_c(s.origin), str_c(t->url)) && !sure(w, &m, &s)) {
+        if (done &&
+            !((*m.host || !s.foreign) && message_code_for(&m, str_c(s.origin), str_c(t->url))) &&
+            !sure(w, &m, &s)) {
             buf_free(&text);
             return true;
         }
         t = login_still(w, id);
         if (done && t)
-            PG(done = page_code_paste(t->page, &s, str_c(m.code), buf_str(&text)));
+            PG(done = page_code_paste(t->page, &s, str_c(m.code),
+                                      s.foreign ? str_c(m.code) : buf_str(&text)));
     }
     buf_free(&text);
     return done;
