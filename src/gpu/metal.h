@@ -1,5 +1,6 @@
 #ifndef GPU_METAL_H
 #define GPU_METAL_H
+#include "budget.h"
 #include "gpu_work.h"
 #include "internal.h"
 #include "objc.h"
@@ -85,7 +86,9 @@ typedef struct Chip {
     id out_buffer;
     VEC(Thing) things;
     Buf say;
-    bool lost;
+    bool lost, slow;
+    f64 most_ms;
+    GpuBudget* budget;
     IpcChannel* channel;
     f64 told;
     id commands, render, blit, compute;

@@ -714,6 +714,8 @@ static void fill(Chip* c, const GpuFill* g) {
 static void lower_limits(Chip* c, const GpuLimit* g) {
     c->most_draw   = MIN(c->most_draw, g->draw);
     c->most_submit = MIN(c->most_submit, g->submit);
+    if (g->ms)
+        c->most_ms = MIN(c->most_ms, (f64)g->ms);
 }
 
 /**

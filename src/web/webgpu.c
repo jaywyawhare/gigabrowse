@@ -478,7 +478,9 @@ static void lose_all(WgShare* s) {
         s->w->gpu_losses++;
     s->counted = true;
     for (size_t i = 0; i < s->devices.n; i++)
-        wg_lose(s->devices.p[i], false, "The graphics process has ended.");
+        wg_lose(s->devices.p[i], false,
+                gpu_slow(s->gpu) ? "The submitted work took too long."
+                                 : "The graphics process has ended.");
 }
 
 /**
@@ -951,7 +953,7 @@ WEB_OP(GPU, requestAdapter) {
     const Str level = d[WD_GPURequestAdapterOptions_featureLevel].s;
     const bool ok   = str_eq(level, S("core")) || str_eq(level, S("compatibility"));
     WgShare* s      = ok && !d[WD_GPURequestAdapterOptions_forceFallbackAdapter].b &&
-                         !d[WD_GPURequestAdapterOptions_xrCompatible].b
+                              !d[WD_GPURequestAdapterOptions_xrCompatible].b
                           ? wg_share_of(w->w)
                           : NULL;
     if (!s)

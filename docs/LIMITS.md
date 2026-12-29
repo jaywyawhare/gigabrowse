@@ -23,7 +23,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - WebSockets and plain http stay on TCP. Behind a proxy, or with a proxy script, there is no HTTP/3 and no calls. Digest, NTLM, Kerberos and TLS proxies do not work.
 - Encrypted DNS has no exceptions: private company or VPN names and hotel sign-in pages fail while it is on.
 - WebGL: macOS only; no ETC or ASTC textures. WebGPU is off (`BROWSER_WEBGPU=1`), macOS only, without video textures, ASTC or subgroups.
-- WebGL and WebGPU: 2^27 vertices or invocations in one draw or dispatch, 2^29 in one command buffer; more loses the context, and an indirect draw or dispatch over it does nothing. What each pixel or invocation costs is not counted.
+- WebGL and WebGPU: 2^27 vertices or invocations in one draw or dispatch, 2^29 in one command buffer; more loses the context, and an indirect draw or dispatch over it does nothing. What each pixel or invocation costs is not counted. A WebGPU submission over 2 seconds loses the device; a single pass cannot be stopped, only given up: the chip ends it when the system's watchdog does. WebGL has no time limit.
 - Without the compiler (Intel, other systems) WebAssembly and scripts are interpreted and much slower. No 64-bit or multiple memories, no WasmGC.
 - Calls use H.264, Opus and G.711 only. No simulcast. Shared screens have no sound.
 - Web Audio: two channels at 48 kHz, no output choice.

@@ -2,8 +2,11 @@
 #include <dlfcn.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <unistd.h>
 
 enum { STREAM_PIECE = 4 << 20, ORPHAN_MAX = 1 << 20 };
+
+enum { NAP_US = 500, METAL_TIMEOUT = 2 };
 
 static Chip* g_chip;
 
@@ -179,8 +182,10 @@ static void collect(Chip* c, int i, bool wait) {
     if (status < 4)
         return;
     if (status == 5) {
-        chip_say_error(c, "the chip stopped", ASK(id, b, "error"));
+        id error = ASK(id, b, "error");
+        chip_say_error(c, "the chip stopped", error);
         c->lost = true;
+        c->slow |= error && ASK(long, error, "code") == METAL_TIMEOUT;
     }
     c->done = MAX(c->done, c->flight_batch[i]);
     ASK(void, b, "release");
@@ -478,18 +483,89 @@ static void uniforms(Chip* c, const GpuUniforms* g, const u8* data) {
 static void run_commands(Chip* c, const u8* p, u64 bytes, bool inside);
 
 /**
- * Do the commands of one submit, in a command buffer of their own if much was counted before.
+ * Return the time for a budget.
+ * @param ud (void*)
+ * @return (f64) ms
+ */
+static f64 timed_now(void* ud) { return now_ms(); }
+
+/**
+ * Give the chip what a submission has written so far; what was counted stays counted.
+ * @param ud (void*) Chip
+ * @return (void*) the command buffer, NULL: nothing was written
+ */
+static void* timed_commit(void* ud) {
+    Chip* c           = ud;
+    const u64 spent   = c->spent;
+    const Slice tally = c->tally;
+    const u64 batch   = c->batch;
+    chip_commit(c, false);
+    c->spent = spent;
+    c->tally = tally;
+    for (int i = 0; i < FLIGHTS; i++)
+        if (c->flights[i] && c->flight_batch[i] == batch)
+            return c->flights[i];
+    return NULL;
+}
+
+/**
+ * Ask whether the chip has ended a command buffer.
+ * @param ud (void*) Chip
+ * @param piece (void*)
+ * @return (GpuPiece)
+ */
+static GpuPiece timed_look(void* ud, void* piece) {
+    Chip* c = ud;
+    for (int i = 0; i < FLIGHTS; i++) {
+        if (c->flights[i] != piece)
+            continue;
+        collect(c, i, false);
+        if (c->flights[i])
+            return GPU_PIECE_RUNS;
+    }
+    return c->slow ? GPU_PIECE_LATE : c->lost ? GPU_PIECE_FAILED : GPU_PIECE_DONE;
+}
+
+/**
+ * Sleep a little while the chip works.
+ * @param ud (void*) Chip
+ * @return (void)
+ */
+static void timed_nap(void* ud) {
+    chip_alive(ud);
+    usleep(NAP_US);
+}
+
+/**
+ * End a piece of a submission; a late one is the end of the work.
+ * @param c (Chip*)
+ * @param b (GpuBudget*)
+ * @return (void)
+ */
+static void end_piece(Chip* c, GpuBudget* b) {
+    if (gpu_budget_piece(b) || !b->late)
+        return;
+    chip_say(c, "a submission took too long");
+    c->lost = c->slow = true;
+}
+
+/**
+ * Do the commands of one submit, pass by pass, in command buffers of its own.
  * @param c (Chip*)
  * @param h (const GpuHead*)
  * @param data (const u8*)
  * @return (void)
  */
 static void run_work(Chip* c, const GpuHead* h, const u8* data) {
-    chip_flush_clear(c);
-    chip_end_encoder(c);
-    if (c->spent > c->most_submit / 8)
-        chip_commit(c, false);
+    const GpuTimed timed = {c, timed_now, timed_commit, timed_look, timed_nap};
+    GpuBudget budget;
+    chip_commit(c, true);
+    gpu_budget_start(&budget, &timed, c->most_ms);
+    c->budget = &budget;
     run_commands(c, data, h->ndata, true);
+    c->budget = NULL;
+    if (!c->lost)
+        end_piece(c, &budget);
     chip_end_encoder(c);
 }
 
@@ -644,6 +720,8 @@ static void run_commands(Chip* c, const u8* p, u64 bytes, bool inside) {
         c->ahead_end = p + bytes;
         perform(c, h, (const u8*)h + h->fixed);
         at += h->bytes;
+        if (c->budget && h->op == GPU_END && at < bytes && !c->lost)
+            end_piece(c, c->budget);
     }
 }
 
@@ -710,6 +788,7 @@ void gpu_run(IpcChannel* channel) {
     c->batch       = 1;
     c->most_draw   = DRAW_WORK_MAX;
     c->most_submit = SUBMIT_WORK_MAX;
+    c->most_ms     = SUBMIT_MS_MAX;
     c->channel     = channel;
     c->in.peer     = IPC_NO_HANDLE;
     c->out.peer    = IPC_NO_HANDLE;
@@ -737,7 +816,8 @@ void gpu_run(IpcChannel* channel) {
         objc_autoreleasePoolPop(pool);
         c->stream_left = 0;
         const Str say  = str_cut(buf_str(&c->say), GPU_SAY_MAX - 1);
-        if (!ipc_send(channel, GPU_MSG_DONE, 0, &(GpuDone){.lost = c->lost, .say = say}) ||
+        if (!ipc_send(channel, GPU_MSG_DONE, 0,
+                      &(GpuDone){.lost = c->lost, .slow = c->slow, .say = say}) ||
             !ipc_flush(channel, 1000))
             break;
         c->say.n = 0;

@@ -1,4 +1,5 @@
 #include "gpu_work.h"
+#include "../../src/gpu/budget.h"
 #include "../sandbox/children.h"
 #include <stdio.h>
 
@@ -144,6 +145,35 @@ static void limits(void) {
 }
 
 /**
+ * A submission is cut after each pass; what was counted in one piece stays counted.
+ * @return (void)
+ */
+static void pieces(void) {
+    for (u32 passes = 2; passes <= 3; passes++) {
+        Gpu* g = gpu_open();
+        check(g != NULL, "the process starts");
+        if (!g)
+            return;
+        make_program(g);
+        draw(g);
+        GpuLimit low = {.draw = 3, .submit = 6, .ms = SUBMIT_MS_MAX};
+        gpu_put(g, GPU_LIMIT, &low, sizeof low, NULL, 0);
+        gpu_wait(g, 4);
+        Buf work = {0};
+        for (u32 n = 0; n < passes; n++) {
+            gpu_append(&work, GPU_DRAW,
+                       &(GpuDraw){.program = PROGRAM, .primitive = 3, .count = 3, .instances = 1},
+                       sizeof(GpuDraw), NULL, 0);
+            gpu_append(&work, GPU_END, &(GpuWork){0}, sizeof(GpuWork), NULL, 0);
+        }
+        gpu_put(g, GPU_WORK, &(GpuWork){0}, sizeof(GpuWork), work.p, work.n);
+        buf_free(&work);
+        check(!gpu_wait(g, 4) == (passes == 3) && !gpu_slow(g), "pieces share one count");
+        gpu_close(g);
+    }
+}
+
+/**
  * Dispatches whose numbers the chip reads are counted on the chip; those too many do nothing.
  * @return (void)
  */
@@ -241,6 +271,7 @@ int main(int argc, char** argv) {
     gpu_close(g);
     limits();
     limits_indirect();
+    pieces();
     printf("gpu: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

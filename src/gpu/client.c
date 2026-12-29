@@ -13,7 +13,7 @@ struct Gpu {
     IpcChannel* relay;
     IpcShm in, out;
     Buf batch;
-    bool lost, busy;
+    bool lost, busy, slow;
     bool patient;
     bool waits, idle;
     f64 sent;
@@ -30,8 +30,9 @@ const IpcProtocol gpu_protocol = {
         [GPU_MSG_RUN]   = IPC_MESSAGE(GpuRun, IPC_BROKER, IPC_NUM(GpuRun, bytes, GPU_ROOM_MAX),
                                       IPC_NUM(GpuRun, wait, 1)),
         [GPU_MSG_ALIVE] = IPC_MESSAGE(GpuAlive, IPC_CHILD, IPC_NUM(GpuAlive, yes, 1)),
-        [GPU_MSG_DONE]  = IPC_MESSAGE(GpuDone, IPC_CHILD, IPC_NUM(GpuDone, lost, 1),
-                                      IPC_STR(GpuDone, say, GPU_SAY_MAX))},
+        [GPU_MSG_DONE] =
+            IPC_MESSAGE(GpuDone, IPC_CHILD, IPC_NUM(GpuDone, lost, 1), IPC_NUM(GpuDone, slow, 1),
+                        IPC_STR(GpuDone, say, GPU_SAY_MAX))},
     GPU_MSG_COUNT};
 
 static Gpu* (*g_open)(void);
@@ -136,6 +137,13 @@ void gpu_close(Gpu* g) {
 bool gpu_lost(const Gpu* g) { return g->lost; }
 
 /**
+ * Tell whether it is gone because work took too long.
+ * @param g (const Gpu*)
+ * @return (bool)
+ */
+bool gpu_slow(const Gpu* g) { return g->slow; }
+
+/**
  * Return the memory of the child.
  * @param g (const Gpu*)
  * @return (u64)
@@ -205,6 +213,7 @@ static void settle(Gpu* g, int ms) {
     g->idle          = g->waits && !g->batch.n;
     if (d->say.n)
         LOGE("gpu", STR_FMT, STR_ARG(d->say));
+    g->slow = d->slow;
     if (d->lost)
         lose(g, "the chip gave up");
 }
