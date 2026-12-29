@@ -1616,6 +1616,15 @@ static bool is_conditional(const Headers* h) {
 }
 
 /**
+ * Tell whether the current hop only counts a visit on the way: a short link that is opened.
+ * @param f (Fetch*)
+ * @return (bool)
+ */
+static bool counts_visit(Fetch* f) {
+    return f->discreet && top_navigation(f) && str_eq(f->method, S("GET")) && url_is_short(cur(f));
+}
+
+/**
  * Add the cookies and the remembered HTTP authentication for the current hop, if it gets any.
  * @param f (Fetch*)
  * @param h (Headers*)
@@ -1626,6 +1635,7 @@ static void add_credentials(Fetch* f, Headers* h) {
     f->creds     = f->cred == CRED_INCLUDE || (f->cred == CRED_SAME_ORIGIN && f->taint == T_BASIC &&
                                                !(f->verdict && f->verdict->granted));
     f->creds &= !(f->embed == EMBED_UNSIGNED && f->taint == T_OPAQUE);
+    f->creds &= !counts_visit(f);
     if (!f->creds)
         return;
     Buf b       = {0};
@@ -1665,7 +1675,7 @@ static void build_headers(Fetch* f) {
     }
     add_origin_header(f, h);
     add_fetch_metadata(f, h);
-    if (f->referrer.n)
+    if (f->referrer.n && !counts_visit(f))
         headers_set(h, S("Referer"), f->referrer);
     f->cmode = f->cache == CACHE_DEFAULT && is_conditional(h) ? CACHE_NO_STORE : f->cache;
     if (f->cmode == CACHE_NO_CACHE && f->r)

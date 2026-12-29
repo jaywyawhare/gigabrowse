@@ -126,6 +126,27 @@ static void test_unwrap(void) {
 }
 
 /**
+ * Check which addresses count as short links.
+ * @return (void)
+ */
+static void test_short(void) {
+    static const struct {
+        const char* url;
+        bool is;
+    } all[] = {{"https://t.co/abc", true},        {"http://bit.ly/a?b=1", true},
+               {"https://lnkd.in/x", true},       {"https://t.co/", false},
+               {"https://bit.ly", false},         {"https://at.co/abc", false},
+               {"https://t.co.example/a", false}, {"ftp://t.co/abc", false}};
+
+    for (size_t i = 0; i < ARRAY_LEN(all); i++) {
+        Url u;
+        CHECK(url_parse(str_c(all[i].url), NULL, &u));
+        CHECK(url_is_short(&u) == all[i].is);
+        url_free(&u);
+    }
+}
+
+/**
  * Describe the opening of a page by the user.
  * @param url (Str)
  * @return (NetFetch)
@@ -379,7 +400,7 @@ static Str referer(Str url, const char* id, Str policy, bool discreet) {
  */
 static void test_revalidation(void) {
     Str url    = str_own(U(A ":%d/resp?status=302&id=v0&h=Cache-Control:max-age%%3D0,"
-                                "stale-while-revalidate%%3D60&h=Location:" B ":%d/resp%%3Fid%%3Dv1",
+                             "stale-while-revalidate%%3D60&h=Location:" B ":%d/resp%%3Fid%%3Dv1",
                            S2.port, S2.port));
     Str origin = str_own(U(A ":%d/", S2.port));
     CHECK_STR(referer(url, "v1", S("unsafe-url"), true), origin);
@@ -501,6 +522,7 @@ int main(void) {
     N = net_new(&(NetConfig){.insecure_test_mode = true, .gpc = true});
     test_strip();
     test_unwrap();
+    test_short();
     test_random();
     test_https_first();
     test_https_company();

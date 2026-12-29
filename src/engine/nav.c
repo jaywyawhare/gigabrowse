@@ -575,6 +575,13 @@ bool nav_unshowable(const Headers* h) {
 }
 
 /**
+ * Tell whether a document is what a short link showed in a tab, which is not told who came.
+ * @param v (const View*)
+ * @return (bool)
+ */
+static bool counts_visit(const View* v) { return !v->p->parent && url_is_short(&v->url); }
+
+/**
  * document.referrer: what the request was allowed to say (Referrer Policy, "determine request's
  * referrer").
  * @param v (View*)
@@ -589,9 +596,10 @@ void nav_say_referrer(View* v, const Nav* n) {
     ptrdiff_t comma;
     while ((comma = str_find_ch(p, ',')) >= 0)
         p = str_sub(p, (size_t)comma + 1, p.n);
-    p = str_trim(p);
-    if (page_discreet(v->p, v->url.href))
-        p = referrer_policy_cut(p, &r, &v->url);
+    p                   = str_trim(p);
+    const bool discreet = page_discreet(v->p, v->url.href);
+    if (discreet)
+        p = counts_visit(v) ? S("no-referrer") : referrer_policy_cut(p, &r, &v->url);
     bool same = url_same_origin(&r, &v->url),
          down = str_eq(r.scheme, S("https")) && str_eq(v->url.scheme, S("http"));
     int say;

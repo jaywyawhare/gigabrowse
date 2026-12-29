@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "net.h"
 #include "../test.h"
 #include "server.h"
 
@@ -48,6 +49,12 @@ static const Route routes[] = {
     {"/own", "text/plain", "x", 0, 0, NULL, 0},
     {"/next", "text/plain", "x", 0, 0, NULL, 0},
     {"/count", "text/plain", "x", 0, 0, "Access-Control-Allow-Origin: *\r\n", 0},
+    {"http://from.test/page", "text/html",
+     "<meta name=referrer content=unsafe-url><body style='margin:0'><a id=l href='#x' "
+     "style='position:absolute;left:0;top:0;width:100px;height:40px'>p</a>",
+     0, 0, NULL, 0},
+    {"http://t.co/x", "text/html", "<p>on the way", 0, 0, "Set-Cookie: seen=1; Path=/\r\n", 0},
+    {"http://long.test/x", "text/html", "<p>there", 0, 0, "Set-Cookie: seen=1; Path=/\r\n", 0},
     {0}};
 
 static Browser* B;
@@ -403,6 +410,28 @@ static void t_gpc(Page* p) {
 }
 
 /**
+ * Check that a short link hears neither where it was found nor who came before; other sites do.
+ * Runs last: from here on all that is not of this computer goes to the test server as to a proxy.
+ * @param p (Page*)
+ * @return (void)
+ */
+static void t_short(Page* p) {
+    net_set_proxy(browser_net(B), str_c(at("http://127.0.0.1:%d")));
+    static const char* const to[] = {"http://t.co/x", "http://long.test/x"};
+    for (int i = 0; i < 2; i++)
+        for (int visit = 0; visit < 2; visit++) {
+            go(p, "http://from.test/page");
+            forget();
+            follow(p, to[i]);
+            CHECK_STR(ev(p, "location.href"), str_c(to[i]));
+            CHECK(told(i ? "GET http://long.test/x " : "GET http://t.co/x "));
+            CHECK(told("Referer: http://from.test/") == (i == 1));
+            CHECK(told("seen=1") == (i == 1));
+            CHECK(str_eq(ev(p, "document.referrer"), S("")) == (i == 0));
+        }
+}
+
+/**
  * Test what pages of a discreet tab tell others.
  * @return (int)
  */
@@ -421,6 +450,7 @@ int main(void) {
     t_ahead(p);
     t_early(p);
     t_gpc(p);
+    t_short(p);
     page_free(p);
     browser_free(B);
     buf_free(&heads);

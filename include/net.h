@@ -27,6 +27,7 @@ struct Net;
 u8 net_host_near(const struct Net* n, Str host);
 bool url_strip(Url* u);
 bool url_unwrap(Url* u);
+bool url_is_short(const Url* u);
 bool url_near(const Url* a, const Url* b);
 Str referrer_policy_cut(Str policy, const Url* from, const Url* to);
 void idna_to_unicode(Str domain, Buf* out);

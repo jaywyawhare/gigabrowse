@@ -19,6 +19,10 @@ A server that looks closely can still tell us apart:
 
 Six of the fifteen ciphers are old, because the browser we name offers them. Four of those six do not protect a recording if the server key leaks later. RC4, 3DES, finite field Diffie-Hellman, TLS 1.0 and 1.1 are not offered.
 
+## Short links
+
+Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_short`, `src/net/signals.c`) knows where it leads, so it is still visited. While trackers are blocked, a tab that opens one sends it no cookies and no referrer, and keeps no cookie it answers with. It still sees your IP address and which link. Short links loaded as parts of a page, and shorteners that are not in the list, are asked as any site.
+
 ## Names
 
 - A site's name is hidden in the handshake only if its DNS publishes Encrypted Client Hello keys (RFC 9849). Few sites do. Without keys a random stand-in is sent, so real ones do not stand out.

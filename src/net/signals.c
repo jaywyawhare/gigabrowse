@@ -202,6 +202,24 @@ bool url_unwrap(Url* u) {
 }
 
 /**
+ * Tell whether an address is a short link: only the server behind it knows where it leads, and it
+ * counts whoever asks.
+ * @param u (const Url*)
+ * @return (bool)
+ */
+bool url_is_short(const Url* u) {
+    static const char* const hosts[] = {"t.co",    "bit.ly",  "j.mp",       "tinyurl.com",
+                                        "ow.ly",   "buff.ly", "goo.gl",     "is.gd",
+                                        "lnkd.in", "trib.al", "rebrand.ly", "dlvr.it"};
+    if (!url_is_http(u) || u->path.n < 2)
+        return false;
+    for (size_t i = 0; i < ARRAY_LEN(hosts); i++)
+        if (str_eq(u->host, str_c(hosts[i])))
+            return true;
+    return false;
+}
+
+/**
  * Tell whether two addresses are of one site, whatever their schemes and ports.
  * @param a (const Url*)
  * @param b (const Url*)
