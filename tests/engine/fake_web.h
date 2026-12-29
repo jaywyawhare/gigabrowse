@@ -1242,6 +1242,23 @@ bool web_av_live(Web* w) { return false; }
 bool web_rtc_calls(const Web* w) { return false; }
 
 /**
+ * Stand in for web_av_owner.
+ * @param e (Element*)
+ * @return (Web*)
+ */
+Web* web_av_owner(Element* e) { return NULL; }
+
+/**
+ * Stand in for web_session_key.
+ * @param w (Web*)
+ * @param what (AvDo)
+ * @param v (f64)
+ * @param paused (bool)
+ * @return (bool)
+ */
+bool web_session_key(Web* w, AvDo what, f64 v, bool paused) { return false; }
+
+/**
  * Return NULL: nothing plays.
  * @param w (Web*)
  * @return (Element*)

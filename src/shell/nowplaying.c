@@ -2,6 +2,7 @@
 #include <math.h>
 
 #define SHORTEST 5
+#define SKIP_S 10
 
 static struct {
     const Tab* tab;
@@ -125,5 +126,44 @@ void playing_command(AvDo what, f64 v) {
     AvInfo in;
     Tab* t = chosen(&in);
     if (t)
-        player_do(t, NULL, what, v);
+        player_do(t, NULL, (AvDo)(what | AV_BY_KEY), v);
+}
+
+/**
+ * A media key was pressed, or a button of the system's display.
+ * @param k (PlayKey)
+ * @param v (f64) seconds: where to, or how far; 0 for a step of the usual length
+ * @return (void)
+ */
+void playing_key(PlayKey k, f64 v) {
+    static const AvDo does[KEY_OF__N] = {AV_PLAY,     AV_PAUSE, AV_TOGGLE, AV_STOP, AV_NEXT,
+                                         AV_PREVIOUS, AV_SKIP,  AV_SKIP,   AV_SEEK};
+    if (k == KEY_OF_FORWARD || k == KEY_OF_BACKWARD)
+        v = (k == KEY_OF_BACKWARD ? -1 : 1) * (v > 0 ? v : SKIP_S);
+    playing_command(does[k], v);
+}
+
+/**
+ * Tell whether the system is to offer a key: a step by seconds takes the place of a title that is
+ * not there.
+ * @param k (PlayKey)
+ * @param n (const NowPlaying*)
+ * @return (bool)
+ */
+bool playing_key_on(PlayKey k, const NowPlaying* n) {
+    const bool ends = isfinite(n->duration) && n->duration > 0;
+    switch (k) {
+    case KEY_OF_NEXT:
+        return n->next;
+    case KEY_OF_PREVIOUS:
+        return n->previous;
+    case KEY_OF_FORWARD:
+        return ends && !n->next;
+    case KEY_OF_BACKWARD:
+        return ends && !n->previous;
+    case KEY_OF_SEEK:
+        return ends;
+    default:
+        return true;
+    }
 }

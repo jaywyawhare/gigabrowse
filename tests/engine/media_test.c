@@ -252,6 +252,42 @@ static void test_keys(void) {
 }
 
 /**
+ * A media key runs what the page has set for it, and moves the player only where it has set
+ * nothing.
+ * @return (void)
+ */
+static void test_system_keys(void) {
+    Page* p = fresh();
+    page_mouse_button(p, &(MouseInfo){.x = 500, .y = 350, .detail = 1}, true);
+    page_mouse_button(p, &(MouseInfo){.x = 500, .y = 350, .detail = 1}, false);
+    CHECK(is(later(p, "window.got = []; v.src = wav(30); await v.play(); return 1"), "1"));
+    page_media_do(p, (AvDo)(AV_PAUSE | AV_BY_KEY), 0);
+    CHECK(is(later(p, "return v.paused"), "true"));
+    page_media_do(p, (AvDo)(AV_TOGGLE | AV_BY_KEY), 0);
+    CHECK(is(later(p, "return v.paused"), "false"));
+    page_media_do(p, (AvDo)(AV_STOP | AV_BY_KEY), 0);
+    CHECK(is(later(p,
+                   "for (const a of ['play', 'pause', 'stop', 'seekbackward', 'seekforward', "
+                   "'seekto']) navigator.mediaSession.setActionHandler(a, d => got.push([d.action, "
+                   "d.seekOffset, d.seekTime].join(':'))); return v.paused"),
+             "true"));
+
+    const struct {
+        AvDo what;
+        f64 v;
+    } keys[] = {{AV_PLAY, 0},   {AV_TOGGLE, 0}, {AV_PAUSE, 0},  {AV_STOP, 0},
+                {AV_SKIP, -10}, {AV_SKIP, 15},  {AV_SEEK, 0.25}};
+
+    for (size_t i = 0; i < ARRAY_LEN(keys); i++)
+        page_media_do(p, (AvDo)(keys[i].what | AV_BY_KEY), keys[i].v);
+    CHECK(is(later(p, "return v.paused + ' ' + got.join()"),
+             "true play::,play::,pause::,stop::,seekbackward:10:,seekforward:15:,seekto::0.25"));
+    page_media_do(p, AV_PLAY, 0);
+    CHECK(is(later(p, "return v.paused + ' ' + got.length"), "false 7"));
+    page_free(p);
+}
+
+/**
  * A tab that is out of sight and heard keeps the pace of the timers of its frames and workers.
  * @return (void)
  */
@@ -527,6 +563,7 @@ int main(void) {
     test_events();
     test_autoplay();
     test_keys();
+    test_system_keys();
     test_pace();
     test_source();
     test_proof();

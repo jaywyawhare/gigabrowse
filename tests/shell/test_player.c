@@ -132,6 +132,26 @@ static void for_the_system(Win* w) {
     playing_command(AV_PAUSE, 0);
     CHECK(second->paused && !av->paused);
     win_close_tab(w, tabs_find(w, b));
+    playing_key(KEY_OF_PLAY, 0);
+    CHECK(!av->paused);
+    playing_key(KEY_OF_STOP, 0);
+    CHECK(av->paused);
+    playing_key(KEY_OF_TOGGLE, 0);
+    CHECK(!av->paused);
+    av->time = 30;
+    playing_key(KEY_OF_FORWARD, 0);
+    CHECK(av->time == 40);
+    playing_key(KEY_OF_BACKWARD, 15);
+    CHECK(av->time == 25);
+    playing_key(KEY_OF_SEEK, 12);
+    CHECK(av->time == 12);
+    CHECK(playing_now(&n) && !n.next && playing_key_on(KEY_OF_STOP, &n));
+    CHECK(playing_key_on(KEY_OF_FORWARD, &n) && playing_key_on(KEY_OF_BACKWARD, &n));
+    CHECK(!playing_key_on(KEY_OF_NEXT, &n) && playing_key_on(KEY_OF_SEEK, &n));
+    n.next = true;
+    CHECK(playing_key_on(KEY_OF_NEXT, &n) && !playing_key_on(KEY_OF_FORWARD, &n));
+    n.duration = INFINITY;
+    CHECK(!playing_key_on(KEY_OF_BACKWARD, &n) && !playing_key_on(KEY_OF_SEEK, &n));
     win_close_tab(w, tabs_find(w, a));
     CHECK(!playing_now(&n));
 }

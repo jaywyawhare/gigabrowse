@@ -2231,6 +2231,22 @@ void playing_gone(const Tab* t);
 const Tab* playing_told(void);
 bool playing_now(NowPlaying* out);
 void playing_command(AvDo what, f64 v);
+
+typedef enum {
+    KEY_OF_PLAY,
+    KEY_OF_PAUSE,
+    KEY_OF_TOGGLE,
+    KEY_OF_STOP,
+    KEY_OF_NEXT,
+    KEY_OF_PREVIOUS,
+    KEY_OF_FORWARD,
+    KEY_OF_BACKWARD,
+    KEY_OF_SEEK,
+    KEY_OF__N
+} PlayKey;
+
+void playing_key(PlayKey k, f64 v);
+bool playing_key_on(PlayKey k, const NowPlaying* n);
 void plat_playing_init(void);
 void plat_playing(const NowPlaying* n);
 

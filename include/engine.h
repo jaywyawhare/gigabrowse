@@ -601,7 +601,9 @@ typedef enum {
     AV_FULLSCREEN,
     AV_NEXT,
     AV_PREVIOUS,
-    AV_CAPTIONS
+    AV_CAPTIONS,
+    AV_STOP,
+    AV_BY_KEY = 64
 } AvDo;
 
 bool web_av_info(Element* e, AvInfo* out);
@@ -613,6 +615,8 @@ bool web_av_has(const Web* w, const Element* e);
 bool web_av_any(const Web* w);
 Element* web_av_current(Web* w);
 bool web_av_live(Web* w);
+Web* web_av_owner(Element* e);
+bool web_session_key(Web* w, AvDo what, f64 v, bool paused);
 bool web_rtc_calls(const Web* w);
 bool page_holds_pace(Page* p);
 bool page_keeps_pace(Page* p);

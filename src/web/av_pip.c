@@ -176,14 +176,18 @@ WEB_SET(MediaMetadata, artwork) {
  * @param w (Web*)
  * @param action (int) WE_MediaSessionAction_
  * @param name (const char*) of it
+ * @param key (const char*) of a number that goes with it, or NULL
+ * @param v (f64) that number
  * @return (bool)
  */
-static bool act(Web* w, int action, const char* name) {
+static bool act(Web* w, int action, const char* name, const char* key, f64 v) {
     AvSession* s = w->session;
     if (!s || !s->handlers[action])
         return false;
     JSValue d = js_object(w->cx);
     js_set(w->cx, d, S("action"), web_str(w, str_c(name)));
+    if (key)
+        js_set(w->cx, d, str_c(key), js_number(v));
     web_call_report(w, s->handlers[action], JS_UNDEFINED, 1, &d);
     HOLD(d);
     return true;
@@ -492,6 +496,75 @@ static void play_or_pause(Media* m, AvDo what) {
 }
 
 /**
+ * Return the window that an element plays in, or NULL.
+ * @param e (Element*)
+ * @return (Web*)
+ */
+Web* web_av_owner(Element* e) {
+    const Media* m = av_peek(e);
+    return m && !m->w->dead ? m->w : NULL;
+}
+
+/**
+ * Give what a media key asks for to the handler that the page has set for it.
+ * @param w (Web*)
+ * @param what (AvDo)
+ * @param v (f64) seconds of AV_SEEK and AV_SKIP
+ * @param paused (bool) what a toggle goes by, unless the page says otherwise
+ * @return (bool) false: it has none, so the player is to do it
+ */
+bool web_session_key(Web* w, AvDo what, f64 v, bool paused) {
+    const AvSession* s = w->session;
+    if (!s || w->dead)
+        return false;
+    if (s->state)
+        paused = s->state == WE_MediaSessionPlaybackState_paused;
+    if (what == AV_TOGGLE)
+        what = paused ? AV_PLAY : AV_PAUSE;
+    int action;
+    const char *name, *key = NULL;
+#define ACTION(x) action = WE_MediaSessionAction_##x, name = #x
+    switch ((int)what) {
+    case AV_PLAY:
+        ACTION(play);
+        break;
+    case AV_PAUSE:
+        ACTION(pause);
+        break;
+    case AV_STOP:
+        ACTION(stop);
+        break;
+    case AV_NEXT:
+        ACTION(nexttrack);
+        break;
+    case AV_PREVIOUS:
+        ACTION(previoustrack);
+        break;
+    case AV_SEEK:
+        ACTION(seekto);
+        key = "seekTime";
+        break;
+    case AV_SKIP:
+        if (v < 0)
+            ACTION(seekbackward);
+        else
+            ACTION(seekforward);
+        key = "seekOffset";
+        v   = fabs(v);
+        break;
+    default:
+        return false;
+    }
+#undef ACTION
+    JSValue hold = js_global(w->cx);
+    web_enter(w);
+    const bool did = act(w, action, name, key, v);
+    web_leave(w);
+    HOLD(hold);
+    return did;
+}
+
+/**
  * Let a player do what the user has asked for.
  * @param e (Element*)
  * @param what (AvDo)
@@ -536,14 +609,20 @@ void web_av_do(Element* e, AvDo what, f64 v) {
         web_fullscreen_toggle(w, e);
         break;
     case AV_NEXT:
-        act(w, WE_MediaSessionAction_nexttrack, "nexttrack");
+        act(w, WE_MediaSessionAction_nexttrack, "nexttrack", NULL, 0);
         break;
     case AV_PREVIOUS:
-        act(w, WE_MediaSessionAction_previoustrack, "previoustrack");
+        act(w, WE_MediaSessionAction_previoustrack, "previoustrack", NULL, 0);
         break;
     case AV_CAPTIONS:
         av_captions(w, e, true);
         av_changed(m);
+        break;
+    case AV_STOP:
+        av_pause(m);
+        break;
+    case AV_BY_KEY:
+        break;
     }
     web_leave(w);
     HOLD(hold);

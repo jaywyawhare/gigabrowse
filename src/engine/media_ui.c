@@ -906,17 +906,21 @@ void page_media_do(Page* p, AvDo what, f64 v) {
         far_media_do(far_player(p), what, v);
         return;
     }
+    const bool by_key = what & AV_BY_KEY;
+    what              = (AvDo)(what & ~AV_BY_KEY);
     AvInfo in;
     Element* e = NULL;
     if (!page_media_info(p, &in, &e))
+        return;
+    Web* w = e ? web_av_owner(e) : audio_of(p, &in);
+    if (by_key && w && web_session_key(w, what, v, in.paused))
         return;
     if (e) {
         web_av_do(e, what, v);
         return;
     }
-    Web* w = audio_of(p, &in);
-    if (w && (what == AV_TOGGLE || what == AV_PLAY || what == AV_PAUSE))
-        web_audio_hold(w, what == AV_PAUSE || (what == AV_TOGGLE && !in.paused));
+    if (w && (what == AV_TOGGLE || what == AV_PLAY || what == AV_PAUSE || what == AV_STOP))
+        web_audio_hold(w, what == AV_PAUSE || what == AV_STOP || (what == AV_TOGGLE && !in.paused));
 }
 
 /**

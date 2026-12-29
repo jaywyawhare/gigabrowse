@@ -1862,7 +1862,7 @@ bool page_media_info(Page* p, AvInfo* out, Element** e) {
  */
 void page_media_do(Page* p, AvDo what, f64 v) {
     if (page_media(p, NULL))
-        web_av_do(&p->player, what, v);
+        web_av_do(&p->player, (AvDo)(what & ~AV_BY_KEY), v);
 }
 
 /**
@@ -1910,6 +1910,8 @@ void web_av_do(Element* e, AvDo what, f64 v) {
     AvInfo* av = &p->av;
     if (what == AV_TOGGLE || what == AV_PAUSE || what == AV_PLAY)
         av->paused = what == AV_PAUSE || (what == AV_TOGGLE && !av->paused);
+    else if (what == AV_STOP)
+        av->paused = true;
     else if (what == AV_SEEK || what == AV_SKIP)
         av->time = CLAMP(what == AV_SEEK ? v : av->time + v, 0, av->duration);
     else if (what == AV_PIP && av->pip != (v < 0 ? !av->pip : v > 0)) {

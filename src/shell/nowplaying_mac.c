@@ -10,16 +10,18 @@ static id g_target;
 
 typedef struct Key {
     const char *command, *action;
-    AvDo what;
 } Key;
 
-static const Key keys[] = {
-    {"playCommand", "cbPlay:", AV_PLAY},
-    {"pauseCommand", "cbPause:", AV_PAUSE},
-    {"togglePlayPauseCommand", "cbToggle:", AV_TOGGLE},
-    {"nextTrackCommand", "cbNext:", AV_NEXT},
-    {"previousTrackCommand", "cbPrevious:", AV_PREVIOUS},
-    {"changePlaybackPositionCommand", "cbSeek:", AV_SEEK},
+static const Key keys[KEY_OF__N] = {
+    [KEY_OF_PLAY]     = {"playCommand", "cbPlay:"},
+    [KEY_OF_PAUSE]    = {"pauseCommand", "cbPause:"},
+    [KEY_OF_TOGGLE]   = {"togglePlayPauseCommand", "cbToggle:"},
+    [KEY_OF_STOP]     = {"stopCommand", "cbStop:"},
+    [KEY_OF_NEXT]     = {"nextTrackCommand", "cbNext:"},
+    [KEY_OF_PREVIOUS] = {"previousTrackCommand", "cbPrevious:"},
+    [KEY_OF_FORWARD]  = {"skipForwardCommand", "cbForward:"},
+    [KEY_OF_BACKWARD] = {"skipBackwardCommand", "cbBackward:"},
+    [KEY_OF_SEEK]     = {"changePlaybackPositionCommand", "cbSeek:"},
 };
 
 /**
@@ -37,10 +39,12 @@ void plat_playing_init(void) { g_wanted = true; }
  */
 static long pressed(id self, SEL c, id event) {
     UNUSED(self);
-    for (size_t i = 0; i < ARRAY_LEN(keys); i++)
+    for (int i = 0; i < KEY_OF__N; i++)
         if (!strcmp(sel_getName(c), keys[i].action))
-            playing_command(keys[i].what,
-                            keys[i].what == AV_SEEK ? MSG(f64, event, "positionTime") : 0);
+            playing_key((PlayKey)i, i == KEY_OF_SEEK ? MSG(f64, event, "positionTime")
+                                    : i == KEY_OF_FORWARD || i == KEY_OF_BACKWARD
+                                        ? MSG(f64, event, "interval")
+                                        : 0);
     return 0;
 }
 
@@ -134,7 +138,7 @@ void plat_playing(const NowPlaying* n) {
     MSG(void, info, "setNowPlayingInfo:", (id)d);
     CFRelease(d);
     MSG(void, info, "setPlaybackState:", n->playing ? 1UL : 2UL);
-    MSG(void, MSG(id, center(), "nextTrackCommand"), "setEnabled:", (BOOL)n->next);
-    MSG(void, MSG(id, center(), "previousTrackCommand"), "setEnabled:", (BOOL)n->previous);
-    MSG(void, MSG(id, center(), "changePlaybackPositionCommand"), "setEnabled:", (BOOL)ends);
+    for (int i = 0; i < KEY_OF__N; i++)
+        MSG(void, MSG(id, center(), keys[i].command),
+            "setEnabled:", (BOOL)playing_key_on((PlayKey)i, n));
 }
