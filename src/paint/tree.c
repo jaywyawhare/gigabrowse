@@ -425,17 +425,19 @@ static Rect decor_ink(const ComputedStyle* s, Rect r) {
 }
 
 /**
- * Return what text in r can cover with overhanging glyphs, decoration lines and shadows.
+ * Return what text in r can cover with overhanging glyphs, a stroke with its mitred corners,
+ * decoration lines and shadows.
  * @param s (const ComputedStyle*)
  * @param r (Rect)
  * @return (Rect)
  */
 Rect pt_text_ink(const ComputedStyle* s, Rect r) {
-    Rect o = pt_grow(r, s->font_size * 0.5f +
-                            (s->deco_line ? s->underline_off + MAX(0, s->deco_thick) : 0));
+    const Str w       = style_text(s, PROP_text_stroke_width);
+    const f32 overrun = s->font_size * 0.5f + (w.n ? 2 * MAX(0, strtof(w.p, NULL)) : 0);
+    Rect o = pt_grow(r, overrun + (s->deco_line ? s->underline_off + MAX(0, s->deco_thick) : 0));
     for (int i = 0; i < s->ntext_shadow; i++)
-        o = join(o, pt_at(pt_grow(r, s->font_size * 0.5f + s->text_shadow[i].blur * 1.6f),
-                          s->text_shadow[i].x, s->text_shadow[i].y));
+        o = join(o, pt_at(pt_grow(r, overrun + s->text_shadow[i].blur * 1.6f), s->text_shadow[i].x,
+                          s->text_shadow[i].y));
     return o;
 }
 
@@ -554,7 +556,7 @@ static void scan_frags(PBox* q) {
             continue;
         const ComputedStyle* s = f->cs ? f->cs : f->box->cs;
         Rect ink = f->kind == FRAG_TEXT || f->kind == FRAG_ELLIPSIS ? pt_text_ink(s, f->r)
-                   : f->kind == FRAG_INLINE                         ? decor_ink(s, f->r)
+                   : f->kind == FRAG_INLINE ? decor_ink(s, f->r)
                                             : pt_at(pt_box(f->box)->ink, f->r.x, f->r.y);
         if (own == b) {
             q->ink = join(q->ink, ink);

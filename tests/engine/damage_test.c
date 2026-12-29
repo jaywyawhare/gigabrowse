@@ -836,6 +836,31 @@ static const char BLOBS[] =
 static const f32 dprs[] = {1, 2, 1.5f};
 
 /**
+ * A strip that only the stroke around some text reaches is painted like the same strip of a whole
+ * page.
+ * @return (void)
+ */
+static void t_thick_stroke(void) {
+    load("<style>body{margin:0;background:#fff}</style><div style='margin:150px;font-size:12px;"
+         "-webkit-text-stroke:60px #06c;text-shadow:90px 60px red'>WW</div>");
+    page_resize(P, VIEW_W, VIEW_H, 1);
+    page_run(P, 50);
+    Surface* whole = surface_new(VIEW_W, VIEW_H);
+    Surface* strip = surface_new(VIEW_W, 10);
+    page_paint(P, whole);
+    for (int y = 100; y < 300; y += 10) {
+        page_paint_part(P, (Rect){0, (f32)y, VIEW_W, 10}, 1, strip);
+        const Surface crop = {.px     = whole->px + (size_t)y * (size_t)whole->stride,
+                              .w      = VIEW_W,
+                              .h      = 10,
+                              .stride = whole->stride};
+        CHECK(same_pixels(strip, &crop, "stroke"));
+    }
+    surface_free(whole);
+    surface_free(strip);
+}
+
+/**
  * Paint documents of the disk tile by tile.
  * @param names (char**)
  * @param n (int)
@@ -869,6 +894,7 @@ int main(int argc, char** argv) {
     }
     t_small();
     t_busy();
+    t_thick_stroke();
     t_kept_layout();
     for (size_t i = 0; i < ARRAY_LEN(dprs); i++) {
         scrolled("bars", BARS, dprs[i]);
