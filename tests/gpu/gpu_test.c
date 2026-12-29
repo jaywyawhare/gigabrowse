@@ -1,4 +1,4 @@
-#include "gpu.h"
+#include "gpu_work.h"
 #include "../sandbox/children.h"
 #include <stdio.h>
 
@@ -29,10 +29,10 @@ static void make_program(Gpu* g) {
     const GlslLinkIn in = {0};
     Buf log             = {0};
     GlslShader* vs      = glsl_compile(S("attribute vec2 p; varying vec2 v;"
-                                              "void main() { v = p; gl_Position = vec4(p, 0, 1); }"),
+                                         "void main() { v = p; gl_Position = vec4(p, 0, 1); }"),
                                        false, &caps, &log);
     GlslShader* fs      = glsl_compile(S("precision mediump float; varying vec2 v; uniform vec4 c;"
-                                              "void main() { gl_FragColor = c; }"),
+                                         "void main() { gl_FragColor = c; }"),
                                        true, &caps, &log);
     GlslProgram* p      = glsl_ok(vs) && glsl_ok(fs) ? glsl_link(vs, fs, &in, &log) : NULL;
     check(p != NULL, "the program links");
@@ -111,6 +111,96 @@ static void look(Gpu* g) {
 }
 
 /**
+ * A draw, and draws together, with more vertices than the limit end the work; the limit only sinks.
+ * @return (void)
+ */
+static void limits(void) {
+    static const struct {
+        GpuLimit limit;
+        int draws;
+        bool lost;
+    } cases[] = {{{.draw = 3, .submit = 6}, 2, false},
+                 {{.draw = 2, .submit = 6}, 1, true},
+                 {{.draw = 3, .submit = 6}, 3, true}};
+
+    for (size_t i = 0; i < ARRAY_LEN(cases); i++) {
+        Gpu* g = gpu_open();
+        check(g != NULL, "the process starts");
+        if (!g)
+            return;
+        make_program(g);
+        draw(g);
+        look(g);
+        GpuLimit low = cases[i].limit, high = {.draw = UINT32_MAX, .submit = UINT32_MAX};
+        gpu_put(g, GPU_LIMIT, &low, sizeof low, NULL, 0);
+        gpu_put(g, GPU_LIMIT, &high, sizeof high, NULL, 0);
+        for (int n = 0; n < cases[i].draws; n++)
+            gpu_put(g, GPU_DRAW,
+                    &(GpuDraw){.program = PROGRAM, .primitive = 3, .count = 3, .instances = 1},
+                    sizeof(GpuDraw), NULL, 0);
+        check(!gpu_wait(g, 4) == cases[i].lost && gpu_lost(g) == cases[i].lost, "the limit");
+        gpu_close(g);
+    }
+}
+
+/**
+ * Dispatches whose numbers the chip reads are counted on the chip; those too many do nothing.
+ * @return (void)
+ */
+static void limits_indirect(void) {
+    static const char text[] = "#include <metal_stdlib>\nusing namespace metal;\n"
+                               "kernel void main0(device atomic_uint* o [[buffer(0)]])"
+                               "{atomic_fetch_add_explicit(o,1u,memory_order_relaxed);}";
+
+    enum { PIPE = 1, NUMBERS, OUT };
+
+    static const struct {
+        u32 groups, dispatches, ran;
+    } cases[] = {{2, 1, 4}, {3, 1, 0}, {2, 3, 8}};
+
+    for (size_t i = 0; i < ARRAY_LEN(cases); i++) {
+        Gpu* g = gpu_open();
+        check(g != NULL, "the process starts");
+        if (!g)
+            return;
+        const u32 numbers[] = {cases[i].groups, 1, 1};
+        GpuLimit low        = {.draw = 4, .submit = 8};
+        gpu_put(g, GPU_LIMIT, &low, sizeof low, NULL, 0);
+        gpu_put(g, GPU_PIPELINE_NEW,
+                &(GpuPipeline){.id = PIPE, .bytes = {sizeof text - 1}, .workgroup = {2, 1, 1}},
+                sizeof(GpuPipeline), text, sizeof text - 1);
+        gpu_put(g, GPU_BUFFER_NEW, &(GpuBuffer){.id = NUMBERS, .size = sizeof numbers},
+                sizeof(GpuBuffer), numbers, sizeof numbers);
+        gpu_put(g, GPU_BUFFER_NEW, &(GpuBuffer){.id = OUT, .size = 16}, sizeof(GpuBuffer), NULL, 0);
+        Buf work        = {0};
+        GpuWork compute = {0}, end = {0};
+        GpuUse use     = {.id = PIPE};
+        GpuBinds binds = {0};
+        GpuBind out    = {.stage = GPU_STAGE_COMPUTE, .id = OUT, .size = 16, .written = true};
+        gpu_append(&work, GPU_COMPUTE, &compute, sizeof compute, NULL, 0);
+        gpu_append(&work, GPU_USE, &use, sizeof use, NULL, 0);
+        gpu_append(&work, GPU_BIND, &binds, sizeof binds, &out, sizeof out);
+        for (u32 n = 0; n < cases[i].dispatches; n++) {
+            GpuDispatch d = {.indirect = NUMBERS};
+            gpu_append(&work, GPU_DISPATCH, &d, sizeof d, NULL, 0);
+            gpu_append(&work, GPU_USE, &use, sizeof use, NULL, 0);
+        }
+        gpu_append(&work, GPU_END, &end, sizeof end, NULL, 0);
+        GpuWork all = {0};
+        gpu_put(g, GPU_WORK, &all, sizeof all, work.p, work.n);
+        gpu_put(g, GPU_BUFFER_READ, &(GpuBuffer){.from = OUT, .size = 4}, sizeof(GpuBuffer), NULL,
+                0);
+        const u8* got = gpu_wait(g, 4);
+        u32 ran       = UINT32_MAX;
+        if (got)
+            memcpy(&ran, got, sizeof ran);
+        check(ran == cases[i].ran, "dispatches within the limit");
+        buf_free(&work);
+        gpu_close(g);
+    }
+}
+
+/**
  * Send what the browser never sends: a program that is none is only noted, a command that is none
  * ends the work, and nobody waits for it.
  * @param g (Gpu*)
@@ -149,6 +239,8 @@ int main(int argc, char** argv) {
     printf("first picture after %.1f ms, %.1f MB\n", now_ms() - begun, (f64)gpu_footprint(g) / 1e6);
     damage(g);
     gpu_close(g);
+    limits();
+    limits_indirect();
     printf("gpu: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

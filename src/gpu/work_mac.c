@@ -269,7 +269,15 @@ static id reads(Chip* c, u32 number, u64 at, u64 size) {
     return t->main;
 }
 
-enum { CHECK_FROM = 27, CHECK_TO = 28, CHECK_LIMIT = 29, INDEXED = 5, WORKGROUPS = 3 };
+enum {
+    CHECK_SPENT = 26,
+    CHECK_FROM  = 27,
+    CHECK_TO    = 28,
+    CHECK_LIMIT = 29,
+    INDEXED     = 5,
+    PLAIN       = 4,
+    WORKGROUPS  = 3
+};
 
 /**
  * Return the pipeline that checks numbers, made at its first use.
@@ -280,9 +288,13 @@ static id checker(Chip* c) {
     static const char text[] =
         "#include <metal_stdlib>\nusing namespace metal;\n"
         "kernel void main0(device const uint* from [[buffer(27)]],device uint* to [[buffer(28)]],"
-        "constant uint* p [[buffer(29)]]){uint n=p[0],most=p[1];uint v[5];"
-        "for(uint i=0;i<n;i++)v[i]=from[i];"
-        "bool ok=n==5u?v[2]<=most&&v[0]<=most-v[2]:v[0]<=most&&v[1]<=most&&v[2]<=most;"
+        "constant uint* p [[buffer(29)]],device atomic_uint* spent [[buffer(26)]]){"
+        "uint n=p[0],most=p[1],v[5];for(uint i=0;i<n;i++)v[i]=from[i];"
+        "bool ok=n==5u?v[2]<=most&&v[0]<=most-v[2]:n==4u||(v[0]<=most&&v[1]<=most&&v[2]<=most);"
+        "uint f[4]={v[0],v[1],n==3u?v[2]:1u,p[4]},w=1u;"
+        "for(uint i=0;i<4u;i++){ok=ok&&(f[i]==0u||w<=p[2]/f[i]);w=ok?w*f[i]:0u;}"
+        "uint s=atomic_load_explicit(spent,memory_order_relaxed);ok=ok&&s<=p[3]&&w<=p[3]-s;"
+        "if(ok)atomic_fetch_add_explicit(spent,w,memory_order_relaxed);"
         "for(uint i=0;i<n;i++)to[i]=ok?v[i]:0u;}";
     id error = NULL;
     if (c->checker)
@@ -304,20 +316,25 @@ static id checker(Chip* c) {
  * @param e (id) the pass
  * @param from (id)
  * @param at (u64)
- * @param n (u32) INDEXED or WORKGROUPS
+ * @param n (u32) INDEXED, PLAIN or WORKGROUPS
  * @param most (u32) indices there are, or workgroups there may be on a side
+ * @param each (u32) invocations of one workgroup, else 1
  * @return (Slice) where the numbers are then
  */
-static Slice check_numbers(Chip* c, id e, id from, u64 at, u32 n, u32 most) {
-    const u32 p[]     = {n, most};
+static Slice check_numbers(Chip* c, id e, id from, u64 at, u32 n, u32 most, u32 each) {
+    const u32 p[] = {n, most, (u32)c->most_draw, (u32)c->most_submit, each}, zero = 0;
     const MtlSize one = {1, 1, 1};
     const Slice to    = chip_room(c, 5 * sizeof(u32));
     id check          = checker(c);
-    if (!check || !to.p)
+    if (!c->tally.p)
+        c->tally = chip_stream(c, &zero, sizeof zero);
+    if (!check || !to.p || !c->tally.p)
         return to;
     SEND(void, (id), e, "setComputePipelineState:", check);
     SEND(void, (id, NSUInt, NSUInt), e, "setBuffer:offset:atIndex:", from, at, CHECK_FROM);
     SEND(void, (id, NSUInt, NSUInt), e, "setBuffer:offset:atIndex:", to.buffer, to.at, CHECK_TO);
+    SEND(void, (id, NSUInt, NSUInt), e, "setBuffer:offset:atIndex:", c->tally.buffer, c->tally.at,
+         CHECK_SPENT);
     SEND(void, (const void*, NSUInt, NSUInt), e, "setBytes:length:atIndex:", p, sizeof p,
          CHECK_LIMIT);
     SEND(void, (MtlSize, MtlSize), e, "dispatchThreadgroups:threadsPerThreadgroup:", one, one);
@@ -325,7 +342,7 @@ static Slice check_numbers(Chip* c, id e, id from, u64 at, u32 n, u32 most) {
 }
 
 /**
- * Check the numbers of all indexed draws of the pass that begins, whose commands are ahead.
+ * Check the numbers of all indirect draws of the pass that begins, whose commands are ahead.
  * @param c (Chip*)
  * @return (void)
  */
@@ -339,18 +356,20 @@ static void check_ahead(Chip* c) {
             break;
         const GpuShapes* g = (const GpuShapes*)(const void*)p;
         p += h->bytes;
-        if (h->op != GPU_SHAPES || h->fixed != sizeof *g || !g->indirect || !g->index_bytes)
+        if (h->op != GPU_SHAPES || h->fixed != sizeof *g || !g->indirect)
             continue;
-        const Thing* indices = chip_thing(c, g->index_buffer, THING_BUFFER);
-        id from              = reads(c, g->indirect, g->indirect_at, INDEXED * 4);
-        if (!from || !indices || g->index_at > indices->size) {
+        const Thing* indices = g->index_bytes ? chip_thing(c, g->index_buffer, THING_BUFFER) : NULL;
+        const u32 n          = g->index_bytes ? INDEXED : PLAIN;
+        id from              = reads(c, g->indirect, g->indirect_at, n * 4);
+        if (!from || (g->index_bytes && (!indices || g->index_at > indices->size))) {
             damaged(c, "numbers or indices that are not there");
             break;
         }
-        const u64 most = MIN((indices->size - g->index_at) / g->index_bytes, UINT32_MAX);
+        const u64 most =
+            indices ? MIN((indices->size - g->index_at) / g->index_bytes, UINT32_MAX) : 0;
         if (!e)
             e = ASK(id, chip_commands(c), "computeCommandEncoder");
-        vec_push(&c->checked, check_numbers(c, e, from, g->indirect_at, INDEXED, (u32)most));
+        vec_push(&c->checked, check_numbers(c, e, from, g->indirect_at, n, (u32)most, 1));
     }
     if (e)
         ASK(void, e, "endEncoding");
@@ -564,7 +583,7 @@ static void send_sizes(Chip* c) {
  * @return (void)
  */
 static void shapes(Chip* c, const GpuShapes* g) {
-    const bool looked_at = g->indirect && g->index_bytes;
+    const bool looked_at = g->indirect != 0;
     const size_t which   = c->next_checked;
     c->next_checked += looked_at;
     if (!c->render || !c->pass_pipeline)
@@ -573,24 +592,22 @@ static void shapes(Chip* c, const GpuShapes* g) {
     const NSUInt type      = g->index_bytes == 4;
     const u64 bytes        = g->indirect ? 0 : (u64)g->count * g->index_bytes;
     id indices             = g->index_bytes ? reads(c, g->index_buffer, g->index_at, bytes) : NULL;
-    id indirect =
-        g->indirect ? reads(c, g->indirect, g->indirect_at, g->index_bytes ? 20 : 16) : NULL;
-    if (c->lost)
+    if (c->lost || (!g->indirect && !chip_spend(c, (u64)g->count * g->instances)))
         return;
     send_sizes(c);
     if (looked_at && which >= c->checked.n) {
         damaged(c, "a draw that was not looked at");
-    } else if (looked_at) {
+    } else if (looked_at && indices) {
         const Slice s = c->checked.p[which];
         SEND(void, (NSUInt, NSUInt, id, NSUInt, id, NSUInt), c->render,
              "drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:"
              "indirectBufferOffset:",
              primitive, type, indices, g->index_at, s.buffer, s.at);
-    } else if (indirect)
+    } else if (looked_at) {
+        const Slice s = c->checked.p[which];
         SEND(void, (NSUInt, id, NSUInt), c->render,
-             "drawPrimitives:indirectBuffer:indirectBufferOffset:", primitive, indirect,
-             g->indirect_at);
-    else if (indices)
+             "drawPrimitives:indirectBuffer:indirectBufferOffset:", primitive, s.buffer, s.at);
+    } else if (indices)
         SEND(void, (NSUInt, NSUInt, NSUInt, id, NSUInt, NSUInt, long, NSUInt), c->render,
              "drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:"
              "instanceCount:baseVertex:baseInstance:",
@@ -613,12 +630,14 @@ static void dispatch(Chip* c, const GpuDispatch* g) {
         return;
     const u32* w       = c->pass_pipeline->pipeline->workgroup;
     const MtlSize each = {w[0], w[1], w[2]}, all = {g->n[0], g->n[1], g->n[2]};
-    id indirect = g->indirect ? reads(c, g->indirect, g->indirect_at, 12) : NULL;
-    if (c->lost)
+    id indirect   = g->indirect ? reads(c, g->indirect, g->indirect_at, 12) : NULL;
+    const u32 one = w[0] * w[1] * w[2];
+    if (c->lost || (!g->indirect && !chip_spend(c, (u64)g->n[0] * g->n[1] * g->n[2] * one)))
         return;
     send_sizes(c);
     if (indirect) {
-        const Slice s = check_numbers(c, c->compute, indirect, g->indirect_at, WORKGROUPS, 65535);
+        const Slice s =
+            check_numbers(c, c->compute, indirect, g->indirect_at, WORKGROUPS, 65535, one);
         SEND(void, (id), c->compute, "setComputePipelineState:", c->pass_pipeline->main);
         SEND(void, (id, NSUInt, MtlSize), c->compute,
              "dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:",
@@ -687,6 +706,17 @@ static void fill(Chip* c, const GpuFill* g) {
 }
 
 /**
+ * Lower the limits of work; they never rise.
+ * @param c (Chip*)
+ * @param g (const GpuLimit*)
+ * @return (void)
+ */
+static void lower_limits(Chip* c, const GpuLimit* g) {
+    c->most_draw   = MIN(c->most_draw, g->draw);
+    c->most_submit = MIN(c->most_submit, g->submit);
+}
+
+/**
  * Do a command of gpu_work.h.
  * @param c (Chip*)
  * @param h (const GpuHead*)
@@ -695,6 +725,9 @@ static void fill(Chip* c, const GpuFill* g) {
  */
 void chip_work_command(Chip* c, const GpuHead* h, const u8* data) {
     switch ((GpuOp)h->op) {
+    case GPU_LIMIT:
+        lower_limits(c, (const void*)h);
+        break;
     case GPU_VIEW_NEW:
         view_new(c, (const void*)h);
         break;

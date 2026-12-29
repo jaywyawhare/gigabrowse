@@ -765,7 +765,7 @@ static void bind_query(Chip* c, id e, u32 query) {
  */
 void chip_draw(Chip* c, const GpuDraw* g, const u8* indices) {
     Thing* t = chip_thing(c, g->program, THING_PROGRAM);
-    if (!t || t->failed || !c->target_known)
+    if (!t || t->failed || !c->target_known || !chip_spend(c, (u64)g->count * g->instances))
         return;
     id e = begin(c), p = e ? pipeline(c, t, g) : NULL;
     if (!p)

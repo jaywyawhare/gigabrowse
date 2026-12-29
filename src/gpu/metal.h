@@ -120,6 +120,8 @@ typedef struct Chip {
     id checker;
     u32 sizes[3][32];
     bool sizes_new[3];
+    u64 most_draw, most_submit, spent;
+    Slice tally;
 } Chip;
 
 enum {
@@ -140,6 +142,7 @@ Slice chip_room(Chip* c, size_t n);
 void chip_alive(Chip* c);
 id chip_commands(Chip* c);
 id chip_blit(Chip* c);
+bool chip_spend(Chip* c, u64 work);
 void chip_end_encoder(Chip* c);
 void chip_commit(Chip* c, bool wait);
 void chip_wait_for(Chip* c, u64 batch);

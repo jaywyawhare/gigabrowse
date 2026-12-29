@@ -26,7 +26,8 @@
     "c.dispatchWorkgroups(...groups); c.end(); e.copyBufferToBuffer(b, 0, r, 0, 64);"              \
     "d.queue.submit([e.finish()]); await r.mapAsync(GPUMapMode.READ);"                             \
     "return new Uint32Array(r.getMappedRange()).join(); }"                                         \
-    "async function red(x = canvas.getContext('webgpu')) { await start(); x.configure({device: "   \
+    "async function red(x = canvas.getContext('webgpu'), indirect) { await start(); "              \
+    "x.configure({device: "                                                                        \
     "d, format: 'bgra8unorm', alphaMode: 'premultiplied'}); const m = d.createShaderModule({code:" \
     "'@vertex fn v(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { let p = array('"   \
     "+ 'vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3)); return vec4f(p[i], 0, 1); }'"                  \
@@ -35,7 +36,9 @@
     "'auto', vertex: {module: m}, fragment: {module: m, targets: [{format: 'bgra8unorm'}]}});"     \
     "const e = d.createCommandEncoder(), c = e.beginRenderPass({colorAttachments: [{view: "        \
     "x.getCurrentTexture(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 1, 1]}]});"      \
-    "c.setPipeline(p); c.draw(3); c.end(); d.queue.submit([e.finish()]); }"                        \
+    "c.setPipeline(p); if (indirect) { const n = d.createBuffer({size: 16, usage: 264});"          \
+    "d.queue.writeBuffer(n, 0, new Uint32Array([3, 1, 0, 0])); c.drawIndirect(n, 0); }"            \
+    "else c.draw(3); c.end(); d.queue.submit([e.finish()]); }"                                     \
     "</script>"
 
 static const Route routes[] = {{"/", "text/html", LAB, 0, 0, NULL, 0}, {0}};
@@ -136,6 +139,12 @@ static void test_picture(Browser* b) {
                           "5, 5, 1, 1).data.join(), c.getImageData(5, 50, 1, 1).data.join()]"
                           ".join(' ') })"),
               S("255,0,0,255 0,0,255,255"));
+    CHECK_STR(wait_for(p,
+                       "(async () => { const o = new OffscreenCanvas(64, 64); await red("
+                       "o.getContext('webgpu'), true); const c = document.createElement('canvas')"
+                       ".getContext('2d'); c.drawImage(o, 0, 0); return c.getImageData(5, 5, 1, "
+                       "1).data.join() })()"),
+              S("255,0,0,255"));
     CHECK_STR(wait_for(p, "red()"), S("undefined"));
     Surface* s = surface_new(400, 300);
     u32 top = 0, bottom = 0;

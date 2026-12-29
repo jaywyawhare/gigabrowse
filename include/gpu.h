@@ -67,6 +67,7 @@ typedef enum GpuOp {
     GPU_DISPATCH,
     GPU_PICTURE,
     GPU_FILL,
+    GPU_LIMIT,
     GPU_OPS
 } GpuOp;
 
@@ -221,6 +222,11 @@ typedef struct GpuClear {
     u32 to_stencil, stencil_mask;
     u32 scissor[4];
 } GpuClear;
+
+typedef struct GpuLimit {
+    GpuHead h;
+    u32 draw, submit;
+} GpuLimit;
 
 typedef struct GpuDraw {
     GpuHead h;

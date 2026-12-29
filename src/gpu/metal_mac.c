@@ -246,6 +246,22 @@ id chip_blit(Chip* c) {
 }
 
 /**
+ * Count the vertices or invocations of a draw or dispatch; too many end the work.
+ * @param c (Chip*)
+ * @param work (u64)
+ * @return (bool)
+ */
+bool chip_spend(Chip* c, u64 work) {
+    if (work > c->most_draw || c->spent + work > c->most_submit) {
+        chip_say(c, "too much work: %llu", (unsigned long long)work);
+        c->lost = true;
+        return false;
+    }
+    c->spent += work;
+    return true;
+}
+
+/**
  * Give the chip what was written.
  * @param c (Chip*)
  * @param wait (bool)
@@ -268,6 +284,8 @@ void chip_commit(Chip* c, bool wait) {
         c->commands         = NULL;
         c->batch++;
         c->stream_left = 0;
+        c->spent       = 0;
+        c->tally       = (Slice){0};
     }
     if (wait)
         chip_wait_for(c, c->batch);
@@ -460,6 +478,22 @@ static void uniforms(Chip* c, const GpuUniforms* g, const u8* data) {
 static void run_commands(Chip* c, const u8* p, u64 bytes, bool inside);
 
 /**
+ * Do the commands of one submit, in a command buffer of their own if much was counted before.
+ * @param c (Chip*)
+ * @param h (const GpuHead*)
+ * @param data (const u8*)
+ * @return (void)
+ */
+static void run_work(Chip* c, const GpuHead* h, const u8* data) {
+    chip_flush_clear(c);
+    chip_end_encoder(c);
+    if (c->spent > c->most_submit / 8)
+        chip_commit(c, false);
+    run_commands(c, data, h->ndata, true);
+    chip_end_encoder(c);
+}
+
+/**
  * Do one command.
  * @param c (Chip*)
  * @param h (const GpuHead*)
@@ -542,10 +576,7 @@ static void perform(Chip* c, const GpuHead* h, const u8* data) {
         query_read(c, (const void*)h);
         break;
     case GPU_WORK:
-        chip_flush_clear(c);
-        chip_end_encoder(c);
-        run_commands(c, data, h->ndata, true);
-        chip_end_encoder(c);
+        run_work(c, h, data);
         break;
     default:
         chip_work_command(c, h, data);
@@ -599,7 +630,8 @@ static void run_commands(Chip* c, const u8* p, u64 bytes, bool inside) {
                                        [GPU_SHAPES]       = sizeof(GpuShapes),
                                        [GPU_DISPATCH]     = sizeof(GpuDispatch),
                                        [GPU_PICTURE]      = sizeof(GpuPicture),
-                                       [GPU_FILL]         = sizeof(GpuFill)};
+                                       [GPU_FILL]         = sizeof(GpuFill),
+                                       [GPU_LIMIT]        = sizeof(GpuLimit)};
     for (u64 at = 0; at + sizeof(GpuHead) <= bytes && !c->lost;) {
         const GpuHead* h = (const GpuHead*)(p + at);
         if (h->op >= GPU_OPS || h->fixed != sizes[h->op] || h->bytes > bytes - at ||
@@ -675,12 +707,14 @@ void chip_alive(Chip* c) {
 void gpu_run(IpcChannel* channel) {
     Chip* c = g_chip;
     IpcIncoming in;
-    c->batch    = 1;
-    c->channel  = channel;
-    c->in.peer  = IPC_NO_HANDLE;
-    c->out.peer = IPC_NO_HANDLE;
-    c->dirty    = DIRTY_ALL;
-    c->lost     = !c->queue;
+    c->batch       = 1;
+    c->most_draw   = DRAW_WORK_MAX;
+    c->most_submit = SUBMIT_WORK_MAX;
+    c->channel     = channel;
+    c->in.peer     = IPC_NO_HANDLE;
+    c->out.peer    = IPC_NO_HANDLE;
+    c->dirty       = DIRTY_ALL;
+    c->lost        = !c->queue;
     if (c->lost)
         chip_say(c, "there is no chip");
     while (ipc_recv(channel, &in, -1) == IPC_GOT) {
@@ -698,6 +732,8 @@ void gpu_run(IpcChannel* channel) {
             run_batch(c, run.bytes);
         if (!c->lost)
             chip_commit(c, run.wait);
+        else
+            chip_end_encoder(c);
         objc_autoreleasePoolPop(pool);
         c->stream_left = 0;
         const Str say  = str_cut(buf_str(&c->say), GPU_SAY_MAX - 1);
