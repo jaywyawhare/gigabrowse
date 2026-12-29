@@ -1,5 +1,4 @@
 #include "http.h"
-#include <errno.h>
 
 #define MALFORMED "proxy: it gave an answer that makes no sense"
 #define HUNG_UP "proxy: it ended the connection"
@@ -80,13 +79,12 @@ void tunnel_begin(Conn* c) {
  */
 static bool send_out(Conn* c) {
     while (c->out_off < c->out.n && c->wr_ready) {
-        const ptrdiff_t r = os_send(c->fd, c->out.p + c->out_off, c->out.n - c->out_off);
-        if (r < 0 && os_net_error() != EAGAIN)
+        const ptrdiff_t r = conn_send(c, c->out.p + c->out_off, c->out.n - c->out_off);
+        if (r == -2)
             return false;
         if (r < 0)
-            c->wr_ready = false;
-        else
-            c->out_off += (size_t)r;
+            break;
+        c->out_off += (size_t)r;
     }
     return true;
 }
@@ -100,8 +98,8 @@ static bool send_out(Conn* c) {
 static int read_to(Conn* c, size_t want) {
     char b[512];
     while (c->in.n < want && c->rd_ready) {
-        const ptrdiff_t r = os_recv(c->fd, b, MIN(want - c->in.n, sizeof b));
-        if (r < 0 && os_net_error() == EAGAIN)
+        const ptrdiff_t r = conn_recv(c, b, MIN(want - c->in.n, sizeof b));
+        if (r == -1)
             c->rd_ready = false;
         else if (r <= 0)
             return -1;

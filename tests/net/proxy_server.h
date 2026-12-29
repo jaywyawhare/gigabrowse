@@ -74,16 +74,18 @@ static bool proxy_carry(Peer* p, int fd, bool once) {
                 more = true;
                 break;
             }
-            const ptrdiff_t n = os_recv(w[i].fd, b, most);
+            const ptrdiff_t n = i ? os_recv(fd, b, most) : peer_read(p, b, most);
             if (n < 0 && os_net_error() == EAGAIN)
                 continue;
             ok = n > 0;
-            for (ptrdiff_t at = 0; ok && at < n;) {
-                const ptrdiff_t r = os_send(w[!i].fd, b + at, (size_t)(n - at));
+            if (ok && i)
+                ok = peer_write(p, str_n(b, (size_t)n));
+            for (ptrdiff_t at = 0; ok && !i && at < n;) {
+                const ptrdiff_t r = os_send(fd, b + at, (size_t)(n - at));
                 if (r > 0)
                     at += r;
                 else
-                    ok = os_net_error() == EAGAIN && os_sock_wait(w[!i].fd, true, 1000);
+                    ok = os_net_error() == EAGAIN && os_sock_wait(fd, true, 1000);
             }
         }
     }
@@ -230,7 +232,7 @@ static void proxy_serve(Peer* p) {
     char first;
     if (proxy_misbehaves(p))
         return;
-    if (recv(p->fd, &first, 1, MSG_PEEK) == 1 && first == 5) {
+    if (!p->ssl && recv(p->fd, &first, 1, MSG_PEEK) == 1 && first == 5) {
         proxy_socks(p);
         return;
     }

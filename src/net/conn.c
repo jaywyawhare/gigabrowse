@@ -520,6 +520,18 @@ static void conn_reached(Conn* c) {
 }
 
 /**
+ * Go on once a proxy is reached, and encrypted if it is to be.
+ * @param c (Conn*)
+ * @return (void)
+ */
+static void conn_at_proxy(Conn* c) {
+    if (tunnel_wanted(c->g))
+        tunnel_begin(c);
+    else
+        conn_reached(c);
+}
+
+/**
  * Handle an event of a socket; while connecting, the first socket to succeed wins and closes the
  * rest.
  * @param c (Conn*)
@@ -556,14 +568,16 @@ void conn_event(Conn* c, const OsEvent* ev) {
         while (c->natt)
             attempt_drop(c, 0);
         c->rd_ready = c->wr_ready = true;
-        if (tunnel_wanted(c->g))
-            tunnel_begin(c);
+        if (!c->g->proxy || c->g->proxy->kind != OS_PROXY_HTTPS)
+            conn_at_proxy(c);
+        else if (conn_proxy_tls_setup(c))
+            c->st = CS_PROXY_TLS;
         else
-            conn_reached(c);
+            conn_fail(c, NET_PROXY_UNTRUSTED);
     } else {
         if (fd != c->fd)
             return;
-        c->rd_ready |= ev->readable || c->ssl;
+        c->rd_ready |= ev->readable || c->ssl || c->outer;
         c->wr_ready |= ev->writable;
     }
     conn_run(c);
@@ -617,8 +631,9 @@ bool ssl_really_blocked(void) {
  * @param n (size_t)
  * @return (ptrdiff_t)
  */
-static ptrdiff_t raw_read(Conn* c, char* p, size_t n) {
-    if (!c->ssl) {
+ptrdiff_t conn_recv(Conn* c, char* p, size_t n) {
+    SSL* tls = c->ssl ? c->ssl : c->outer;
+    if (!tls) {
         ptrdiff_t r = os_recv(c->fd, p, n);
         return r >= 0 ? r : os_net_error() == EAGAIN ? -1 : -2;
     }
@@ -626,11 +641,11 @@ static ptrdiff_t raw_read(Conn* c, char* p, size_t n) {
     int r;
     do {
         os_net_error_clear();
-        r = SSL_read(c->ssl, p, (int)n);
+        r = SSL_read(tls, p, (int)n);
     } while (r <= 0 && os_net_error() == EINTR);
     if (r > 0)
         return r;
-    int e = SSL_get_error(c->ssl, r);
+    int e = SSL_get_error(tls, r);
     return e == SSL_ERROR_ZERO_RETURN                                                        ? 0
            : (e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE) && ssl_really_blocked() ? -1
                                                                                              : -2;
@@ -643,8 +658,9 @@ static ptrdiff_t raw_read(Conn* c, char* p, size_t n) {
  * @param n (size_t)
  * @return (ptrdiff_t)
  */
-static ptrdiff_t raw_write(Conn* c, const char* p, size_t n) {
-    if (!c->ssl) {
+ptrdiff_t conn_send(Conn* c, const char* p, size_t n) {
+    SSL* tls = c->ssl ? c->ssl : c->outer;
+    if (!tls) {
         ptrdiff_t r = os_send(c->fd, p, n);
         if (r >= 0)
             return r;
@@ -656,10 +672,10 @@ static ptrdiff_t raw_write(Conn* c, const char* p, size_t n) {
     }
     ERR_clear_error();
     os_net_error_clear();
-    int r = SSL_write(c->ssl, p, (int)MIN(n, (size_t)1 << 20));
+    int r = SSL_write(tls, p, (int)MIN(n, (size_t)1 << 20));
     if (r > 0)
         return r;
-    int e = SSL_get_error(c->ssl, r);
+    int e = SSL_get_error(tls, r);
     if (!ssl_really_blocked())
         return -2;
     if (e == SSL_ERROR_WANT_WRITE) {
@@ -690,7 +706,7 @@ void conn_flush(Conn* c) {
                 buf_free(&c->out);
             break;
         }
-        ptrdiff_t r = raw_write(c, c->out.p + c->out_off, c->out.n - c->out_off);
+        ptrdiff_t r = conn_send(c, c->out.p + c->out_off, c->out.n - c->out_off);
         if (r == -2) {
             if (c->proto == P_H1 && c->x) {
                 c->out.n = c->out_off = 0;
@@ -728,11 +744,21 @@ static void on_eof(Conn* c) {
 }
 
 /**
- * Go on with what comes before the first request: the talk to a proxy, then TLS.
+ * Go on with what comes before the first request: TLS to a proxy, the talk to it, then TLS.
  * @param c (Conn*)
  * @return (bool) the connection is open
  */
 static bool open_way(Conn* c) {
+    if (!c->dead && c->st == CS_PROXY_TLS) {
+        const char* err;
+        const int r = conn_proxy_tls_handshake(c, &err);
+        if (r < 0)
+            conn_fail(c, err);
+        if (r <= 0)
+            return false;
+        c->rd_ready = c->wr_ready = true;
+        conn_at_proxy(c);
+    }
     if (!c->dead && c->st == CS_PROXY) {
         const char* err;
         const int r = tunnel_run(c, &err);
@@ -776,7 +802,7 @@ void conn_run(Conn* c) {
         process(c);
     size_t budget = 16 * RBUF;
     while (!c->dead && c->rd_ready && !blocked(c) && budget >= RBUF) {
-        ptrdiff_t r = raw_read(c, c->net->rbuf, RBUF);
+        ptrdiff_t r = conn_recv(c, c->net->rbuf, RBUF);
         if (r == -1) {
             c->rd_ready = false;
             break;
@@ -923,6 +949,10 @@ static void conn_free(Conn* c) {
             SSL_set_shutdown(c->ssl, SSL_SENT_SHUTDOWN | SSL_RECEIVED_SHUTDOWN);
         ERR_clear_error();
         SSL_free(c->ssl);
+    }
+    if (c->outer) {
+        ERR_clear_error();
+        SSL_free(c->outer);
     }
     h3_free(c->h3);
     quic_free(c->q, c->st == CS_OPEN && !c->eof);

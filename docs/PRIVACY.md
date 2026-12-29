@@ -52,20 +52,21 @@ Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_shor
 
 ## Proxies
 
-A proxy set in the system (HTTP or SOCKS 5) is used for everything. Settings > Proxy or `--proxy-server` changes it.
+A proxy set in the system (HTTP or SOCKS 5; a script may also name an HTTPS proxy) is used for everything. Settings > Proxy or `--proxy-server` changes it.
 
 - Nothing goes past it. If it fails, sites do not open. That covers pages, WebSockets, downloads, extensions, feeds, lists and updates.
 - The proxy looks up site names; only its own name is asked of the system.
 - HTTP/3 and calls do not work behind a proxy.
 - `localhost`, `127.0.0.0/8` and `[::1]` are reached without it.
-- The proxy sees site names, amounts, times and all plain http. The connection to the proxy is not encrypted.
+- The proxy sees site names, amounts, times and all plain http. The connection to an HTTPS proxy is encrypted, and its certificate has to be good for its name, with no exceptions; to the other kinds it is not.
 - A proxy login is kept in memory, can be saved with passwords, and is in no log.
 - Behind a proxy, local network protection judges by name only.
 - **A proxy that cannot be determined stops everything.** The page says so and offers to connect without one. Nothing goes direct by itself.
 - **Proxy scripts (PAC)** are followed on macOS, Windows and KDE; other Linux desktops run them themselves. A script is fetched without proxy and cookies, every hour, and runs in a confined process without files or network (`src/sandbox/pac.c`), 2 seconds and 64 MB at most. It hears scheme, host and port, never the rest. The names it asks for go to the system's name server, unless encrypted DNS is on.
 - **Linux:** environment variables count first, then KDE's settings, then the desktop portal, which hears scheme and host. No desktop or no portal means no proxy.
 - **Windows:** automatic detection searches the network for a script for up to 10 seconds, again every 5 minutes. Finding none means no proxy.
-- Not supported: TLS proxies (left out when a script names one; if it then names no other proxy, the request stops, also before a `DIRECT`), SOCKS 4, Digest, NTLM, Kerberos.
+- **HTTPS proxies** are used when a script says `HTTPS host:port`, or `--proxy-server` or the settings name `https://host:port`. One that cannot be reached is passed over for the script's next way; one with a bad certificate stops the request.
+- Not supported: SOCKS 4 and other ways a script may name (the request then stops, also before a `DIRECT`), Digest, NTLM, Kerberos.
 
 ## Certificates
 

@@ -12,6 +12,7 @@
 
 static atomic_int system_asked;
 static Srv web, tls, sockets, names;
+static Srv g_secure;
 static atomic_int datagrams;
 static int udp_port;
 
@@ -410,6 +411,31 @@ static void test_login(Str how, const char* odd) {
 }
 
 /**
+ * Check a proxy that is spoken to over TLS: its certificate, and that one that is not there or not
+ * trusted is not gone around.
+ * @param n (Net*)
+ * @param port (int)
+ * @return (void)
+ */
+static void test_secure(Net* n, int port) {
+    const Str how = str_c(strdup(U("https://localhost:%d", port).p));
+    net_set_proxy(n, how);
+    test_through(n, false);
+    test_failures(n, false);
+    test_login(how, "proxy: it wants a kind of login");
+    Count c = count();
+    net_set_proxy(n, U("https://127.0.0.1:%d", port));
+    check_load(n, U("http://cert.t.example:%d/resp?body=x", web.port), NET_PROXY_UNTRUSTED);
+    check_load(n, U("https://cert.t.example:%d/resp?body=x", tls.port), NET_PROXY_UNTRUSTED);
+    net_set_proxy(n, U("https://localhost:%d", g_proxy.s.port));
+    check_load(n, U("http://plain2.t.example:%d/resp?body=x", web.port), NET_PROXY_GONE);
+    net_set_proxy(n, S("https://localhost:1"));
+    check_load(n, U("https://gone.t.example:%d/resp?body=x", tls.port), NET_PROXY_GONE);
+    check_through(c, 0);
+    free((char*)how.p);
+}
+
+/**
  * Check proxies that are not there, and addresses that are none.
  * @param n (Net*)
  * @return (void)
@@ -417,7 +443,7 @@ static void test_login(Str how, const char* odd) {
 static void test_nowhere(Net* n) {
     static const char* const bad[] = {"",
                                       "ftp://a.example:1",
-                                      "https://a.example:1",
+                                      "gopher://a.example:1",
                                       "socks4://a.example:1",
                                       "http://a.example:1/path",
                                       "http://a:b@a.example:1",
@@ -428,7 +454,7 @@ static void test_nowhere(Net* n) {
     for (size_t i = 0; i < ARRAY_LEN(bad); i++)
         CHECK(!net_proxy_ok(str_c(bad[i])));
     CHECK(net_proxy_ok(S("proxy.example:3128")) && net_proxy_ok(S("socks5://[::1]:9")));
-    CHECK(net_proxy_ok(S("http://proxy.example")));
+    CHECK(net_proxy_ok(S("http://proxy.example")) && net_proxy_ok(S("https://proxy.example")));
     net_set_proxy(n, S("http://127.0.0.1:1"));
     check_load(n, U("https://a.t.example:%d/", tls.port), "proxy: it cannot be reached");
     check_load(n, U("http://a.t.example:%d/", web.port), "proxy: it cannot be reached");
@@ -782,8 +808,12 @@ static void test_script(void) {
                {"HTTPS 127.0.0.1:1; PROXY 127.0.0.1:%d", "", 1},
                {"PROXY 127.0.0.1:1", "proxy: it cannot be reached", 0},
                {"PROXY 127.0.0.1:2; PROXY 127.0.0.1:3", "proxy: it cannot be reached", 0},
-               {"HTTPS 127.0.0.1:%d", NET_PROXY_UNKNOWN, 0},
-               {"HTTPS 127.0.0.1:1; DIRECT", NET_PROXY_UNKNOWN, 0},
+               {"HTTPS localhost:%d", "", 1},
+               {"HTTPS localhost:%d; DIRECT", "", 1},
+               {"HTTPS localhost:1; HTTPS localhost:%d", "", 1},
+               {"HTTPS 127.0.0.1:%d; DIRECT", NET_PROXY_UNTRUSTED, 0},
+               {"HTTPS 127.0.0.1:%d", NET_PROXY_GONE, 0},
+               {"HTTPS 127.0.0.1:1; DIRECT", "dns: ", -1},
                {"PROXY 127.0.0.1:%d/x", NET_PROXY_UNKNOWN, 0},
                {"PROXY http://127.0.0.1:%d", NET_PROXY_UNKNOWN, 0},
                {"nonsense", NET_PROXY_UNKNOWN, 0},
@@ -802,8 +832,11 @@ static void test_script(void) {
     CHECK(!net_scripts_work());
     net_use_scripts(&how);
     for (size_t i = 0; i < ARRAY_LEN(all); i++) {
-        Net* n = net_new(&(NetConfig){0});
-        snprintf(says[i], sizeof says[i], all[i].says ? all[i].says : "%d", g_proxy.s.port);
+        Net* n            = net_new(&(NetConfig){0});
+        const bool secure = all[i].says && (strstr(all[i].says, "HTTPS localhost") ||
+                                            strstr(all[i].says, "HTTPS 127.0.0.1:%d; DIRECT"));
+        snprintf(says[i], sizeof says[i], all[i].says ? all[i].says : "%d",
+                 secure ? g_secure.port : g_proxy.s.port);
         atomic_store(&script_says, all[i].says ? says[i] : NULL);
         const Count c = count();
         check_load(n, U("https://pac%zu.t.example:%d/resp?body=x&secret=1", i, tls.port),
@@ -1073,6 +1106,7 @@ int main(void) {
     srv_start(&sockets, serve_socket_once, NULL);
     srv_start(&names, serve_names, ctx);
     proxy_start();
+    srv_start(&g_secure, proxy_serve, ctx);
     struct sockaddr_in at = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     socklen_t len         = sizeof at;
     const int udp         = socket(AF_INET, SOCK_DGRAM, 0);
@@ -1107,6 +1141,7 @@ int main(void) {
     test_nowhere(n);
     test_noise(n);
     test_trial(http);
+    test_secure(n, g_secure.port);
 #ifdef __APPLE__
     test_system(n);
     test_script();
@@ -1116,6 +1151,7 @@ int main(void) {
     shutdown(udp, SHUT_RDWR);
     close(udp);
     srv_stop(&g_proxy.s);
+    srv_stop(&g_secure);
     srv_stop(&web);
     srv_stop(&tls);
     srv_stop(&sockets);

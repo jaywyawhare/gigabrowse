@@ -14,7 +14,7 @@ static const IpcMessage messages[WM_COUNT] = {
                     IPC_BLOB(WmStart, target, WIRE_ASK), IPC_BLOB(WmStart, authority, WIRE_ASK),
                     IPC_BLOB(WmStart, partition, WIRE_ASK), IPC_BLOB(WmStart, headers, WIRE_ASK),
                     IPC_BLOB(WmStart, known, WIRE_KNOWN * sizeof(OsAddr)),
-                    IPC_STR(WmStart, proxy, 255), IPC_NUM(WmStart, proxy_kind, OS_PROXY_SOCKS5),
+                    IPC_STR(WmStart, proxy, 255), IPC_NUM(WmStart, proxy_kind, OS_PROXY_HTTPS),
                     IPC_NUM(WmStart, proxy_port, 65535),
                     IPC_NUM(WmStart, port, 65535), IPC_NUM(WmStart, priority, 2 * WIRE_PRIORITY),
                     IPC_NUM(WmStart, urgency, 7), IPC_NUM(WmStart, outside, NEAR_ALL),
@@ -38,11 +38,11 @@ static const IpcMessage messages[WM_COUNT] = {
     [WM_TRUSTED]      = IPC_MESSAGE(WmFlag, IPC_BROKER, FLAG(WmFlag, ok)),
     [WM_PING]         = IPC_MESSAGE(WmFlag, IPC_BROKER, FLAG(WmFlag, ok)),
     [WM_OWN_CERTS]    = IPC_MESSAGE(WmFlag, IPC_BROKER, FLAG(WmFlag, ok)),
-    [WM_DNS_PROXY]    = IPC_MESSAGE(WmProxy, IPC_BROKER, IPC_NUM(WmProxy, kind, OS_PROXY_SOCKS5),
+    [WM_DNS_PROXY]    = IPC_MESSAGE(WmProxy, IPC_BROKER, IPC_NUM(WmProxy, kind, OS_PROXY_HTTPS),
                                     IPC_NUM(WmProxy, port, 65535), IPC_STR(WmProxy, host, 255)),
 
     [WM_PROXY_LOGIN] =
-        IPC_MESSAGE(WmProxyLogin, IPC_BROKER, IPC_NUM(WmProxyLogin, kind, OS_PROXY_SOCKS5),
+        IPC_MESSAGE(WmProxyLogin, IPC_BROKER, IPC_NUM(WmProxyLogin, kind, OS_PROXY_HTTPS),
                     IPC_NUM(WmProxyLogin, port, 65535), IPC_STR(WmProxyLogin, host, 255),
                     IPC_BLOB(WmProxyLogin, user, PROXY_LOGIN_MOST),
                     IPC_BLOB(WmProxyLogin, password, PROXY_LOGIN_MOST)),

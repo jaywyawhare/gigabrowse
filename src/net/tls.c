@@ -427,10 +427,59 @@ bool conn_tls_setup(Conn* c, const char** err) {
         SSL_set_verify(s, SSL_VERIFY_NONE, NULL);
     offer_connection(c);
     resume(c);
-    if (!c->quic)
+    if (c->outer) {
+        BIO* through = BIO_new(BIO_f_ssl());
+        if (!through) {
+            *err = "tls: cannot initialize";
+            return false;
+        }
+        BIO_set_ssl(through, c->outer, BIO_NOCLOSE);
+        SSL_set_bio(s, through, through);
+    } else if (!c->quic)
         SSL_set_fd(s, c->fd);
     SSL_set_connect_state(s);
     return true;
+}
+
+/**
+ * Create the TLS session with a proxy, which has to show a certificate for its own name.
+ * @param c (Conn*)
+ * @return (bool)
+ */
+bool conn_proxy_tls_setup(Conn* c) {
+    SSL_CTX* ctx = net_tls_context(c->net);
+    c->outer     = ctx ? net_tls_session(ctx, c->g->proxy->host) : NULL;
+    if (!c->outer)
+        return false;
+    SSL_set_fd(c->outer, c->fd);
+    SSL_set_connect_state(c->outer);
+    return true;
+}
+
+/**
+ * Advance the handshake with a proxy.
+ * @param c (Conn*)
+ * @param err (const char**) why it failed, static
+ * @return (int) 1: done, 0: in progress, -1: failed
+ */
+int conn_proxy_tls_handshake(Conn* c, const char** err) {
+    ERR_clear_error();
+    os_net_error_clear();
+    const int r = SSL_do_handshake(c->outer);
+    if (r == 1)
+        return 1;
+    const int e     = SSL_get_error(c->outer, r);
+    const bool wait = ssl_really_blocked();
+    if (wait && e == SSL_ERROR_WANT_READ)
+        c->rd_ready = false;
+    else if (wait && e == SSL_ERROR_WANT_WRITE)
+        c->wr_ready = false;
+    else {
+        *err = SSL_get_verify_result(c->outer) != X509_V_OK ? NET_PROXY_UNTRUSTED : NET_PROXY_GONE;
+        ERR_clear_error();
+        return -1;
+    }
+    return 0;
 }
 
 /**

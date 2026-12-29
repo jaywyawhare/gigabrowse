@@ -170,7 +170,7 @@ void xfer_free(Xfer* x);
 
 enum { MAX_ATTEMPTS = 8 };
 
-typedef enum { CS_DNS, CS_CONNECT, CS_PROXY, CS_TLS, CS_OPEN } ConnState;
+typedef enum { CS_DNS, CS_CONNECT, CS_PROXY_TLS, CS_PROXY, CS_TLS, CS_OPEN } ConnState;
 
 typedef enum { OFFER_WEB, OFFER_WS, OFFER_QUIC, OFFER_KINDS } OfferKind;
 
@@ -191,6 +191,7 @@ struct Conn {
     bool dead, tls, used, reused, rd_ready, wr_ready, tls_want_write, eof;
     int fd;
     SSL* ssl;
+    SSL* outer;
     OsAddr* addrs;
     size_t naddrs, next_addr;
     int att[MAX_ATTEMPTS];
@@ -260,6 +261,7 @@ void find_forget(const Net* n);
 #define NET_PROXY_GONE "proxy: it cannot be reached"
 #define NET_PROXY_NAMELESS "proxy: its name was not found"
 #define NET_PROXY_SILENT "proxy: it did not answer in time"
+#define NET_PROXY_UNTRUSTED "proxy: its certificate cannot be trusted"
 #define NET_PROXY_REFUSES "proxy: it does not let us connect to this server"
 bool tunnel_wanted(const Group* g);
 const char* tunnel_login_error(const Headers* h);
@@ -341,6 +343,10 @@ void conn_tls_prepare(Net* n);
 void conn_tls_free(Net* n);
 bool ssl_really_blocked(void);
 int conn_tls_handshake(Conn* c, char* err, size_t errn);
+bool conn_proxy_tls_setup(Conn* c);
+int conn_proxy_tls_handshake(Conn* c, const char** err);
+ptrdiff_t conn_recv(Conn* c, char* p, size_t n);
+ptrdiff_t conn_send(Conn* c, const char* p, size_t n);
 void cert_keep(Net* n, Str host, const NetCert* cert);
 void conn_tls_forget(Net* n, Str site);
 Conn* conn_of(const SSL* s);

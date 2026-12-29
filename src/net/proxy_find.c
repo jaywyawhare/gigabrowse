@@ -258,8 +258,11 @@ static bool read_way(Str one, OsProxy* out) {
     static const struct {
         Str word;
         const char* scheme;
-    } kinds[] = {
-        {S("PROXY"), "http"}, {S("HTTP"), "http"}, {S("SOCKS"), "socks5"}, {S("SOCKS5"), "socks5"}};
+    } kinds[] = {{S("PROXY"), "http"},
+                 {S("HTTP"), "http"},
+                 {S("HTTPS"), "https"},
+                 {S("SOCKS"), "socks5"},
+                 {S("SOCKS5"), "socks5"}};
 
     size_t k = 0, gap = 0;
     Proxy p;

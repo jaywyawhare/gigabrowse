@@ -341,7 +341,7 @@ static void by_script(void) {
                "if (dnsDomainIs(host, '.t.example')) return 'PROXY 127.0.0.1:1; PROXY "
                "127.0.0.1:%d';"
                "if (host == 'loop.example') for (;;) ;"
-               "return host == 'nobody.invalid' ? 'DIRECT' : 'HTTPS 127.0.0.1:1; DIRECT' }",
+               "return host == 'nobody.invalid' ? 'DIRECT' : 'QUIC 127.0.0.1:1; DIRECT' }",
                proxy_port()));
     on_system("~h~/pac");
     leads(SITE "/r?body=<title>one</title>", "one");

@@ -48,8 +48,8 @@ void net_system_proxy(bool tls, const char* host, OsProxy* out) {
 }
 
 /**
- * Read the address of a proxy: "http://host:port", "socks5://host:port", or without a scheme, which
- * is http.
+ * Read the address of a proxy: "http://host:port", "https://host:port" (TLS to the proxy),
+ * "socks5://host:port", or without a scheme, which is http.
  * @param text (Str)
  * @param p (Proxy*) gets kind, host and port; the host is malloc'd
  * @return (bool)
@@ -60,6 +60,7 @@ bool proxy_parse(Str text, Proxy* p) {
         u8 kind;
         int port;
     } kinds[] = {{"http", OS_PROXY_HTTP, 80},
+                 {"https", OS_PROXY_HTTPS, 443},
                  {"socks5", OS_PROXY_SOCKS5, 1080},
                  {"socks5h", OS_PROXY_SOCKS5, 1080},
                  {"socks", OS_PROXY_SOCKS5, 1080}};
@@ -471,7 +472,10 @@ void basic_put(Str user, Str password, Buf* out) {
  * @return (void)
  */
 void proxy_address(const Proxy* p, Buf* out) {
-    buf_printf(out, "%s://" STR_FMT ":%d", p->kind == OS_PROXY_HTTP ? "http" : "socks5",
+    buf_printf(out, "%s://" STR_FMT ":%d",
+               p->kind == OS_PROXY_HTTP    ? "http"
+               : p->kind == OS_PROXY_HTTPS ? "https"
+                                           : "socks5",
                STR_ARG(p->host), p->port);
 }
 

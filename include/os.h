@@ -173,7 +173,7 @@ void os_bell_quiet(const OsBell* b);
 bool os_bell_wait(int fd, f64 ms);
 bool os_bells_wait(const int* fds, int n, f64 ms);
 
-typedef enum { OS_PROXY_NONE, OS_PROXY_HTTP, OS_PROXY_SOCKS5 } OsProxyKind;
+typedef enum { OS_PROXY_NONE, OS_PROXY_HTTP, OS_PROXY_SOCKS5, OS_PROXY_HTTPS } OsProxyKind;
 
 typedef struct OsProxy {
     OsProxyKind kind;
