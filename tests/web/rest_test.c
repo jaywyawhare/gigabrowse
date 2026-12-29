@@ -9,7 +9,7 @@ static Page* loaded(JSRuntime* rt) {
     Page* p    = fake_page(rt, "/nonexistent", NULL, NULL);
     p->setup   = wt_setup;
     p->console = wt_console;
-    fake_load_html(p, S("<body>"), S("http://example.test/"));
+    fake_load_html(p, S("<body>"), S("https://example.test/"));
     fake_run(p, 8000, NULL);
     return p;
 }
@@ -106,11 +106,37 @@ static void t_missed(void) {
 }
 
 /**
+ * Check that databases and caches take from one quota, whichever was written first.
+ * @return (void)
+ */
+static void t_shared_quota(void) {
+    JSRuntime* rt = js_runtime_new();
+    Page* a       = loaded(rt);
+    web_use_quota(100000);
+    run(a, "const big = 'x'.repeat(60000), kept = () => caches.open('c').then(c => "
+           "c.put('/big', new Response(big))).then(() => 'kept', e => e.name);"
+           "const wrote = () => new Promise(r => { const q = indexedDB.open('room', 1);"
+           "q.onupgradeneeded = () => q.result.createObjectStore('s'); q.onsuccess = () => {"
+           "const t = q.result.transaction('s', 'readwrite'); t.objectStore('s').put(big, 1);"
+           "t.oncomplete = () => { q.result.close(); r('kept') };"
+           "t.onabort = () => { q.result.close(); r(t.error.name) } } });"
+           "const gone = () => new Promise(r => indexedDB.deleteDatabase('room').onsuccess = r);"
+           "var how; kept().then(async x => { how = [x, await wrote()]; await caches.delete('c');"
+           "await gone(); how.push(await wrote(), await kept());"
+           "eq(how.join(), 'kept,QuotaExceededError,kept,QuotaExceededError', 'one quota'); "
+           "done(); })");
+    web_use_quota(1073741824.0);
+    fake_free(a);
+    js_runtime_free(rt);
+}
+
+/**
  * Run all tests.
  * @return (int)
  */
 int main(void) {
     t_who();
     t_missed();
+    t_shared_quota();
     TEST_DONE();
 }

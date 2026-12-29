@@ -726,11 +726,11 @@ static bool record(Str* f, Str* payload) {
 }
 
 /**
- * Add up the bytes of all entries, for the quota.
+ * Add up the bytes of all entries, for the quota; call with the lock held.
  * @param db (Db*)
  * @return (void)
  */
-static void count_bytes(Db* db) {
+void idb_count_bytes(Db* db) {
     db->bytes = 0;
     for (size_t i = 0; i < db->stores.n; i++) {
         db->bytes += db->stores.p[i]->t.bytes;
@@ -825,7 +825,7 @@ static void load(Db* db) {
         db->next_tree = 0;
     }
     db->file_size = total - f.n;
-    count_bytes(db);
+    idb_count_bytes(db);
     buf_free(&b);
 }
 
@@ -1283,7 +1283,7 @@ static void tx_over(Tx* t) {
         }
     free(t);
     c->ntx--;
-    count_bytes(db);
+    idb_count_bytes(db);
     start_txs(db);
     conn_gone(c);
 }
@@ -1294,7 +1294,7 @@ static void tx_over(Tx* t) {
  * @return (bool)
  */
 bool idb_tx_commit(Tx* t) {
-    count_bytes(t->db);
+    idb_count_bytes(t->db);
     if (!journal(t->db, t))
         return false;
     tx_over(t);

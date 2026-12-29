@@ -961,6 +961,7 @@ static bool over_quota(Web* w, const Tx* t) {
     enum { STEP = 1 << 20 };
 
     idb_lock();
+    idb_count_bytes(db);
     bool look = db->bytes >= db->sure && db->bytes > t->from;
     idb_unlock();
     if (!look)
@@ -1451,7 +1452,7 @@ static JSValue run_cursor(Web* w, const Op* o, JSValue* err) {
     for (u32 i = 0; i < o->count; i++) {
         bool first = !c->at.p;
         e          = step(t, &c->r, c->dir, first ? (Str){0} : buf_str(&c->at), c->split,
-                 i || !o->has_key ? (Str){0} : buf_str(&o->key), buf_str(&o->pk));
+                          i || !o->has_key ? (Str){0} : buf_str(&o->key), buf_str(&o->pk));
         if (!e)
             break;
         c->at.n = 0;
@@ -2137,11 +2138,11 @@ static JSValue ranged(WCall* w, bool index, OpKind kind, JSValue v, bool may_be_
  * @return (JSValue)
  */
 static JSValue ranged_all(WCall* w, bool index, OpKind kind) {
-    JSValue v = w->argc ? w->a[0].v : JS_UNDEFINED;
-    u32 count = w->argc > 1 && w->a[1].has ? w->a[1].u : 0;
-    int dir   = 0;
-    bool key  = !js_is_object(v) || web_unwrap(v, WI_IDBKeyRange) || js_is_date(v) ||
-               js_is_array(w->cx, v) || js_buffer_bytes(v, NULL, NULL, NULL, NULL);
+    JSValue v     = w->argc ? w->a[0].v : JS_UNDEFINED;
+    u32 count     = w->argc > 1 && w->a[1].has ? w->a[1].u : 0;
+    int dir       = 0;
+    bool key      = !js_is_object(v) || web_unwrap(v, WI_IDBKeyRange) || js_is_date(v) ||
+                    js_is_array(w->cx, v) || js_buffer_bytes(v, NULL, NULL, NULL, NULL);
     const WVal* d = kind == OP_ALL_RECORDS ? w->a[0].dict : NULL;
     if (!key && !d) {
         WebType t = {.kind = WT_DICT, .ref = WDT_IDBGetAllOptions};

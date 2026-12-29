@@ -1114,7 +1114,8 @@ bool web_idb_missed(const Web* w);
 void web_ce_trace_queues(JSTracer* t, WebRT* rt);
 void web_mo_trace_pending(JSTracer* t, WebRT* rt);
 void web_trace_pinned(JSTracer* t, Document* d);
-#define WEB_QUOTA 1073741824.0
+#define WEB_QUOTA web_quota
+extern f64 web_quota;
 f64 web_storage_usage(Web* w);
 Str web_user_agent(Web* w);
 bool web_gpc(Web* w);

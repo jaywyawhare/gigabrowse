@@ -693,7 +693,9 @@ static const char* store_all(Shelf* s, const Recs* l) {
                 return "InvalidStateError";
     }
     bool memory = !s->in->folder || s->in->held;
-    f64 most    = memory ? MAX_MEMORY : WEB_QUOTA - (f64)web_idb_usage(s->in->dir, s->in->key);
+    f64 most    = WEB_QUOTA - (f64)web_idb_usage(s->in->dir, s->in->key);
+    if (memory)
+        most = MIN(most, MAX_MEMORY);
     if ((f64)(s->in->size + more) > most ||
         s->in->records + l->n + (size_t)s->in->shelves > MAX_FILES)
         return "QuotaExceededError";

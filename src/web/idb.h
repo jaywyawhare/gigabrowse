@@ -178,6 +178,7 @@ Index* idb_index_new(Tx* t, Store* s, Str name);
 void idb_index_drop(Tx* t, Store* s, Index* ix);
 void idb_index_rename(Tx* t, Store* s, Index* ix, Str name);
 u64 idb_usage(Str dir, Str origin);
+void idb_count_bytes(Db* db);
 
 typedef struct DbInfo {
     Str name;

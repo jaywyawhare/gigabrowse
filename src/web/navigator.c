@@ -366,6 +366,15 @@ static bool stored(Web* w, f64* usage) {
     return ok;
 }
 
+f64 web_quota = 1073741824.0;
+
+/**
+ * Change how much an origin may keep; for tests.
+ * @param bytes (f64)
+ * @return (void)
+ */
+void web_use_quota(f64 bytes) { web_quota = bytes; }
+
 WEB_OP(StorageManager, estimate) {
     f64 usage;
     if (!stored(w->w, &usage))

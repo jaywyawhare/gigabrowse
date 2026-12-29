@@ -457,6 +457,7 @@ void web_sw_shadow(struct Browser* b, Str key, Str scope, Str bytes);
 void web_sw_pushed(struct Browser* b, Str key, Str scope, bool has, Str data);
 
 void web_use_webgpu(bool on);
+void web_use_quota(f64 bytes);
 bool web_uses_webgpu(void);
 void web_set_driven(bool on);
 bool web_driven(void);
