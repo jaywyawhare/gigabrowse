@@ -58,6 +58,22 @@ bool field_seen(View* v, Element* e) {
 }
 
 /**
+ * Tell whether a document is in a frame with a page of another site around it.
+ * @param v (View*)
+ * @return (bool)
+ */
+static bool of_other_site(View* v) {
+    if (v->p->parent && v->site->opaque)
+        return true;
+    for (Page* p = v->p; p->parent; p = p->parent) {
+        const View* around = p->parent->v;
+        if (around->site->opaque || !url_same_site(&around->url, &p->v->url))
+            return true;
+    }
+    return false;
+}
+
+/**
  * Tell whether a document may have passwords: it is on http or https, and so is all around it, on
  * the same site, and it is not to be kept from knowing the user.
  * @param v (View*)
@@ -66,12 +82,7 @@ bool field_seen(View* v, Element* e) {
 bool view_may_fill(View* v) {
     if (v->site->opaque || v->is_error || v->bare || !str_starts(v->site->ser, S("http")))
         return false;
-    for (Page* p = v->p; p->parent; p = p->parent) {
-        const View* around = p->parent->v;
-        if (around->site->opaque || !url_same_site(&around->url, &p->v->url))
-            return false;
-    }
-    return true;
+    return !of_other_site(v);
 }
 
 /**
@@ -444,13 +455,14 @@ bool page_login_at(Page* top, LoginSpot* out) {
     out->r.y *= top->zoom;
     out->r.w *= top->zoom;
     out->r.h *= top->zoom;
-    out->page   = v->p->serial;
-    out->doc    = v->id;
-    out->at     = e;
-    out->user   = f.user;
-    out->pass   = pass;
-    out->barred = !view_may_fill(v) || field_sent_bare(v, e);
-    out->held   = control_value(e).n;
+    out->page    = v->p->serial;
+    out->doc     = v->id;
+    out->at      = e;
+    out->user    = f.user;
+    out->pass    = pass;
+    out->barred  = !view_may_fill(v) || field_sent_bare(v, e);
+    out->foreign = of_other_site(v);
+    out->held    = control_value(e).n;
     if (f.user)
         copy(out->name, sizeof out->name, control_value(f.user));
     if (pass) {

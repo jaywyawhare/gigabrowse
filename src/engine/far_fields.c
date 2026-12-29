@@ -86,22 +86,26 @@ static bool is_rect(Rect r) {
  */
 bool far_login_at(Page* p, LoginSpot* out) {
     static const size_t flags[] = {offsetof(LoginSpot, fresh), offsetof(LoginSpot, barred),
-                                   offsetof(LoginSpot, code)};
+                                   offsetof(LoginSpot, code), offsetof(LoginSpot, foreign)};
     LoginSpot s;
     Page* at        = far_typing(p);
     const bool away = at != p;
-    if (!at->far->state.writes ||
-        !get_struct(at, FAR_LOGIN_AT, &s, sizeof s, flags, ARRAY_LEN(flags)) || !is_rect(s.r))
-        return false;
-    s.origin[sizeof s.origin - 1] = s.rules[sizeof s.rules - 1] = s.name[sizeof s.name - 1] = 0;
-    if (!at->far || !far_speaks_for(at->far->pr, str_c(s.origin)) || !utf8_valid(str_c(s.name)) ||
-        (away && !s.code))
-        return false;
-    s.barred |= away;
-    if (away)
-        far_place(at->far, &s.r.x, &s.r.y);
-    *out = s;
-    return true;
+    Browser* b      = p->b;
+    engine_enter(b);
+    bool ok = at->far->state.writes &&
+              get_struct(at, FAR_LOGIN_AT, &s, sizeof s, flags, ARRAY_LEN(flags)) && is_rect(s.r);
+    if (ok) {
+        s.origin[sizeof s.origin - 1] = s.rules[sizeof s.rules - 1] = s.name[sizeof s.name - 1] = 0;
+        ok = at->far && far_speaks_for(at->far->pr, str_c(s.origin)) && utf8_valid(str_c(s.name)) &&
+             (!away || s.code) && far_place_seen(at->far, &s.r);
+    }
+    if (ok) {
+        s.barred |= away;
+        s.foreign |= away;
+        *out = s;
+    }
+    engine_leave(b);
+    return ok;
 }
 
 /**
@@ -123,12 +127,11 @@ bool far_fill_at(Page* p, FillSpot* out) {
     if (ok) {
         s.origin[sizeof s.origin - 1] = s.typed[sizeof s.typed - 1] = 0;
         ok = at->far && (u32)s.kind < FILL__N && far_speaks_for(at->far->pr, str_c(s.origin)) &&
-             utf8_valid(str_c(s.typed));
+             utf8_valid(str_c(s.typed)) && far_place_seen(at->far, &s.r);
     }
     if (ok) {
         if (away)
             fill_judge(at->v, &s);
-        far_place(at->far, &s.r.x, &s.r.y);
         *out = s;
     }
     engine_leave(b);

@@ -720,6 +720,7 @@ bool far_picture_new(Far* f, Str holes);
 bool far_in_sight(const Far* f);
 Page* far_typing(Page* top);
 void far_place(const Far* f, f32* x, f32* y);
+bool far_place_seen(const Far* f, Rect* r);
 void far_mouse_send(Far* f, FmMouse m);
 void far_keys_wait(Page* top);
 bool far_tab_out(Page* top, bool forward);

@@ -801,6 +801,7 @@ typedef struct LoginSpot {
     char name[256];
     size_t held;
     bool code;
+    bool foreign;
 } LoginSpot;
 
 typedef struct LoginSent {

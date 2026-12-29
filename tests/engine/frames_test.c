@@ -298,6 +298,27 @@ static void test_code(Page* p) {
 }
 
 /**
+ * A frame cannot say that its field is outside the part of the tab that it is seen in.
+ * @param p (Page*) after test_code
+ * @return (void)
+ */
+static void test_outside(Page* p) {
+    Buf b       = {0};
+    LoginSpot s = {0};
+    page_eval(p,
+              S("heard.length = 0; f.contentWindow.postMessage(`otp.style = "
+                "'position:fixed;left:50px;top:50px;width:900px;height:20px'; "
+                "otp.focus({preventScroll: true}); "
+                "say('moved')`, '*')"),
+              &b);
+    CHECK(gives(p, "'' + heard", "moved"));
+    CHECK(page_login_at(p, &s) && s.code);
+    CHECK(s.r.x >= 0 && s.r.x + s.r.w <= 100 && s.r.y >= 0 && s.r.y + s.r.h <= 100);
+    fprintf(stderr, "  field at %g %g %g %g\n", s.r.x, s.r.y, s.r.w, s.r.h);
+    buf_free(&b);
+}
+
+/**
  * A frame that goes while it is asked about a drag is not looked at again: the inner frame, of the
  * page's own site, takes away the frame around it as soon as something is dragged over it.
  * @param b (Browser*)
@@ -379,6 +400,7 @@ int main(int argc, char** argv) {
     test_questions(p);
     test_card(p);
     test_code(p);
+    test_outside(p);
     test_apart(p);
     test_card(p);
     test_drag_gone(b);

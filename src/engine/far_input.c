@@ -88,6 +88,32 @@ void far_place(const Far* f, f32* x, f32* y) {
 }
 
 /**
+ * Turn a rectangle in a page into one in its tab, by where its frame was seen last, and cut it to
+ * what is seen of each frame around it.
+ * @param f (const Far*)
+ * @param r (Rect*) points of the view
+ * @return (bool) false: none of it is seen
+ */
+bool far_place_seen(const Far* f, Rect* r) {
+    for (; far_up(f); f = far_up(f)) {
+        const FarHole* h = hole_of(f);
+        const f32 dpr    = f->p->dpr;
+        if (!h)
+            return false;
+        const f32 px = r->x * dpr, py = r->y * dpr;
+        const f32 x  = h->at.a * px + h->at.c * py + h->at.e;
+        const f32 y  = h->at.b * px + h->at.d * py + h->at.f;
+        const f32 x0 = MAX(x, h->clip.x), y0 = MAX(y, h->clip.y),
+                  x1 = MIN(x + r->w * dpr, h->clip.x + h->clip.w),
+                  y1 = MIN(y + r->h * dpr, h->clip.y + h->clip.h);
+        if (!(x1 > x0 && y1 > y0))
+            return false;
+        *r = (Rect){x0 / dpr, y0 / dpr, (x1 - x0) / dpr, (y1 - y0) / dpr};
+    }
+    return true;
+}
+
+/**
  * Send an event to a page and remember it, as the page may say that it is for a frame.
  * @param f (Far*)
  * @param m (FmMouse)
