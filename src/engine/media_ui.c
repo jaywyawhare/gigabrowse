@@ -482,6 +482,8 @@ void media_ui_paint(View* v, Element* e, Canvas* c, Rect r) {
     }
     if (in.pip)
         say(v, e, c, r, S("Playing in the small window"), S(""));
+    else if (in.again && e->tag == T_video && media_ui_controls(e) && isnan(in.duration))
+        say(v, e, c, r, S("This video cannot be played"), S("Click to try again"));
     else if (in.again && e->tag == T_video && media_ui_controls(e)) {
         char at[48], time[24];
         clock_text(in.time, time, sizeof time);

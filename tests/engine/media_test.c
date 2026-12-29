@@ -21,6 +21,8 @@ static Route routes[] = {
      "</script>",
      0, 0, NULL, 0},
     {"/v.mp4", "video/mp4", "@binary", 0, 0, NULL, 0},
+    {"/down.mp4", "video/mp4", "no", 0, 503, NULL, 0},
+    {"/text.mp4", "video/mp4", "not a film", 0, 0, NULL, 0},
     {"/pieces.mp4", "video/mp4", "@binary", 0, 0, NULL, 0},
     {"/seg", "video/mp4", "@binary", 0, 0, "Access-Control-Allow-Origin: *\r\n", 0},
     {"/t.vtt", "text/vtt",
@@ -249,6 +251,51 @@ static void test_keys(void) {
     CHECK(is(later(p, "await new Promise(r => setTimeout(r, 50)); return got.join()"),
              "nexttrack,previoustrack"));
     page_free(p);
+}
+
+/**
+ * What could not be fetched at all can be tried again, what is no film cannot.
+ * @return (void)
+ */
+static void test_unreached(void) {
+    Page* p = fresh();
+    AvInfo in;
+    CHECK(
+        is(later(p, "v.src = '/down.mp4'; await on('error'); log = []; return v.error.code"), "4"));
+    Element* e = doc_by_id(page_document(p), ATOM("v"));
+    CHECK(web_av_info(e, &in) && in.failed && in.again);
+    web_av_do(e, AV_TOGGLE, 0);
+    CHECK(is(later(p, "await on('error'); return log.includes('loadstart')"), "true"));
+    CHECK(is(later(p, "v.src = '/text.mp4'; await on('error'); return v.error.code"), "4"));
+    CHECK(web_av_info(e, &in) && in.failed && !in.again);
+    page_free(p);
+}
+
+/**
+ * A WebM file that states no length is not called live.
+ * @return (void)
+ */
+static void test_unsaid_webm(void) {
+    const Str whole = srv_binary;
+    Buf film        = {0};
+    make_file(&film, MAKE_MKV, 25);
+    bool cut = false;
+    for (size_t i = 0; !cut && i + 10 <= film.n; i++)
+        if (!memcmp(film.p + i, "\x44\x89\x10\0\0\x04", 6)) {
+            memcpy(film.p + i, "\xec\x10\0\0\x05\0\0\0\0\0", 10);
+            cut = true;
+        }
+    CHECK(cut);
+    srv_binary = buf_str(&film);
+    Page* p    = fresh();
+    AvInfo in;
+    CHECK(is(later(p, "v.muted = true; v.preload = 'metadata'; v.src = '/v.mp4'; await "
+                      "on('loadedmetadata'); return v.duration"),
+             "Infinity"));
+    CHECK(web_av_info(doc_by_id(page_document(p), ATOM("v")), &in) && !in.live);
+    page_free(p);
+    srv_binary = whole;
+    buf_free(&film);
 }
 
 /**
@@ -564,6 +611,8 @@ int main(void) {
     test_autoplay();
     test_keys();
     test_system_keys();
+    test_unreached();
+    test_unsaid_webm();
     test_pace();
     test_source();
     test_proof();

@@ -889,7 +889,7 @@ static void unload(Media* m) {
     m->w_now = m->h_now = 0;
     m->ready            = HAVE_NOTHING;
     m->loaded = m->started = m->seeking = m->ended = m->locked = false;
-    m->pictures = m->sounds = m->unsaid = false;
+    m->pictures = m->sounds = m->unsaid = m->unreached = false;
     m->duration = m->play_from = m->stopped = NAN;
     m->played.n                             = 0;
 }
@@ -1358,10 +1358,11 @@ void av_start(Media* m) {
     const f64 at = m->stopped;
     Element* e   = av_el(m);
     if (!js_is_null(m->error)) {
-        if (isnan(at) || !e)
+        if ((isnan(at) && !m->unreached) || !e)
             return;
         media_load(m->w, e);
-        m->start = m->stopped = at;
+        if (!isnan(at))
+            m->start = m->stopped = at;
     }
     const bool delayed = m->delayed;
     av_play(m);

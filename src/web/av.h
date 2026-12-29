@@ -67,7 +67,7 @@ typedef struct Media {
     Str home;
     int tries;
     bool far, whole, bad_part;
-    bool unsaid;
+    bool unsaid, unreached;
     AvHls* hls;
 } Media;
 

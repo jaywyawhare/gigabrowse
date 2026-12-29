@@ -215,7 +215,7 @@ static void read_header(Media* m) {
     const f64 duration = media_demux_duration(m->demux);
     const char* type   = media_demux_type(m->demux);
     MediaFeed feed     = media_file_feed(m->file, m->demux);
-    m->unsaid          = type && !strcmp(type, "video/mp4");
+    m->unsaid          = type && (!strcmp(type, "video/mp4") || !strcmp(type, "video/webm"));
     m->demux           = NULL;
     av_metadata(m, feed, duration > 0 ? duration : INFINITY, pictures, sounds, w, h);
 }
@@ -307,6 +307,7 @@ static void on_done(void* ud, const char* error) {
         HOLD(hold);
         return;
     }
+    m->unreached = !ok;
     if (ok)
         arrived(m);
     else
@@ -380,9 +381,9 @@ void av_open(Media* m, Str url) {
     m->file  = media_file_new(av_link_news, m->link);
     m->demux = media_demux_new(media_file_reader(m->file));
     m->size  = UINT64_MAX;
-    m->far = m->whole = m->cross = m->unsaid = false;
-    m->tries                                 = 0;
-    m->progress                              = now_ms();
+    m->far = m->whole = m->cross = m->unsaid = m->unreached = false;
+    m->tries                                                = 0;
+    m->progress                                             = now_ms();
     request(m, 0);
     if (!m->req)
         av_no_source(m);
