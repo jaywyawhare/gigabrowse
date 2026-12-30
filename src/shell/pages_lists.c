@@ -145,6 +145,14 @@ static void list_tools(Doc* o, bool any) {
 }
 
 /**
+ * Append a small print paragraph.
+ * @param o (Doc*)
+ * @param text (Str)
+ * @return (void)
+ */
+static void note(Doc* o, Str text) { say(o->main, T_p, "dim sub", text); }
+
+/**
  * Append the filter lists to the settings.
  * @param o (Doc*)
  * @return (void)
@@ -177,14 +185,17 @@ void lists_settings(Doc* o) {
     if (fresh || any)
         offers(o, l, n);
     list_tools(o, any);
-    say(o->main, T_p, "dim sub",
-        S("The lists come from easylist.to and ublockorigin.github.io, those in other languages "
-          "from filters.adtidy.org and easylist-downloads.adblockplus.org: only when this is on, "
-          "or when you press the button. As with any download, those servers see your IP address, "
-          "but not which sites you visit; every address is looked up on this device. Other lists "
-          "in "
-          "the same format work too: put them in the folder as .txt files. Pages that are open "
-          "follow when you reload them."));
+    note(o,
+         S("The lists come from easylist.to and ublockorigin.github.io, those in other languages "
+           "from filters.adtidy.org and easylist-downloads.adblockplus.org: only when this is on, "
+           "or when you press the button. As with any download, those servers see your IP address, "
+           "but not which sites you visit; every address is looked up on this device. Other lists "
+           "in "
+           "the same format work too: put them in the folder as .txt files. Pages that are open "
+           "follow when you reload them."));
+    note(o,
+         S("By itself, the browser asks for each list at most once a day; pressing the button asks "
+           "at once. No cookies are sent."));
 }
 
 /**

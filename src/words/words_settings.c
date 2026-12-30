@@ -365,5 +365,22 @@ const WordRow words_settings[] = {
       "تضغط الزر. وكما في أي تنزيل، ترى تلك الخوادم عنوان IP الخاص بك، لكنها لا ترى المواقع التي "
       "تزورها؛ فكل عنوان يُبحث عنه على هذا الجهاز. وتعمل أيضًا قوائم أخرى بالتنسيق نفسه: ضعها في "
       "المجلد كملفات txt. وتتبعها الصفحات المفتوحة عند إعادة تحميلها."}},
+    {{"By itself, the browser asks for each list at most once a day; pressing the button asks at "
+      "once. No cookies are sent.",
+      "ब्राउज़र खुद हर सूची दिन में अधिक से अधिक एक बार माँगता है; बटन दबाने पर तुरंत माँगता है। कोई कुकी "
+      "नहीं भेजी जाती।",
+      "Por sí solo, el navegador pide cada lista como mucho una vez al día; al pulsar el botón la "
+      "pide al momento. No se envían cookies.",
+      "Von selbst fragt der Browser jede Liste höchstens einmal am Tag an; ein Druck auf den Knopf "
+      "fragt sofort. Es werden keine Cookies gesendet.",
+      "De lui-même, le navigateur demande chaque liste au plus une fois par jour ; un appui sur le "
+      "bouton la demande aussitôt. Aucun cookie n’est envoyé.",
+      "Por conta própria, o navegador pede cada lista no máximo uma vez por dia; ao apertar o "
+      "botão, pede na hora. Nenhum cookie é enviado.",
+      "ブラウザが自動で各リストを取得するのは1日に1回までです。ボタンを押すとすぐに取得します。"
+      "Cookie"
+      "は送信されません。",
+      "يطلب المتصفح كل قائمة من تلقاء نفسه مرة واحدة في اليوم على الأكثر، أما الضغط على الزر "
+      "فيطلبها فورًا. ولا تُرسل أي ملفات تعريف ارتباط."}},
 };
 const size_t words_settings_count = ARRAY_LEN(words_settings);
