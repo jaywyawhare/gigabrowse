@@ -99,7 +99,7 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 - DLLs load from the system folder only.
 - `make OS=windows ARCH=x86_64 package` makes an unsigned `.zip`; there is no installer.
 - Mostly tried under Wine. On a real Windows PC images do not load, and there is no video or sound.
-- Its own dialogs are only partly translated: buttons and many texts stay English, also right to left.
+- Buttons and many texts stay English, even in right-to-left languages; the dialogs are still mirrored.
 
 ## Missing outside macOS
 

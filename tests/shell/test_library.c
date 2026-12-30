@@ -1,6 +1,9 @@
 #include "../scratch.h"
 #include "../../src/shell/pages_priv.h"
 #include "../../src/shell/import.h"
+#include "../../src/shell/keeps.h"
+#include "../../src/shell/keep_ui.h"
+#include "../../src/shell/window_priv.h"
 #include "../test.h"
 
 static Page* page;
@@ -613,6 +616,9 @@ static void test_downloads(const char* dir) {
     eval("document.querySelector('.track').getAttribute('aria-valuenow')+"
          "document.querySelector('.track>div').style.width",
          "2525%");
+    eval("const t=document.querySelector('.track');String(t.firstChild.getBoundingClientRect()"
+         ".left===t.getBoundingClientRect().left)",
+         "true");
     d->got = 3000000;
     eval("void(window.row=document.querySelector('.row'))", "undefined");
     downloads_refresh(page);
@@ -681,12 +687,39 @@ static void test_import(const char* dir) {
 }
 
 /**
+ * Check the sides of a note, a quoted line and the margins of rows, read left to right.
+ * @return (void)
+ */
+static void unturned(void) {
+    open_page("about:bookmarks");
+    eval("const a=document.getElementById('aside').getBoundingClientRect();"
+         "String(document.documentElement.dir+' '+(a.left<innerWidth/2))",
+         " true");
+    eval("const s=getComputedStyle(document.querySelector('.t .name'));"
+         "s.marginLeft+' '+s.marginRight",
+         "0px 8px");
+    eval("const o=getComputedStyle(document.querySelector('.own'));"
+         "o.borderLeftWidth+' '+o.borderRightWidth+' '+o.paddingLeft+' '+o.paddingRight",
+         "3px 0px 9px 0px");
+    open_page("about:history");
+    eval("getComputedStyle(document.querySelector('.day .flat')).marginRight+' '+"
+         "getComputedStyle(document.querySelector('.cross')).marginRight",
+         "-8px -3px");
+    Buf url = {0};
+    keep_copy_url(keeps_find(keeps_all(), S("https://1.example/")), &url);
+    open_page(buf_str(&url).p);
+    buf_free(&url);
+    eval("const q=getComputedStyle(document.querySelector('.text blockquote'));"
+         "q.borderLeftWidth+' '+q.borderRightWidth+' '+q.paddingLeft+' '+q.paddingRight",
+         "3px 0px 18px 0px");
+}
+
+/**
  * Check that the pages of the library are turned around in a language written from right to left.
  * @return (void)
  */
-static void test_turned(void) {
+static void turned(void) {
     words_use(S("ar"));
-    profile_mark_add(&app.prof, S("https://1.example/"), S("One"), -1);
     open_page("about:bookmarks");
     eval("const a=document.getElementById('aside').getBoundingClientRect();"
          "String(document.documentElement.dir+' '+(a.left>innerWidth/2))",
@@ -695,8 +728,26 @@ static void test_turned(void) {
          "s.marginLeft+' '+s.marginRight",
          "8px 0px");
     eval("String(document.querySelector('.t bdi')!==null)", "true");
-    profile_mark_del(&app.prof, 0);
+}
+
+/**
+ * Check our pages in both directions with a marked page that has a note and a copy.
+ * @return (void)
+ */
+static void test_turned(void) {
+    profile_mark_add(&app.prof, S("https://1.example/"), S("One"), -1);
+    int mark = (int)app.prof.marks.n - 1;
+    Keep* x  = keeps_get(keeps_all(), S("https://1.example/"));
+    CHECK(x != NULL);
+    if (x) {
+        set_z(&x->note, S("a note"));
+        CHECK(keep_copy_write(keeps_all(), x, &(KeepCopy){.title = S("One"), .text = S("> said")}));
+        unturned();
+        turned();
+    }
     words_use(S("en"));
+    keeps_drop(keeps_all(), S("https://1.example/"));
+    profile_mark_del(&app.prof, mark);
 }
 
 /**
@@ -725,13 +776,7 @@ int main(void) {
     test_damage(dir);
     page_free(page);
     browser_free(app.b);
-    app.b                            = NULL;
-    static const char* const files[] = {"history", "bookmarks", "downloads", "settings", "lock"};
-    char path[600];
-    for (size_t i = 0; i < ARRAY_LEN(files); i++) {
-        snprintf(path, sizeof path, "%s/%s", dir, files[i]);
-        os_remove(path);
-    }
-    os_remove_dir(dir);
+    app.b = NULL;
+    scratch_free(dir);
     TEST_DONE();
 }
