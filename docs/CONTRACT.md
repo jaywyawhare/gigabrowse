@@ -44,6 +44,7 @@ Rules for anyone who changes the code. How to send a change is in [CONTRIBUTING.
 
 - `TESTLIBS="base unicode ..."` limits what is linked. A test that replaces a function of the library or system goes into `ALONE`.
 - Some tests need clones in `third_party/`: `test262`, `wpt`, `html5lib-tests`, `css-parsing-tests`.
+- Tests stay offline. `http_public_test` visits public sites only with `GIGABROWSE_ONLINE=1`.
 - `tests/suite/known.h` lists cases that cannot pass yet. `--drive=FILE` scripts the real app (`src/shell/drive.c`).
 - Conformance: [WPT.md](WPT.md). `tool-t262`, `tool-wptrun`, `tool-results` compare runs.
 

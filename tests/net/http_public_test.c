@@ -30,10 +30,15 @@ static NetFetch nav(Str url) {
 }
 
 /**
- * Fetch public pages; without a network it only says so.
+ * Fetch public pages when GIGABROWSE_ONLINE is set; otherwise, or without a network, it only says
+ * so.
  * @return (int)
  */
 int main(void) {
+    if (!getenv("GIGABROWSE_ONLINE")) {
+        printf("%s: skipped, set GIGABROWSE_ONLINE=1 to visit public sites\n", __FILE__);
+        return 0;
+    }
     Net* n = net_new(&(NetConfig){0});
     Res r  = get(n, nav(S("https://example.com/")));
     if (r.err[0]) {
