@@ -173,8 +173,9 @@ static void show_parts(Library* l, const Download* d, Element* track) {
     int n = ranges_bars(d, part), i = 0;
     for (Element* e = el_first_child(&track->n); e; e = el_next_sibling(e), i++) {
         f64 from = i < n ? part[i].from * 100 : 0, to = i < n ? part[i].to * 100 : 0;
-        style_inline_table(page_style(l->page), e,
-                           (const CDecl[]){D(left, PCT(from)), D(width, PCT(to - from)), {0}});
+        style_inline_table(
+            page_style(l->page), e,
+            (const CDecl[]){D(inset_inline_start, PCT(from)), D(width, PCT(to - from)), {0}});
     }
 }
 

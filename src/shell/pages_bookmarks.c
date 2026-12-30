@@ -157,7 +157,7 @@ static void put_mark(Profile* p, Library* l, int i, Str passage, IconCache* icon
     Element* r = listed_row(l->list, "row");
     set_data(r, "data-i", "%d", i);
     if (tree && m->level)
-        set_data(r, "style", "margin-left:%dpx", MIN(m->level, 10) * INDENT - 10);
+        set_data(r, "style", "margin-inline-start:%dpx", MIN(m->level, 10) * INDENT - 10);
     if (tree) {
         Element* g = say(r, T_span, "grip", S("\xE2\x89\xA1"));
         el_set(g, ATOM("aria-hidden"), S("true"));

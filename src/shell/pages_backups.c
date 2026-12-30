@@ -22,11 +22,11 @@ static const CRule style[] = {
       D(font_weight, NUM(500)), D(padding, PX(2), PX(8)), D(border_radius, PX(6))),
     R(SEL(CLASS("does"), IS_(hover)), D(background_color, LD(0xe3e3e8, 0x3c3c41)),
       D(color, LD(0x1d1d1f, 0xf1f1f3))),
-    R(SEL(CLASS("n")), D(color, GREY), D(margin_left, PX(8)), D(font_weight, NUM(400)),
+    R(SEL(CLASS("n")), D(color, GREY), D(margin_inline_start, PX(8)), D(font_weight, NUM(400)),
       D(font_size, PX(13))),
-    R(SEL(CLASS("d1")), D(padding_left, PX(34))),
-    R(SEL(CLASS("d2")), D(padding_left, PX(58))),
-    R(SEL(CLASS("d3")), D(padding_left, PX(82))),
+    R(SEL(CLASS("d1")), D(padding_inline_start, PX(34))),
+    R(SEL(CLASS("d2")), D(padding_inline_start, PX(58))),
+    R(SEL(CLASS("d3")), D(padding_inline_start, PX(82))),
 };
 
 const char* const tidy_names[TIDY__N] = {"Never", "After 12 Hours", "After a Day", "After a Week"};

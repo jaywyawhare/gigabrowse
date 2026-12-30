@@ -20,7 +20,7 @@ static const CRule looks[] = {
     R(SEL(CLASS("found"), IS_(empty)), D(display, KW(none))),
     R(SEL(CLASS("step")), D(display, KW(flex)), D(align_items, KW(center)), D(gap, PX(10)),
       D(font_size, PX(13)), D(padding, PX(2), PX(0))),
-    R(SEL(CLASS("step"), CHILD, CLASS("sub")), D(margin_left, KW(auto))),
+    R(SEL(CLASS("step"), CHILD, CLASS("sub")), D(margin_inline_start, KW(auto))),
     R(SEL(CLASS("good")), D(color, LD(0x1e7d34, 0x5fd07a))),
     R(SEL(CLASS("bad")), D(color, LD(0xb3261e, 0xff8a80))),
     R(SEL(CLASS("cause")), D(font_size, PX(15)), D(font_weight, NUM(600)),

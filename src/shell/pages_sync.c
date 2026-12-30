@@ -47,7 +47,7 @@ static const CRule look[] = {
     R(SEL(CLASS("words"), CHILD, ANY), D(padding, PX(5), PX(10)), D(border_radius, PX(7)),
       D(background_color, LD(0xf2f2f5, 0x2a2a2d)), D(font_weight, NUM(600))),
     R(SEL(CLASS("words"), DESC, CLASS("k")), D(font_weight, NUM(400)), D(font_size, PX(12)),
-      D(margin_right, PX(6))),
+      D(margin_inline_end, PX(6))),
     R(SEL(TAG(button), IS_(focus_visible), OR, TAG(textarea), IS_(focus)),
       D(outline, PX(2), KW(solid), RGB(0x0a6cff)), D(outline_offset, PX(1))),
     M(CM_MAX_W(440), SEL(CLASS("words")), D(grid_template_columns, PX(118), PX(118))),

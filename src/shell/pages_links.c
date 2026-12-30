@@ -16,7 +16,7 @@ static const CRule look[] = {
     R(SEL(TAG(button)), D(font, KW(inherit)), D(border, PX(0), KW(none)), D(height, PX(32))),
     R(SEL(CLASS("does")), D(display, KW(flex)), D(align_items, KW(center)), D(gap, PX(14)),
       D(font_size, PX(13)), D(white_space, KW(nowrap))),
-    R(SEL(CLASS("goes")), D(font_weight, NUM(500)), D(margin_right, PX(8))),
+    R(SEL(CLASS("goes")), D(font_weight, NUM(500)), D(margin_inline_end, PX(8))),
     R(SEL(CLASS("filter"), CLASS("on")), D(background_color, LD(0xf2f6ff, 0x24303f)),
       D(margin, PX(0), PX(-10)), D(padding, PX(14), PX(10)), D(border_radius, PX(8))),
     R(SEL(CLASS("none")), D(color, LD(0xc3c3c8, 0x4d4d52))),

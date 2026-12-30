@@ -681,6 +681,25 @@ static void test_import(const char* dir) {
 }
 
 /**
+ * Check that the pages of the library are turned around in a language written from right to left.
+ * @return (void)
+ */
+static void test_turned(void) {
+    words_use(S("ar"));
+    profile_mark_add(&app.prof, S("https://1.example/"), S("One"), -1);
+    open_page("about:bookmarks");
+    eval("const a=document.getElementById('aside').getBoundingClientRect();"
+         "String(document.documentElement.dir+' '+(a.left>innerWidth/2))",
+         "rtl true");
+    eval("const s=getComputedStyle(document.querySelector('.t .name'));"
+         "s.marginLeft+' '+s.marginRight",
+         "8px 0px");
+    eval("String(document.querySelector('.t bdi')!==null)", "true");
+    profile_mark_del(&app.prof, 0);
+    words_use(S("en"));
+}
+
+/**
  * Test the lists against a profile in a directory of its own.
  * @return (int)
  */
@@ -698,6 +717,7 @@ int main(void) {
     test_bookmarks(dir);
     test_editing();
     test_far();
+    test_turned();
     test_import(dir);
     test_downloads(dir);
     test_trap(dir);
