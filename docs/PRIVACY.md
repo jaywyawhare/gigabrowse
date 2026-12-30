@@ -61,10 +61,11 @@ Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_shor
 
 A proxy set in the system (HTTP or SOCKS 5; a script may also name an HTTPS proxy) is used for everything. Settings > Proxy or `--proxy-server` changes it.
 
-- Nothing goes past it. If it fails, sites do not open. That covers pages, WebSockets, downloads, extensions, feeds, lists and updates.
+- Nothing goes past it. If it fails, sites do not open. That covers pages, WebSockets, downloads, extensions, feeds, lists, updates and encrypted DNS.
+- A certificate that a server left out is fetched the way of that server's connection: through its proxy, or direct if it is direct. A script is not asked about the host of the certificate.
 - The proxy looks up site names; only its own name is asked of the system.
-- HTTP/3 and calls do not work behind a proxy.
-- `localhost`, `127.0.0.0/8` and `[::1]` are reached without it.
+- HTTP/3 and calls do not work behind a proxy. With a script, HTTP/3 is used only for what it answers `DIRECT`.
+- `localhost`, `127.0.0.0/8` and `[::1]` are reached without it, as are the exceptions set beside it.
 - The proxy sees site names, amounts, times and all plain http. The connection to an HTTPS proxy is encrypted, and its certificate has to be good for its name, with no exceptions; to the other kinds it is not.
 - A proxy login is kept in memory, can be saved with passwords, and is in no log.
 - Behind a proxy, local network protection judges by name only.
