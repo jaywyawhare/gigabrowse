@@ -315,6 +315,123 @@ static void check_number(Jit* j, u32 r) {
 }
 
 /**
+ * Leave to `out` unless f is a finite double.
+ * @param j (Jit*)
+ * @param f (u32)
+ * @param out (Label)
+ * @return (void)
+ */
+static void check_finite(Jit* j, u32 f, Label out) {
+    Asm* a = &j->a;
+    a_fabs(a, 6, f);
+    a_imm(a, 16, 0x7FF0000000000000ull);
+    a_fmov_dx(a, 7, 16);
+    a_fcmp(a, 6, 7);
+    a_bcc(a, CC_PL, out);
+}
+
+/**
+ * Convert a boxed number in g to a double in f.
+ * @param a (Asm*)
+ * @param f (u32)
+ * @param g (u32)
+ * @return (void)
+ */
+static void box_to_f64(Asm* a, u32 f, u32 g) {
+    Label is_int = label_new(a), done = label_new(a);
+    a_cmp(a, 1, g, X_TAG);
+    a_bcc(a, CC_HS, is_int);
+    a_add(a, 1, 16, g, X_TAG);
+    a_fmov_dx(a, f, 16);
+    a_b(a, done);
+    bind(a, is_int);
+    a_scvtf_w(a, f, g);
+    bind(a, done);
+}
+
+/**
+ * Remainder of finite doubles whose quotient fits in 53 bits; others go to `out`.
+ * @param j (Jit*)
+ * @param dst (u32)
+ * @param x (u32)
+ * @param y (u32)
+ * @param out (Label)
+ * @return (void)
+ */
+static void f64_mod(Jit* j, u32 dst, u32 x, u32 y, Label out) {
+    Asm* a   = &j->a;
+    Label nz = label_new(a), done = label_new(a);
+    check_finite(j, x, out);
+    check_finite(j, y, out);
+    a_fcmp0(a, y);
+    a_bcc(a, CC_EQ, out);
+    a_bcc(a, CC_VS, out);
+    a_fdiv(a, 6, x, y);
+    a_fabs(a, 7, 6);
+    a_imm(a, 16, 0x4340000000000000ull);
+    a_fmov_dx(a, 5, 16);
+    a_fcmp(a, 7, 5);
+    a_bcc(a, CC_HI, out);
+    a_bcc(a, CC_VS, out);
+    a_frintz(a, 6, 6);
+    a_fmsub(a, dst, 6, y, x);
+    a_fcmp(a, dst, dst);
+    a_bcc(a, CC_VS, out);
+    a_fcmp0(a, dst);
+    a_bcc(a, CC_NE, nz);
+    a_fmov_xd(a, 16, x);
+    a_imm(a, 17, 1ull << 63);
+    a_and(a, 1, 16, 16, 17);
+    a_fmov_dx(a, dst, 16);
+    a_b(a, done);
+    bind(a, nz);
+    a_fabs(a, 6, dst);
+    a_fabs(a, 7, y);
+    a_fcmp(a, 6, 7);
+    a_bcc(a, CC_HS, out);
+    a_fmul(a, 6, dst, x);
+    a_fcmp0(a, 6);
+    a_bcc(a, CC_LT, out);
+    bind(a, done);
+}
+
+/**
+ * Compile a remainder of numbers, with integers and then doubles inlined.
+ * @param j (Jit*)
+ * @return (void)
+ */
+static void emit_f64_mod(Jit* j) {
+    Asm* a = &j->a;
+    u32 ra = j->i.p[2], rb = j->i.p[3];
+    check_number(j, ra);
+    check_number(j, rb);
+    u32 x = use_box(j, ra), y = use_box(j, rb), dst = new_g(j);
+    Call call  = {jh_arith, {WORD(j->c->script->cx), WORD(OP_MOD), VALUE(ra), VALUE(rb)}, RES_CALM};
+    u32 st     = slow_call(j, call, dst);
+    Label slow = slow_label(j, st), f64s = label_new(a), done = label_new(a);
+    i32 by    = 0;
+    bool easy = known_int(j, rb, &by) && by > 0;
+    a_and(a, 1, 0, x, easy ? x : y);
+    a_cmp(a, 1, 0, X_TAG);
+    a_bcc(a, CC_LO, f64s);
+    if (easy)
+        int_mod_const(j, dst, x, (u32)by, f64s);
+    else
+        int_mod(j, dst, x, y, f64s);
+    a_tag_int(a, dst, dst);
+    a_b(a, done);
+    bind(a, f64s);
+    u32 fx = new_f(j), fy = new_f(j), fr = new_f(j);
+    box_to_f64(a, fx, x);
+    box_to_f64(a, fy, y);
+    f64_mod(j, fr, fx, fy, slow);
+    box_f64(a, dst, fr);
+    bind(a, done);
+    rejoin(j, st);
+    def_box(j, j->i.p[1], dst);
+}
+
+/**
  * Compile arithmetic on numbers as doubles.
  * @param j (Jit*)
  * @param op (u32)
@@ -325,24 +442,7 @@ static void check_number(Jit* j, u32 r) {
 static void emit_f64_arith(Jit* j, u32 op, bool imm, i32 k) {
     Asm* a = &j->a;
     if (op == OP_MOD) {
-        u32 ra = j->i.p[2], rb = j->i.p[3];
-        check_number(j, ra);
-        check_number(j, rb);
-        u32 x = use_box(j, ra), y = use_box(j, rb), dst = new_g(j);
-        Call call = {jh_arith, {WORD(j->c->script->cx), WORD(op), VALUE(ra), VALUE(rb)}, RES_CALM};
-        u32 st    = slow_call(j, call, dst);
-        i32 by    = 0;
-        bool easy = known_int(j, rb, &by) && by > 0;
-        a_and(a, 1, 0, x, easy ? x : y);
-        a_cmp(a, 1, 0, X_TAG);
-        a_bcc(a, CC_LO, slow_label(j, st));
-        if (easy)
-            int_mod_const(j, dst, x, (u32)by, slow_label(j, st));
-        else
-            int_mod(j, dst, x, y, slow_label(j, st));
-        a_tag_int(a, dst, dst);
-        rejoin(j, st);
-        def_box(j, j->i.p[1], dst);
+        emit_f64_mod(j);
         return;
     }
     u32 x = use_f64(j, j->i.p[2]);

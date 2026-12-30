@@ -411,6 +411,19 @@ static inline void a_msub(Asm* a, u32 x, u32 d, u32 n, u32 m, u32 ra) {
 }
 
 /**
+ * d = ra - n * m for doubles.
+ * @param a (Asm*)
+ * @param d (u32)
+ * @param n (u32)
+ * @param m (u32)
+ * @param ra (u32)
+ * @return (void)
+ */
+static inline void a_fmsub(Asm* a, u32 d, u32 n, u32 m, u32 ra) {
+    ins(a, 0x1F408000 | m << 16 | ra << 10 | n << 5 | d);
+}
+
+/**
  * d = c ? n : m.
  * @param a (Asm*)
  * @param x (u32)
