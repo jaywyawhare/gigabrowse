@@ -23,6 +23,9 @@ static Route routes[] = {
     {"/v.mp4", "video/mp4", "@binary", 0, 0, NULL, 0},
     {"/down.mp4", "video/mp4", "no", 0, 503, NULL, 0},
     {"/text.mp4", "video/mp4", "not a film", 0, 0, NULL, 0},
+    {"/live.m3u8", "application/vnd.apple.mpegurl",
+     "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nb.ts\n", 0, 0, NULL, 0},
+    {"/b.ts", "video/mp2t", "@binary", 0, 0, NULL, 0},
     {"/pieces.mp4", "video/mp4", "@binary", 0, 0, NULL, 0},
     {"/seg", "video/mp4", "@binary", 0, 0, "Access-Control-Allow-Origin: *\r\n", 0},
     {"/t.vtt", "text/vtt",
@@ -195,6 +198,24 @@ static void test_retry(void) {
     page_free(p);
     srv_binary = whole;
     buf_free(&longer);
+}
+
+/**
+ * A live stream starts at what its playlist lists.
+ * @return (void)
+ */
+static void test_live_stream(void) {
+    Buf part        = {0};
+    const Str whole = srv_binary;
+    make_file(&part, MAKE_TS, 50);
+    srv_binary = buf_str(&part);
+    Page* p    = fresh();
+    CHECK(is(later(p, "v.muted = true; v.src = '/live.m3u8'; await on('loadedmetadata'); return "
+                      "v.duration"),
+             "Infinity"));
+    page_free(p);
+    srv_binary = whole;
+    buf_free(&part);
 }
 
 /**
@@ -622,6 +643,7 @@ int main(void) {
     test_controls();
     test_answers();
     test_retry();
+    test_live_stream();
     test_silent_and_pieces();
     browser_free(B);
     buf_free(&b);

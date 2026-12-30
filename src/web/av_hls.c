@@ -121,6 +121,16 @@ static void give_up(AvHls* h) {
 }
 
 /**
+ * Say where the last segment of a playlist ends; a live one has no duration to tell.
+ * @param l (const HlsList*)
+ * @return (f64) 0 without segments
+ */
+static f64 listed_end(const HlsList* l) {
+    const HlsSegment* s = l->segments.n ? &l->segments.p[l->segments.n - 1] : NULL;
+    return s ? s->start + s->dur : 0;
+}
+
+/**
  * Take over a playlist that has come; one that is live goes on where the last one was.
  * @param l (Lane*)
  * @param text (Str)
@@ -138,7 +148,7 @@ static bool take_list(Lane* l, Str text) {
         if (k >= 0 && (size_t)k < l->list.segments.n)
             l->shift += l->list.segments.p[k].start - b->start;
         else if (k > 0)
-            l->shift += l->list.duration;
+            l->shift += listed_end(&l->list);
     }
     hls_free(&l->list);
     l->list      = next;
@@ -411,7 +421,7 @@ void av_hls_steer(AvHls* h) {
     h->busy = true;
     f64 t   = av_time(h->m);
     if (!h->started && h->lane[0].listed && !h->lane[0].list.ended)
-        t = MAX(0, h->lane[0].list.duration - 3 * h->lane[0].list.target);
+        t = MAX(0, listed_end(&h->lane[0].list) - 3 * h->lane[0].list.target);
     for (int i = 0; i < h->lanes; i++)
         if (i == 0 || h->lane[0].listed)
             steer(&h->lane[i], t);
@@ -512,6 +522,6 @@ void av_hls_spans(AvHls* h, MediaSpans* out) {
 void av_hls_seekable(AvHls* h, MediaSpans* out) {
     const Lane* l = &h->lane[0];
     if (l->listed && l->list.segments.n)
-        media_spans_add(out, l->list.segments.p[0].start + l->shift, l->list.duration + l->shift,
-                        0);
+        media_spans_add(out, l->list.segments.p[0].start + l->shift,
+                        listed_end(&l->list) + l->shift, 0);
 }
