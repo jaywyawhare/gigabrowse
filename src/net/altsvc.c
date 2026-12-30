@@ -180,4 +180,6 @@ void alt_forget(Group* g) {
     g->h3_until = g->h3_off_until = 0;
     g->h3_fails                   = 0;
     g->h3_limits                  = (QuicLimits){0};
+    g->alt_off_until              = 0;
+    g->ech_retried                = false;
 }

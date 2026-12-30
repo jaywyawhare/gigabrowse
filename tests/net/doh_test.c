@@ -1,3 +1,4 @@
+#include "../../src/net/http.h"
 #include "apart.h"
 #include "http_server.h"
 #include <errno.h>
@@ -662,6 +663,22 @@ static int note_name(SSL* s, int* alert, void* arg) {
 }
 
 /**
+ * Tell until when the endpoint of a host is left alone; only while the network is idle.
+ * @param n (Net*)
+ * @param host (Str)
+ * @return (f64) 0 when it is not, or there is no such host
+ */
+static f64 skipped_until(Net* n, Str host) {
+    f64 until = 0;
+    for (size_t i = 0; i < n->groups.cap; i++) {
+        const Group* g = n->groups.ents[i].used ? n->groups.ents[i].val : NULL;
+        if (g && str_eq(g->host, host))
+            until = MAX(until, g->alt_off_until);
+    }
+    return until;
+}
+
+/**
  * Check that a site whose record names a dead endpoint loads from its own addresses.
  * @param n (Net*)
  * @param ca (const Cert*)
@@ -695,6 +712,11 @@ static void test_dead_endpoint(Net* n, const Cert* ca) {
     atomic_store(&port_443, s.port);
     net_clear_data(n, true, false);
     load_named(n, S("https://dead.plain.example/resp?body=hidden&h=Connection:close"));
+    CHECK(skipped_until(n, S("dead.plain.example")) > 0);
+    net_forget_site(n, S("plain.example"));
+    Res after = load(n, U("https://127.0.0.1:%d/", s.port), S(""));
+    res_free(&after);
+    CHECK(skipped_until(n, S("dead.plain.example")) == 0);
     srv_stop(&s);
     SSL_CTX_free(plain);
     SSL_CTX* without = srv_ctx(&own, NULL);
