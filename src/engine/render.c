@@ -931,23 +931,43 @@ static void settle_canvases(Page* p) {
 }
 
 /**
+ * Tell whether any document of a tab has out-of-date style or layout.
+ * @param p (Page*)
+ * @return (bool)
+ */
+static bool any_dirty(Page* p) {
+    if (p->dead || !p->v)
+        return false;
+    if (is_inner(p) && live(p->parent->v) && view_dirty(p->parent->v))
+        return true;
+    if (live(p->v) && view_dirty(p->v))
+        return true;
+    for (size_t i = 0; i < p->frames.n; i++)
+        if (!p->frames.p[i]->root && any_dirty(p->frames.p[i]))
+            return true;
+    return false;
+}
+
+/**
  * Bring all documents of a tab up to date before it is painted.
  * @param p (Page*)
  * @return (void)
  */
 static void prepare(Page* p) {
-    ViewList vs   = {0};
-    const f64 was = p->b->task_start;
-    if (!was)
-        p->b->task_start = now_ms();
-    views_of(p, &vs);
-    for (size_t i = 0; i < vs.n; i++)
-        if (live(vs.p[i]))
-            view_update(vs.p[i]);
-    vec_free(&vs);
-    p->b->task_start = was;
-    p->needs_paint   = false;
-    p->b->paint_t    = now_ms();
+    if (any_dirty(p)) {
+        ViewList vs   = {0};
+        const f64 was = p->b->task_start;
+        if (!was)
+            p->b->task_start = now_ms();
+        views_of(p, &vs);
+        for (size_t i = 0; i < vs.n; i++)
+            if (live(vs.p[i]))
+                view_update(vs.p[i]);
+        vec_free(&vs);
+        p->b->task_start = was;
+    }
+    p->needs_paint = false;
+    p->b->paint_t  = now_ms();
 }
 
 /**
@@ -1183,6 +1203,83 @@ static void copy_diff(Page* p, Surface* target, CanvasSum* shown) {
 }
 
 /**
+ * Grow a rectangle over every whole-only area of s that it touches, within bounds.
+ * @param s (const CanvasSum*)
+ * @param u (Rect)
+ * @param bounds (Rect)
+ * @return (Rect)
+ */
+static Rect grow_whole(const CanvasSum* s, Rect u, Rect bounds) {
+    for (bool again = true; again;) {
+        again = false;
+        for (size_t k = 0; k < s->whole.n; k++) {
+            const Rect w = rect_intersect(s->whole.p[k], bounds);
+            if (!rect_empty(rect_intersect(u, w))) {
+                const Rect next = rect_union(u, w);
+                if (memcmp(&next, &u, sizeof u)) {
+                    u     = next;
+                    again = true;
+                }
+            }
+        }
+    }
+    return u;
+}
+
+/**
+ * Join dirty rectangles that meet or whose union adds little paint, growing whole-only areas.
+ * @param s (const CanvasSum*)
+ * @param r (Rect*)
+ * @param n (int)
+ * @param bounds (Rect)
+ * @return (int)
+ */
+static int join_dirty(const CanvasSum* s, Rect* r, int n, Rect bounds) {
+    for (bool again = true; again;) {
+        again = false;
+        for (int i = 0; i < n; i++) {
+            r[i] = grow_whole(s, r[i], bounds);
+            for (int j = i + 1; j < n; j++) {
+                const Rect u    = grow_whole(s, rect_union(r[i], r[j]), bounds);
+                const f32 extra = u.w * u.h - r[i].w * r[i].h - r[j].w * r[j].h;
+                if (rect_empty(rect_intersect(r[i], r[j])) && extra > 16384.0f)
+                    continue;
+                r[i]  = u;
+                r[j]  = r[--n];
+                again = true;
+                j     = i;
+            }
+        }
+    }
+    return n;
+}
+
+/**
+ * Merge nearby or wide dirty rectangles so paint_diff() walks the display tree fewer times.
+ * @param s (const CanvasSum*)
+ * @param r (Rect*)
+ * @param n (int)
+ * @param bounds (Rect)
+ * @return (int)
+ */
+static int coalesce_dirty(const CanvasSum* s, Rect* r, int n, Rect bounds) {
+    if (n <= 1)
+        return n;
+    Rect all = r[0];
+    f32 sum  = 0;
+    for (int i = 0; i < n; i++) {
+        all = rect_union(all, r[i]);
+        sum += r[i].w * r[i].h;
+    }
+    all = grow_whole(s, all, bounds);
+    if (sum >= 0.5f * bounds.w * bounds.h || all.w * all.h <= sum * 1.5f + 16384.0f) {
+        r[0] = all;
+        return 1;
+    }
+    return join_dirty(s, r, n, bounds);
+}
+
+/**
  * Paint what differs between a tab and a surface of its size, which was scrolled as the tab is.
  * @param p (Page*)
  * @param target (Surface*)
@@ -1196,12 +1293,14 @@ static void paint_diff(Page* p, Surface* target, CanvasSum* shown) {
     }
     const bool known         = p->sum.w == target->w && p->sum.h == target->h;
     Rect r[CANVAS_SUM_RECTS] = {{0, 0, (f32)target->w, (f32)target->h}};
-    const int n              = known ? canvas_sum_diff(shown, &p->sum, r) : 1;
+    int n                    = known ? canvas_sum_diff(shown, &p->sum, r) : 1;
     if (known && shown->w) {
         const bool all = n && r[0].w * r[0].h >= (f32)target->w * (f32)target->h;
         p->sum_rest    = all ? (u8)MIN(p->sum_rest * 2 + 1, REST_MAX) : 0;
         p->sum_skip    = p->sum_rest;
     }
+    if (known)
+        n = coalesce_dirty(&p->sum, r, n, (Rect){0, 0, (f32)target->w, (f32)target->h});
     int moving;
     page_parts(p, &moving);
     if (n || moving)
