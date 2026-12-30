@@ -73,6 +73,26 @@ Str mirror_arrow(Str cmd) {
 }
 
 /**
+ * Return the virtual key of a left or right arrow as a menu means it.
+ * @param vk (int)
+ * @return (int)
+ */
+int mirror_key(int vk) { return mirrored() && (vk == 123 || vk == 124) ? 247 - vk : vk; }
+
+/**
+ * Return the left edge of a menu that opens at a place of the window, towards the end of the line.
+ * @param at (f32)
+ * @param width (f32)
+ * @param wide (f32) of the window
+ * @return (f32)
+ */
+f32 mirror_menu_x(f32 at, f32 width, f32 wide) {
+    const f32 from = mirrored() ? wide - at : at;
+    const f32 x    = MAX(4, from + width > wide - 4 ? from - width : from);
+    return mirrored() ? wide - x - width : x;
+}
+
+/**
  * Make a canvas that takes places of the window take those of the layout.
  * @param w (const Win*)
  * @param c (Canvas*)

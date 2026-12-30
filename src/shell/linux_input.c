@@ -1,5 +1,6 @@
 #include "links.h"
 #include "linux_app.h"
+#include "mirror.h"
 #include "passkey_ask.h"
 #include "picture.h"
 #include "window_priv.h"
@@ -384,7 +385,7 @@ static void button(PWin* p, const InEvent* e) {
     if (e->code == 1)
         paste_selection(w);
     else if (e->code == 2 && w->hover.kind == H_TITLEBAR)
-        window_menu(w, e->x, e->y);
+        window_menu(w, mirror_x(w, e->x), e->y);
 }
 
 /**

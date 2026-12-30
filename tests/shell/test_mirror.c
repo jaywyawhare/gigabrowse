@@ -1,5 +1,6 @@
 #define FAKE_ENGINE_NO_MAIN
 #include "rows.h"
+#include "../../src/shell/mirror.h"
 #include "../scratch.h"
 #include <unistd.h>
 
@@ -199,6 +200,23 @@ static void pictures(void) {
 }
 
 /**
+ * Popup menus open towards the end of the line and close with the arrow that points back.
+ * @return (void)
+ */
+static void popups(void) {
+    language_choose("en");
+    CHECK(mirror_key(123) == 123 && mirror_key(124) == 124);
+    CHECK(mirror_menu_x(100, 200, W) == 100);
+    CHECK(mirror_menu_x(W - 50, 200, W) == W - 250);
+    CHECK(mirror_menu_x(1, 200, W) == 4);
+    language_choose("ar");
+    CHECK(mirror_key(123) == 124 && mirror_key(124) == 123 && mirror_key(125) == 125);
+    CHECK(mirror_menu_x(W - 100, 200, W) == W - 300);
+    CHECK(mirror_menu_x(50, 200, W) == 50);
+    CHECK(mirror_menu_x(W - 1, 200, W) == W - 204);
+}
+
+/**
  * Drive a window in Arabic.
  * @return (int)
  */
@@ -214,6 +232,7 @@ int main(void) {
         win_open(w, S("https://a.example/"), true, -1);
     settle(w);
     pictures();
+    popups();
     CHECK(app.prof.set.sidebar);
     app.prof.set.sidebar = false;
     settle(w);

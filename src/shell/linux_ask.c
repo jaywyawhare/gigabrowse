@@ -190,9 +190,9 @@ static void layout_menu(void) {
     }
     width      = MIN(width + ICON_W + 24, MIN(440, w->w - 8));
     f32 height = MIN(pop.tall + 2 * MENU_PAD, w->h - 8);
-    f32 x      = pop.x + width > w->w - 4 ? pop.x - width : pop.x;
+    f32 x      = mirror_menu_x(pop.x, width, w->w);
     f32 y      = pop.y + height > w->h - 4 ? w->h - 4 - height : pop.y;
-    pop.r      = (Rect){snap(MAX(4, x), w->dpr), snap(MAX(4, y), w->dpr), width, height};
+    pop.r      = (Rect){snap(x, w->dpr), snap(MAX(4, y), w->dpr), width, height};
     pop.scroll = CLAMP(pop.scroll, 0, MAX(0, pop.tall + 2 * MENU_PAD - height));
 }
 
@@ -283,6 +283,7 @@ static void step_item(int from, int by) {
  * @return (void)
  */
 static void menu_key(const KeyIn* k) {
+    const int vk = mirror_key(k->vk);
     if (k->vk == 125 || k->vk == 48)
         step_item(pop.sel < 0 ? pop.n - 1 : pop.sel, k->m.shift && k->vk == 48 ? -1 : 1);
     else if (k->vk == 126)
@@ -291,7 +292,7 @@ static void menu_key(const KeyIn* k) {
         step_item(pop.n - 1, 1);
     else if (k->vk == 119)
         step_item(0, -1);
-    else if (k->vk == 53 || k->vk == 109 || k->vk == 123)
+    else if (k->vk == 53 || k->vk == 109 || vk == 123)
         finish(0);
     else if ((k->vk == 36 || k->vk == 76 || k->vk == 49) && pop.sel >= 0)
         finish(pop.items[pop.sel].id);
@@ -317,6 +318,7 @@ static void paint_menu(Canvas* c, const Theme* t) {
     paint_card(c, t, pop.r, 9, 1 / pop.w->dpr);
     canvas_save(c);
     canvas_clip_rect(c, grow(pop.r, -1));
+    mirror_canvas_in(c, pop.r);
     for (int i = 0; i < pop.n; i++) {
         const MenuItem* it = &pop.items[i];
         Rect r             = item_rect(i);
