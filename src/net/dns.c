@@ -479,7 +479,7 @@ void dns_answered(Net* n, Str key, const DnsAnswer* r) {
     e->err     = r->err;
     e->expires = e->stale ? 0 : now_ms() + (r->n ? r->ttl_ms : DNS_NEG_TTL);
     e->stale   = false;
-    if (r->alt_late) {
+    if (r->alt_late && e->ech.n) {
         e->nalt = 0;
         e->h3   = false;
     } else if (!r->rr_unknown)

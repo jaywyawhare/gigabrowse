@@ -18,7 +18,7 @@ static atomic_int asked[4];
 static atomic_int mode;
 static Buf ech_list;
 
-enum { WELL, BROKEN, SILENT, GARBAGE, KEYS_SLOW, KEYS_LOST };
+enum { WELL, BROKEN, SILENT, GARBAGE, KEYS_SLOW, KEYS_LOST, ENDPOINT_STUCK };
 
 /**
  * Find nothing, and count, in the place of the function of the system.
@@ -155,6 +155,8 @@ static void put_service(Str name, Buf* rr) {
         buf_put(rr, "\3svc\6target\7example\0", 20);
     else if (str_eq(name, S("dead.hidden.example")))
         buf_put(rr, "\4dead\6target\7example\0", 21);
+    else if (str_eq(name, S("late.hidden.example")))
+        buf_put(rr, "\4late\6target\7example\0", 21);
     else if (str_eq(name, S("void.hidden.example")))
         buf_put(rr, "\4void\7missing\7example\0", 22);
     else
@@ -170,13 +172,22 @@ static void put_service(Str name, Buf* rr) {
 }
 
 /**
+ * Tell for how long records hold: shortly where a test waits for them to run out.
+ * @return (int) seconds
+ */
+static int record_ttl(void) {
+    int how = atomic_load(&mode);
+    return how == KEYS_SLOW || how == ENDPOINT_STUCK ? 1 : 60;
+}
+
+/**
  * Write the answer to a question of the stand-in name server.
  * @param q (Str)
  * @param o (Buf*)
  * @return (void)
  */
 static void answer(Str q, Buf* o) {
-    int ttl  = atomic_load(&mode) == KEYS_SLOW ? 1 : 60;
+    int ttl  = record_ttl();
     Buf name = {0}, rr = {0};
     int type  = read_question(q, &name);
     bool none = str_ends(buf_str(&name), S("missing.example"));
@@ -214,6 +225,30 @@ static void answer(Str q, Buf* o) {
 }
 
 /**
+ * Delay or lose the answer to a question, as the mode says.
+ * @param p (Peer*)
+ * @param how (int) the mode
+ * @param q (Str) the question
+ * @return (int) the way to answer
+ */
+static int hold_back(Peer* p, int how, Str q) {
+    Buf name  = {0};
+    int type  = read_question(q, &name);
+    bool keys = (how == KEYS_SLOW || how == KEYS_LOST) && type == HTTPS;
+    bool late = str_eq(buf_str(&name), S("late.target.example"));
+    buf_free(&name);
+    while (how == ENDPOINT_STUCK && late && atomic_load(&mode) == how && !atomic_load(&p->s->stop))
+        usleep(10000);
+    if (keys && how == KEYS_LOST) {
+        atomic_fetch_add(&asked[2], 1);
+        how = BROKEN;
+    }
+    if (keys && how == KEYS_SLOW)
+        usleep(1200000);
+    return how;
+}
+
+/**
  * Be a name server.
  * @param p (Peer*)
  * @return (void)
@@ -228,17 +263,8 @@ static void serve_names(Peer* p) {
         SCHECK(r.h.h.n == 5);
         SCHECK(!headers_get(&r.h.h, S("Cookie")).n && !headers_get(&r.h.h, S("User-Agent")).n);
         SCHECK(str_eq(headers_get(&r.h.h, S("Content-Type")), S("application/dns-message")));
-        Buf name  = {0};
-        bool keys = (how == KEYS_SLOW || how == KEYS_LOST) &&
-                    read_question(buf_str(&r.body), &name) == HTTPS;
-        buf_free(&name);
-        if (keys && how == KEYS_LOST) {
-            atomic_fetch_add(&asked[2], 1);
-            how = BROKEN;
-        }
-        if (keys && how == KEYS_SLOW)
-            usleep(1200000);
-        if (how == WELL || how == KEYS_SLOW || how == KEYS_LOST)
+        how = hold_back(p, how, buf_str(&r.body));
+        if (how == WELL || how == KEYS_SLOW || how == KEYS_LOST || how == ENDPOINT_STUCK)
             answer(buf_str(&r.body), &body);
         else if (how == GARBAGE)
             for (int i = 0; i < 300; i++)
@@ -630,6 +656,60 @@ static void test_alias_fails(Net* n, const Cert* ca) {
     cert_free(&wrong);
 }
 
+/**
+ * Count the hellos that reach a site (SSL_CTX_set_client_hello_cb).
+ * @param s (SSL*)
+ * @param alert (int*)
+ * @param arg (void*) atomic_int
+ * @return (int)
+ */
+static int note_hello(SSL* s, int* alert, void* arg) {
+    atomic_fetch_add((atomic_int*)arg, 1);
+    return SSL_CLIENT_HELLO_SUCCESS;
+}
+
+/**
+ * Check that a lookup of an endpoint that never ends holds a site up no longer than for keys, and
+ * that its own addresses then get the keys known before, or the record's where none were.
+ * @param n (Net*)
+ * @param ca (const Cert*)
+ * @return (void)
+ */
+static void test_late_endpoint(Net* n, const Cert* ca) {
+    Cert cert           = make_cert("l", "DNS:late.hidden.example", ca, -3600, 3600);
+    OSSL_ECHSTORE* keys = make_keys(&ech_list);
+    OSSL_ECHSTORE* other;
+    SSL_CTX* ctx      = srv_ctx(&cert, NULL);
+    Str url           = S("https://late.hidden.example/resp?body=hidden&h=Connection:close");
+    atomic_int hellos = 0;
+    Srv s;
+    SSL_CTX_set1_echstore(ctx, keys);
+    SSL_CTX_set_client_hello_cb(ctx, note_hello, &hellos);
+    srv_start(&s, serve_hidden, ctx);
+    atomic_store(&port_443, s.port);
+    net_clear_data(n, true, false);
+    atomic_store(&mode, ENDPOINT_STUCK);
+    for (int i = 0; i < 2; i++) {
+        if (i) {
+            os_sleep(10500);
+            buf_free(&ech_list);
+            other = make_keys(&ech_list);
+        }
+        atomic_store(&hellos, 0);
+        f64 from = now_ms();
+        load_named(n, url);
+        f64 took = now_ms() - from;
+        CHECK(took > 1500 && took < 4000 && atomic_load(&hellos) == 1);
+    }
+    atomic_store(&mode, WELL);
+    os_sleep(100);
+    srv_stop(&s);
+    SSL_CTX_free(ctx);
+    OSSL_ECHSTORE_free(keys);
+    OSSL_ECHSTORE_free(other);
+    cert_free(&cert);
+}
+
 static atomic_int readable;
 
 /**
@@ -800,6 +880,8 @@ int main(void) {
         test_dead_endpoint(n, &ca);
         buf_free(&ech_list);
         test_alias_fails(n, &ca);
+        buf_free(&ech_list);
+        test_late_endpoint(n, &ca);
     }
     for (int i = 0; i < 4; i++)
         atomic_store(&asked[i], 0);

@@ -507,10 +507,11 @@ static void conclude(Net* n, struct DohAsk* a) {
     bool heard = false, alt_heard = false, pending = a->pick.alias[0] || !a->rr_heard;
     size_t k = addresses(a, 0, all, &heard), m = 0;
     Str ech = buf_str(&a->pick.ech);
-    bool h3 = a->pick.h3;
+    bool h3 = a->pick.h3, late = false;
     if (a->moved) {
         m = addresses(a, 3, alt, &alt_heard);
         h3 &= m > 0;
+        late = !m && !(a->part[3].over && a->part[4].over);
     }
     dns_answered(n, a->key,
                  &(DnsAnswer){.a          = all,
@@ -523,7 +524,8 @@ static void conclude(Net* n, struct DohAsk* a) {
                               .alt        = alt,
                               .nalt       = m,
                               .alt_port   = a->pick.to,
-                              .rr_unknown = pending});
+                              .rr_unknown = pending,
+                              .alt_late   = late});
 }
 
 /**

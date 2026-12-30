@@ -35,7 +35,7 @@ Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_shor
   - A server with other keys sends new ones. A server that does not take part at all is refused, unless its certificate also covers the public name that the keys give: then it has turned the feature off, and the name is sent readable for up to an hour, as the standard says.
 - Still readable with keys: the server's address, the public name, times and amounts. A server limited to TLS 1.2 is one that does not take part.
 - HTTPS records are followed as RFC 9460 says: for another port than 443 the one at `_port._https.name` is asked for, an alias leads on (eight at most), and a record with keys or HTTP/3 that names another endpoint leads the connection there. The certificate is still checked for the site's name. A named endpoint with neither keys nor HTTP/3 is ignored.
-- Where the named endpoint has no address, only a local name, or does not come to a working connection (within 8 seconds), the site's own addresses are used on the same port, for five minutes. Keys from the record are offered there too: a site that cannot use them does not open, as above.
+- Where the named endpoint has no address, only a local name, or does not come to a working connection (within 8 seconds), the site's own addresses are used on the same port, for five minutes. Keys from the record are offered there too: a site that cannot use them does not open, as above. Where the endpoint's address is only late (encrypted DNS: 2 seconds after the site's), keys known before are kept instead.
 - A readable name still shows:
   - behind a proxy (it is told the name) and in calls;
   - where the DNS publishes no keys, or the record with them asks for a port that browsers block;
