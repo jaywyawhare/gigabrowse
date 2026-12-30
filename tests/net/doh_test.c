@@ -8,10 +8,12 @@
 #include <openssl/ech.h>
 #include <signal.h>
 #include <sys/syscall.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 enum { A = 1, AAAA = 28, HTTPS = 65, OPT = 41 };
 
+static atomic_int sent_named, sent_covered;
 static atomic_int system_asked, carried, port_443, port_shut, stalls, shuts;
 static int stuck[2];
 static atomic_int asked[4];
@@ -75,6 +77,22 @@ int connect(int fd, const struct sockaddr* a, socklen_t n) {
 #else
     return (int)syscall(SYS_connect, fd, a, n);
 #endif
+}
+
+/**
+ * Write, and count the writes that show the name of the late site or its public name in the clear.
+ * @param fd (int)
+ * @param p (const void*)
+ * @param n (size_t)
+ * @return (ssize_t)
+ */
+ssize_t write(int fd, const void* p, size_t n) {
+    Str s = str_n(p, n);
+    if (str_find(s, S("late.hidden.example")) >= 0)
+        atomic_fetch_add(&sent_named, 1);
+    if (str_find(s, S("cover.test")) >= 0)
+        atomic_fetch_add(&sent_covered, 1);
+    return writev(fd, &(struct iovec){(void*)p, n}, 1);
 }
 
 /**
@@ -670,13 +688,14 @@ static int note_hello(SSL* s, int* alert, void* arg) {
 
 /**
  * Check that a lookup of an endpoint that never ends holds a site up no longer than for keys, and
- * that its own addresses then get the keys known before, or the record's where none were.
+ * that its own addresses then get the keys known before, or the record's where none were; once
+ * the site drops the known ones, one more hello gets its new keys, and they stay.
  * @param n (Net*)
  * @param ca (const Cert*)
  * @return (void)
  */
 static void test_late_endpoint(Net* n, const Cert* ca) {
-    Cert cert           = make_cert("l", "DNS:late.hidden.example", ca, -3600, 3600);
+    Cert cert           = make_cert("l", "DNS:late.hidden.example,DNS:cover.test", ca, -3600, 3600);
     OSSL_ECHSTORE* keys = make_keys(&ech_list);
     OSSL_ECHSTORE* other;
     SSL_CTX* ctx      = srv_ctx(&cert, NULL);
@@ -689,18 +708,23 @@ static void test_late_endpoint(Net* n, const Cert* ca) {
     atomic_store(&port_443, s.port);
     net_clear_data(n, true, false);
     atomic_store(&mode, ENDPOINT_STUCK);
-    for (int i = 0; i < 2; i++) {
-        if (i) {
+    atomic_store(&sent_named, 0);
+    atomic_store(&sent_covered, 0);
+    for (int i = 0; i < 4; i++) {
+        if (i == 1) {
             os_sleep(10500);
             buf_free(&ech_list);
             other = make_keys(&ech_list);
-        }
+        } else if (i == 2)
+            SSL_CTX_set1_echstore(ctx, other);
         atomic_store(&hellos, 0);
         f64 from = now_ms();
         load_named(n, url);
         f64 took = now_ms() - from;
-        CHECK(took > 1500 && took < 4000 && atomic_load(&hellos) == 1);
+        CHECK(i < 2 ? took > 1500 && took < 4000 : took < 4000);
+        CHECK(atomic_load(&hellos) == (i == 2 ? 2 : 1));
     }
+    CHECK(!atomic_load(&sent_named) && atomic_load(&sent_covered) >= 5);
     atomic_store(&mode, WELL);
     os_sleep(100);
     srv_stop(&s);
