@@ -57,6 +57,8 @@ typedef struct JitCall {
 
 extern int jit_threshold;
 extern u32 jit_window;
+extern _Thread_local int jit_melts;
+extern _Thread_local u32 jit_melted;
 
 bool jit_mem_init(void);
 u8* jit_mem_new(const u32* code, u32 nwords);

@@ -1147,7 +1147,7 @@ bool jflow_build(JitFlow* f, FnCode* c) {
         return false;
     if (c->jit_tries < JIT_INLINES)
         jinline_calls(f);
-    if (c->jit_tries < JIT_MELTS)
+    if (c->jit_tries < jit_melts)
         jmelt_objects(f);
     f->nwindow = f->nregs;
     if (c->jit_tries < JIT_PINS)

@@ -700,21 +700,23 @@ void jmelt_objects(JitFlow* f) {
         return;
     JitFlow plain;
     jflow_lives(&plain, f->c);
-    m.plain     = &plain;
-    m.moved     = xcalloc(f->nbc + 1, 4);
-    bool melted = false;
+    m.plain    = &plain;
+    m.moved    = xcalloc(f->nbc + 1, 4);
+    u32 melted = 0;
     for (u32 pc = 0; pc < f->nbc;) {
         u32 next = group_end(f, pc), end = melt_stretch(&m, pc, next);
         if (end) {
-            melted      = true;
+            melted++;
             m.moved[pc] = m.start;
         } else
             copy_group(&m, pc, next);
         pc = end ? end : next;
     }
     m.moved[f->nbc] = (u32)m.out.n;
-    if (melted && m.out.n <= JIT_MAX_UNITS)
+    if (melted && m.out.n <= JIT_MAX_UNITS) {
         install(&m);
+        jit_melted += melted;
+    }
     vec_free(&m.out);
     vec_free(&m.origin);
     vec_free(&m.jumps);

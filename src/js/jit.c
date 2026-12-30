@@ -2,6 +2,8 @@
 
 int jit_threshold;
 u32 jit_window;
+_Thread_local int jit_melts = JIT_MELTS;
+_Thread_local u32 jit_melted;
 JitExit (*jit_enter)(JSRuntime* rt, void* code, JSValue v);
 
 static u8* g_exit;
