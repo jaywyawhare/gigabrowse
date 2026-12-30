@@ -40,7 +40,13 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_program[1000];
 static SbProcess* g_spare[SB_KINDS][SPARES_MAX];
 static int g_nspare[SB_KINDS];
-static bool g_starting[SB_KINDS];
+static int g_starting[SB_KINDS];
+static u64 g_cool_gen[SB_KINDS];
+
+typedef struct SpareJob {
+    SbKind kind;
+    u64 gen;
+} SpareJob;
 
 /**
  * Start children from this program instead of the one beside the browser.
@@ -236,41 +242,51 @@ SbProcess* sandbox_start_ready(SbKind kind) {
 }
 
 /**
- * Thread that makes spare children of a kind until there are enough.
+ * Thread that makes one spare child of a kind in parallel with other warmers.
  * @param arg (void*)
  * @return (void*)
  */
-static void* make_spares(void* arg) {
-    const SbKind kind = (SbKind)(intptr_t)arg;
-    SbProcess* p      = NULL;
+static void* make_spare(void* arg) {
+    SpareJob* j       = arg;
+    const SbKind kind = j->kind;
+    const u64 gen     = j->gen;
+    free(j);
     pthread_mutex_lock(&g_lock);
-    while (g_starting[kind] && g_nspare[kind] < spares_wanted[kind]) {
-        pthread_mutex_unlock(&g_lock);
-        p = sandbox_start_ready(kind);
-        pthread_mutex_lock(&g_lock);
-        if (!p || !g_starting[kind])
-            break;
-        g_spare[kind][g_nspare[kind]++] = p;
-        p                               = NULL;
+    const bool stale = g_cool_gen[kind] != gen;
+    pthread_mutex_unlock(&g_lock);
+    if (stale)
+        return NULL;
+    SbProcess* p = sandbox_start_ready(kind);
+    pthread_mutex_lock(&g_lock);
+    if (g_cool_gen[kind] == gen) {
+        g_starting[kind]--;
+        if (p && g_nspare[kind] < spares_wanted[kind]) {
+            g_spare[kind][g_nspare[kind]++] = p;
+            p                               = NULL;
+        }
     }
-    g_starting[kind] = false;
     pthread_mutex_unlock(&g_lock);
     sandbox_end(p);
     return NULL;
 }
 
 /**
- * See to it that spare children of a kind are there soon.
+ * See to it that spare children of a kind are there soon, starting missing ones in parallel.
  * @param kind (SbKind)
  * @return (void)
  */
 void sandbox_warm(SbKind kind) {
-    pthread_t t;
     pthread_mutex_lock(&g_lock);
-    if (g_nspare[kind] < spares_wanted[kind] && !g_starting[kind] &&
-        !pthread_create(&t, NULL, make_spares, (void*)(intptr_t)kind)) {
+    while (g_nspare[kind] + g_starting[kind] < spares_wanted[kind]) {
+        SpareJob* j = xmalloc(sizeof *j);
+        *j          = (SpareJob){.kind = kind, .gen = g_cool_gen[kind]};
+        pthread_t t;
+        if (pthread_create(&t, NULL, make_spare, j)) {
+            free(j);
+            break;
+        }
         pthread_detach(t);
-        g_starting[kind] = true;
+        g_starting[kind]++;
     }
     pthread_mutex_unlock(&g_lock);
 }
@@ -312,7 +328,8 @@ SbProcess* sandbox_take(SbKind kind) {
 void sandbox_cool(void) {
     for (int i = 0; i < SB_KINDS; i++) {
         pthread_mutex_lock(&g_lock);
-        g_starting[i] = false;
+        g_cool_gen[i]++;
+        g_starting[i] = 0;
         pthread_mutex_unlock(&g_lock);
         for (SbProcess* p; (p = take_spare((SbKind)i));)
             sandbox_end(p);
