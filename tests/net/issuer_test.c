@@ -112,9 +112,10 @@ static void visit(const Case* t, const Cert* root, const Cert* other, const Srv*
  * Tell which address the certificates of a server name for the issuer that they lack.
  * @param certs (X509* const*) that of the server first
  * @param n (size_t)
+ * @param host (const char*)
  * @return (bool) true: that of the last one in the chain
  */
-static bool names_issuer(X509* const* certs, size_t n) {
+static bool names_issuer(X509* const* certs, size_t n, const char* host) {
     Str chain[4];
     Buf url = {0};
     for (size_t i = 0; i < n; i++) {
@@ -122,7 +123,7 @@ static bool names_issuer(X509* const* certs, size_t n) {
         const int len = i2d_X509(certs[i], &der);
         chain[i]      = str_n((char*)der, (size_t)len);
     }
-    const bool found = issuer_named(chain, n, "site.test", &url);
+    const bool found = issuer_named(chain, n, host, &url);
     for (size_t i = 0; i < n; i++)
         OPENSSL_free((void*)chain[i].p);
     buf_free(&url);
@@ -145,18 +146,22 @@ static void test_chains(const Cert* root, const Cert* other) {
     X509_sign(mid.x, root->key, EVP_sha256());
     add_ext(leaf.x, mid.x, NID_info_access, aia);
     X509_sign(leaf.x, mid.key, EVP_sha256());
-    CHECK(names_issuer((X509*[]){leaf.x}, 1));
-    CHECK(names_issuer((X509*[]){leaf.x, twin.x, mid.x}, 3));
-    CHECK(!names_issuer((X509*[]){leaf.x, twin.x}, 2));
+    CHECK(names_issuer((X509*[]){leaf.x}, 1, "site.test"));
+    CHECK(names_issuer((X509*[]){leaf.x}, 1, "site.test."));
+    CHECK(names_issuer((X509*[]){leaf.x}, 1, "SITE.test."));
+    CHECK(!names_issuer((X509*[]){leaf.x}, 1, "other.test."));
+    CHECK(!names_issuer((X509*[]){leaf.x}, 1, "site.test.."));
+    CHECK(names_issuer((X509*[]){leaf.x, twin.x, mid.x}, 3, "site.test"));
+    CHECK(!names_issuer((X509*[]){leaf.x, twin.x}, 2, "site.test"));
     X509_sign(leaf.x, other->key, EVP_sha256());
-    CHECK(names_issuer((X509*[]){leaf.x}, 1));
-    CHECK(!names_issuer((X509*[]){leaf.x, mid.x}, 2));
+    CHECK(names_issuer((X509*[]){leaf.x}, 1, "site.test"));
+    CHECK(!names_issuer((X509*[]){leaf.x, mid.x}, 2, "site.test"));
     X509_sign(leaf.x, mid.key, EVP_sha256());
     X509_EXTENSION_free(
         X509_delete_ext(mid.x, X509_get_ext_by_NID(mid.x, NID_basic_constraints, -1)));
     X509_sign(mid.x, root->key, EVP_sha256());
     CHECK(X509_check_ca(mid.x) > 1);
-    CHECK(!names_issuer((X509*[]){leaf.x, mid.x}, 2));
+    CHECK(!names_issuer((X509*[]){leaf.x, mid.x}, 2, "site.test"));
     cert_free(&leaf);
     cert_free(&twin);
     cert_free(&mid);

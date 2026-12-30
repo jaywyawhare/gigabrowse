@@ -309,8 +309,6 @@ static void test_named(void) {
     IpcIncoming in;
     show(n);
     refused(n, "secret.t.example");
-    refused(n, "LINK.T.EXAMPLE");
-    refused(n, "link.t.example.");
     ask(2, "link.t.example");
     CHECK(hear(n, WM_WAY, &in, 5000) && ((const WmWay*)in.body)->id == 2);
     CHECK(atomic_load(&script_asked) == 1);
@@ -320,9 +318,36 @@ static void test_named(void) {
     for (u64 i = 0; i < 16; i++)
         CHECK(hear(n, WM_WAY, &in, 5000) && ((const WmWay*)in.body)->id == 10 + i);
     CHECK(!hear(n, WM_WAY, &in, 500));
-    CHECK(net_ways_refused(n) == 3 + 24);
+    CHECK(net_ways_refused(n) == 1 + 24);
     net_free(n);
     atomic_store(&g_frozen, 0);
+}
+
+/**
+ * Check that the script is asked about a host.
+ * @param n (Net*)
+ * @param id (u64)
+ * @param host (const char*)
+ * @return (void)
+ */
+static void answered(Net* n, u64 id, const char* host) {
+    IpcIncoming in;
+    ask(id, host);
+    CHECK(hear(n, WM_WAY, &in, 5000) && ((const WmWay*)in.body)->id == id);
+}
+
+/**
+ * Check that a named host is found in upper case and with one dot at its end, and no other.
+ * @return (void)
+ */
+static void test_forms(void) {
+    Net* n = begin();
+    show(n);
+    refused(n, "other.t.example.");
+    refused(n, "link.t.example..");
+    answered(n, 1, "link.t.example.");
+    answered(n, 2, "LINK.T.EXAMPLE");
+    net_free(n);
 }
 
 /**
@@ -364,6 +389,14 @@ static void test_forged(void) {
     CHECK(hear(n, WM_WAY, &in, 5000) && ((const WmWay*)in.body)->id == 3);
     cert_free(&bare);
 
+    Cert dot = make_cert("leaf", "DNS:site.t.example", &mid, -3600, 3600);
+    point(&dot, "http://dot.t.example.:81/c", &root);
+    send_chain(n, "site.t.example..", (const Cert*[]){&dot}, 1);
+    refused(n, "dot.t.example");
+    send_chain(n, "site.t.example.", (const Cert*[]){&dot}, 1);
+    answered(n, 4, "dot.t.example");
+    cert_free(&dot);
+
     Cert tls = make_cert("tls", "DNS:site.t.example", &root, -3600, 3600);
     point(&tls, "https://tls.t.example:81/c", &root);
     send_chain(n, "site.t.example", (const Cert*[]){&tls}, 1);
@@ -374,19 +407,6 @@ static void test_forged(void) {
     cert_free(&self);
     cert_free(&root);
     net_free(n);
-}
-
-/**
- * Check that the script is asked about a host.
- * @param n (Net*)
- * @param id (u64)
- * @param host (const char*)
- * @return (void)
- */
-static void answered(Net* n, u64 id, const char* host) {
-    IpcIncoming in;
-    ask(id, host);
-    CHECK(hear(n, WM_WAY, &in, 5000) && ((const WmWay*)in.body)->id == id);
 }
 
 /**
@@ -406,8 +426,9 @@ static void test_crowd(void) {
     answered(n, 2, "h79.evil.example");
     answered(n, 3, "h76.evil.example");
     refused(n, "h75.evil.example");
-    for (int i = 0; i < 6; i++)
-        name(n, "www.same.example", "a.same.example");
+    const char* same[] = {"a.same.example", "a.same.example.", "A.SAME.EXAMPLE"};
+    for (size_t i = 0; i < 6; i++)
+        name(n, "www.same.example", same[i % ARRAY_LEN(same)]);
     name(n, "www.same.example", "b.same.example");
     name(n, "www.same.example", "c.same.example");
     name(n, "www.same.example", "d.same.example");
@@ -506,6 +527,7 @@ int main(void) {
     net_use_process(&how);
     net_use_scripts(&scripts);
     test_named();
+    test_forms();
     test_forged();
     test_crowd();
     test_gone();

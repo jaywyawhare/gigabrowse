@@ -115,8 +115,10 @@ static void parse_chain(const Str* chain, size_t n, STACK_OF(X509) * out) {
  * @return (X509*) borrowed; NULL unless it is for the host, every link holds and the last has a gap
  */
 static X509* at_gap(STACK_OF(X509) * sent, const char* host) {
-    X509* at = sk_X509_num(sent) ? sk_X509_value(sent, 0) : NULL;
-    if (at && X509_check_host(at, host, 0, X509_CHECK_FLAG_NEVER_CHECK_SUBJECT, NULL) != 1 &&
+    X509* at   = sk_X509_num(sent) ? sk_X509_value(sent, 0) : NULL;
+    size_t len = strlen(host);
+    len -= len && host[len - 1] == '.';
+    if (at && X509_check_host(at, host, len, X509_CHECK_FLAG_NEVER_CHECK_SUBJECT, NULL) != 1 &&
         X509_check_ip_asc(at, host, 0) != 1)
         return NULL;
     for (int i = 0; at && i < WALK_MOST; i++) {

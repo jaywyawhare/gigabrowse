@@ -548,6 +548,16 @@ static Named* named_slot(struct Wire* w, Str by, Str host, int port) {
 }
 
 /**
+ * Drop the one dot that may end a host.
+ * @param host (Str)
+ * @return (Str) a part of it
+ */
+static Str undotted(Str host) {
+    host.n -= host.n && host.p[host.n - 1] == '.';
+    return host;
+}
+
+/**
  * Keep the host that a certificate names as the place where its issuer's can be had.
  * @param w (struct Wire*)
  * @param server (Str) that showed the certificate
@@ -562,13 +572,14 @@ static void way_name(struct Wire* w, Str server, Str url) {
         url_free(&u);
         return;
     }
-    const Str domain = psl_registrable_domain(server);
-    const Str by     = domain.n ? domain : server;
+    const Str domain = psl_registrable_domain(undotted(server));
+    const Str by     = domain.n ? domain : undotted(server);
+    const Str host   = undotted(u.host);
     const int port   = u.port >= 0 ? u.port : 80;
-    Named* a         = named_slot(w, by, u.host, port);
+    Named* a         = named_slot(w, by, host, port);
     str_free(&a->by);
     str_free(&a->host);
-    *a = (Named){str_own(by), str_own(u.host), port, now_ms() + 2 * ISSUER_ASK_MS};
+    *a = (Named){str_own(by), str_own(host), port, now_ms() + 2 * ISSUER_ASK_MS};
     url_free(&u);
 }
 
@@ -582,7 +593,7 @@ static void way_name(struct Wire* w, Str server, Str url) {
 static bool way_named(const struct Wire* w, Str host, u32 port) {
     for (size_t i = 0; i < WAYS_NAMED; i++)
         if (w->named[i].until > now_ms() && (u32)w->named[i].port == port &&
-            str_eq(w->named[i].host, host))
+            str_ieq(w->named[i].host, undotted(host)))
             return true;
     return false;
 }
