@@ -125,8 +125,7 @@ static Str run_with(size_t i, int threshold, int melts, Arena* a) {
 }
 
 /**
- * Compare each program interpreted, compiled with melting and compiled without, and see that
- * melting did happen.
+ * Compare each program interpreted and compiled with and without melting, and see it melted.
  * @return (int)
  */
 int main(void) {

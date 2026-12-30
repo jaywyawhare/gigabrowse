@@ -625,8 +625,7 @@ static int note_shut(SSL* s, int* alert, void* arg) {
 }
 
 /**
- * Check that a site loads from its own addresses when the endpoint of its alias never answers the
- * connection, or fails the handshake with garbage or with a certificate for another name.
+ * Check that a site loads from its own addresses when its alias's endpoint cannot be used.
  * @param n (Net*)
  * @param ca (const Cert*)
  * @return (void)
@@ -687,9 +686,7 @@ static int note_hello(SSL* s, int* alert, void* arg) {
 }
 
 /**
- * Check that a lookup of an endpoint that never ends holds a site up no longer than for keys, and
- * that its own addresses then get the keys known before, or the record's where none were; once
- * the site drops the known ones, one more hello gets its new keys, and they stay.
+ * Check that a hung endpoint lookup delays a site only as for keys, and which keys it gets.
  * @param n (Net*)
  * @param ca (const Cert*)
  * @return (void)

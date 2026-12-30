@@ -131,8 +131,7 @@ static bool names_issuer(X509* const* certs, size_t n, const char* host) {
 }
 
 /**
- * Check which chains name an address. A certificate that comes alone is taken at its word, also
- * when its signature is not that of its issuer: without the key of the issuer nobody can tell.
+ * Check which chains name an address; a lone certificate is taken at its word.
  * @param root (const Cert*)
  * @param other (const Cert*)
  * @return (void)

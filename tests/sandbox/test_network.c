@@ -743,8 +743,7 @@ static NetFetch near(Str url) {
 }
 
 /**
- * Only a name that the process cannot find is looked up here, once for each site, and it goes to
- * that address.
+ * Check that only a name the process cannot find is looked up here, once a site, and used.
  * @param s (Srv*)
  * @return (void)
  */

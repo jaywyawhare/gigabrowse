@@ -93,8 +93,7 @@ f32 mirror_menu_x(f32 at, f32 width, f32 wide) {
 }
 
 /**
- * Return how far the text of a field starts from its left edge: at the other end, from right to
- * left.
+ * Return how far a field's text starts from its left edge; right to left, at the other end.
  * @param box (Rect) of the text
  * @param full (f32) width of the text
  * @return (f32)

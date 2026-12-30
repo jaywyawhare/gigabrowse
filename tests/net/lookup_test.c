@@ -58,8 +58,7 @@ int clock_gettime(clockid_t id, struct timespec* t) {
 #endif
 
 /**
- * Find every name on this machine, in the place of the function of the system; the name of the
- * other endpoint takes long while stuck.
+ * Stand in for the system's lookup: all names are local, and edge.* is slow while stuck.
  * @param host (const char*)
  * @param service (const char*)
  * @param hints (const struct addrinfo*)

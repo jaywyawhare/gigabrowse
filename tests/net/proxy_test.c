@@ -567,8 +567,7 @@ static void test_issuer(Str how, const Cert* ca) {
 
 #ifdef __APPLE__
 /**
- * Check that for a server that is reached directly, the certificate is asked for the way that
- * the settings name for its own host.
+ * Check that a direct server's certificate is asked for as set for the certificate's host.
  * @param ca (const Cert*)
  * @return (void)
  */
@@ -595,8 +594,7 @@ static void test_issuer_direct(const Cert* ca) {
 }
 
 /**
- * Check that the certificate of a server behind a proxy is fetched through it, whatever the
- * settings say about the host that the certificate is on.
+ * Check that a proxied server's certificate is fetched through the proxy, despite settings.
  * @param ca (const Cert*)
  * @return (void)
  */

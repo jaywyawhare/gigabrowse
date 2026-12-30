@@ -317,8 +317,7 @@ static void deliver(Conn* c, const DnsEnt* e) {
 static void take_rr(void* ud, Str data) { https_pick_add(&((DnsJob*)ud)->pick, data); }
 
 /**
- * Wait for the HTTPS record on a helper thread, follow its aliases and look up its endpoint. A held
- * lookup gets HTTPS_RR_WAIT for all of that.
+ * Follow the HTTPS record to its endpoint on a helper thread, within HTTPS_RR_WAIT if held.
  * @param j (Job*)
  * @return (void)
  */

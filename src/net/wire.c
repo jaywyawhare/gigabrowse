@@ -513,8 +513,7 @@ static size_t names_held(const struct Wire* w, Str by, f64 now) {
 }
 
 /**
- * Choose where a name goes: over itself, over the oldest of its domain once that has its share,
- * where none is, or over the oldest of the domain that holds most.
+ * Choose a name's slot: its own, its full domain's oldest, a free one or the crowd's oldest.
  * @param w (struct Wire*)
  * @param by (Str) domain of the server that showed the certificate
  * @param host (Str)
