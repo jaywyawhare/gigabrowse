@@ -93,8 +93,7 @@ static bool speaks_one(Str list, bool* h3) {
 }
 
 /**
- * Read an HTTPS record (RFC 9460): an alias, or which ECHConfigList it gives for connections to the
- * origin's port, whether HTTP/3 is spoken and at which name.
+ * Read an HTTPS record (RFC 9460): an alias, or the keys, port, HTTP/3 and name of an endpoint.
  * @param rr (Str) its data; borrowed by out
  * @param port (int) of the origin
  * @param out (HttpsRecord*) priority 0 is an alias to target
@@ -103,9 +102,10 @@ static bool speaks_one(Str list, bool* h3) {
 bool https_rr_read(Str rr, int port, HttpsRecord* out) {
     bool no_default = false, alpn = false;
     u32 key, len, number;
-    i64 last = -1;
-    out->ech = (Str){0};
-    out->h3  = false;
+    i64 last  = -1;
+    out->ech  = (Str){0};
+    out->h3   = false;
+    out->port = 0;
     if (!take16(&rr, &out->priority) || !take_target(&rr, out->target))
         return false;
     if (!out->priority)
@@ -121,8 +121,13 @@ bool https_rr_read(Str rr, int port, HttpsRecord* out) {
             alpn = speaks_one(v, &out->h3);
         if (key == KEY_NO_DEFAULT_ALPN)
             no_default = true;
-        if (key == KEY_PORT && (!take16(&v, &number) || (int)number != port))
-            return false;
+        if (key == KEY_PORT) {
+            if (v.n != 2 || !take16(&v, &number))
+                return false;
+            if (!number || ((int)number != port && port_blocked(&(Url){.port = (int)number})))
+                return false;
+            out->port = (int)number == port ? 0 : (int)number;
+        }
         if (key == KEY_ECH)
             out->ech = v;
     }
@@ -159,7 +164,7 @@ void https_pick_add(HttpsPick* p, Str rr) {
         memcpy(p->alias, r.target, sizeof p->alias);
         return;
     }
-    bool same = p->got && str_ieq(str_c(p->target), str_c(r.target));
+    bool same = p->got && p->to == r.port && str_ieq(str_c(p->target), str_c(r.target));
     bool better =
         !p->got || (r.ech.n && !p->ech.n) || (!r.ech.n == !p->ech.n && r.priority < p->priority);
     if (!better) {
@@ -168,6 +173,7 @@ void https_pick_add(HttpsPick* p, Str rr) {
     }
     p->h3       = (same && p->h3) || r.h3;
     p->got      = true;
+    p->to       = r.port;
     p->priority = r.priority;
     memcpy(p->target, r.target, sizeof p->target);
     p->ech.n = 0;
@@ -183,6 +189,7 @@ bool https_pick_follow(HttpsPick* p) {
     if (!p->alias[0])
         return false;
     p->got = p->h3 = false;
+    p->to          = 0;
     p->ech.n       = 0;
     p->target[0]   = 0;
     if (p->hops >= HTTPS_HOPS)
@@ -194,7 +201,7 @@ bool https_pick_follow(HttpsPick* p) {
 }
 
 /**
- * Tell whether the chosen endpoint has another name than the origin.
+ * Tell whether the chosen endpoint has another name or port than the origin.
  * @param p (const HttpsPick*) after the last https_pick_follow
  * @param host (Str) of the origin
  * @param out (char*) HTTPS_NAME_MAX + 1 bytes: that name
@@ -202,9 +209,9 @@ bool https_pick_follow(HttpsPick* p) {
  */
 bool https_pick_elsewhere(const HttpsPick* p, Str host, char* out) {
     const char* at = p->target[0] ? p->target : p->hops ? p->name : "";
-    if (!p->got || p->alias[0] || !at[0] || str_ieq(str_c(at), host))
+    if (!p->got || p->alias[0] || (!p->to && (!at[0] || str_ieq(str_c(at), host))))
         return false;
-    snprintf(out, HTTPS_NAME_MAX + 1, "%s", at);
+    snprintf(out, HTTPS_NAME_MAX + 1, STR_FMT, STR_ARG(at[0] ? str_c(at) : host));
     return true;
 }
 

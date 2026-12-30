@@ -402,8 +402,10 @@ typedef struct DnsAnswer {
     Str ech;
     bool h3;
     bool rr_unknown;
+    bool alt_late;
     const OsAddr* alt;
     size_t nalt;
+    int alt_port;
 } DnsAnswer;
 
 void dns_answered(Net* n, Str key, const DnsAnswer* r);
@@ -426,7 +428,7 @@ Str dns_ech(Net* n, const Conn* c);
 typedef struct HttpsRr HttpsRr;
 typedef void (*HttpsRrFn)(void* ud, Str data);
 HttpsRr* https_rr_ask(const char* host);
-void https_rr_take(HttpsRr* q, int wait_ms, HttpsRrFn got, void* ud);
+bool https_rr_take(HttpsRr* q, int wait_ms, HttpsRrFn got, void* ud);
 void https_rr_message(Str msg, HttpsRrFn got, void* ud);
 bool dns_message(Str msg, u32 want, u32* code, u32* ttl, HttpsRrFn got, void* ud);
 
@@ -437,13 +439,14 @@ typedef struct HttpsRecord {
     Str ech;
     bool h3;
     char target[HTTPS_NAME_MAX + 1];
+    int port;
 } HttpsRecord;
 
 typedef struct HttpsPick {
     char name[HTTPS_NAME_MAX + 24];
     char alias[HTTPS_NAME_MAX + 1];
     char target[HTTPS_NAME_MAX + 1];
-    int hops, port;
+    int hops, port, to;
     u32 priority;
     bool got, h3;
     Buf ech;

@@ -171,6 +171,7 @@ typedef struct DnsEnt {
     bool h3;
     OsAddr* alt;
     size_t nalt;
+    int alt_port;
     VEC(Conn*) wait;
 } DnsEnt;
 
@@ -184,7 +185,16 @@ typedef struct DnsJob {
     HttpsPick pick;
     OsAddr alt[MAX_ADDRS];
     size_t nalt;
+    bool hold, heard, late;
 } DnsJob;
+
+typedef struct Aside {
+    atomic_int refs;
+    atomic_bool done;
+    OsAddr a[MAX_ADDRS];
+    size_t n;
+    char host[];
+} Aside;
 
 /**
  * Look a name up at the system, IPv4 and IPv6 interleaved.
@@ -213,14 +223,54 @@ static OsLookup look_up(const char* host, OsAddr* out, size_t* n) {
 }
 
 /**
- * Resolve the host on a helper thread and keep the addresses.
- * @param j (Job*)
+ * Drop one of the two references to a lookup on the side.
+ * @param s (Aside*)
  * @return (void)
  */
-static void dns_work(Job* j) {
-    DnsJob* d = (DnsJob*)j;
-    d->rr     = d->pick.port ? https_rr_ask(d->pick.name) : NULL;
-    d->err    = look_up(d->host, d->a, &d->n);
+static void aside_unref(Aside* s) {
+    if (atomic_fetch_sub(&s->refs, 1) == 1)
+        free(s);
+}
+
+/**
+ * Look a name up on a thread that nobody has to wait for.
+ * @param arg (void*) Aside
+ * @return (void*)
+ */
+static void* aside_main(void* arg) {
+    Aside* s = arg;
+    look_up(s->host, s->a, &s->n);
+    atomic_store(&s->done, true);
+    aside_unref(s);
+    return NULL;
+}
+
+/**
+ * Look a name up, but wait no longer than until a given time.
+ * @param host (const char*)
+ * @param until (f64) as now_ms tells it
+ * @param out (OsAddr*) MAX_ADDRS
+ * @param n (size_t*) left alone when the answer is late
+ * @return (bool) false: no answer in time
+ */
+static bool look_up_until(const char* host, f64 until, OsAddr* out, size_t* n) {
+    size_t len = strlen(host) + 1;
+    Aside* s   = xcalloc(1, sizeof *s + len);
+    atomic_init(&s->refs, 2);
+    memcpy(s->host, host, len);
+    if (!os_thread(aside_main, s, 0)) {
+        free(s);
+        return false;
+    }
+    while (!atomic_load(&s->done) && now_ms() < until)
+        os_sleep(1);
+    bool done = atomic_load(&s->done);
+    if (done) {
+        *n = s->n;
+        memcpy(out, s->a, s->n * sizeof *out);
+    }
+    aside_unref(s);
+    return done;
 }
 
 /**
@@ -253,7 +303,7 @@ static void deliver(Conn* c, const DnsEnt* e) {
     size_t n           = c->moved ? e->nalt : e->n;
     for (size_t i = 0; i < n; i++) {
         a[i]      = from[i];
-        a[i].port = (u16)conn_port(c);
+        a[i].port = (u16)(c->moved && e->alt_port ? e->alt_port : conn_port(c));
     }
     conn_dns_ready(c, a, n, n ? NULL : e->err);
 }
@@ -267,24 +317,46 @@ static void deliver(Conn* c, const DnsEnt* e) {
 static void take_rr(void* ud, Str data) { https_pick_add(&((DnsJob*)ud)->pick, data); }
 
 /**
- * Wait on a helper thread for the HTTPS record, follow its aliases and look up the endpoint it
- * names.
+ * Wait for the HTTPS record on a helper thread, follow its aliases and look up its endpoint. A held
+ * lookup gets HTTPS_RR_WAIT for all of that.
  * @param j (Job*)
  * @return (void)
  */
 static void rr_work(Job* j) {
     DnsJob* d = (DnsJob*)j;
     char at[HTTPS_NAME_MAX + 1];
-    https_rr_take(d->rr, HTTPS_RR_WAIT, take_rr, d);
-    d->rr = NULL;
-    while (https_pick_follow(&d->pick))
-        https_rr_take(https_rr_ask(d->pick.name), HTTPS_RR_WAIT, take_rr, d);
+    const f64 until = now_ms() + HTTPS_RR_WAIT;
+    bool heard      = https_rr_take(d->rr, HTTPS_RR_WAIT, take_rr, d);
+    d->rr           = NULL;
+    while (https_pick_follow(&d->pick)) {
+        HttpsRr* next = https_rr_ask(d->pick.name);
+        int left      = d->hold ? (int)MAX(until - now_ms(), 0) : HTTPS_RR_WAIT;
+        heard &= https_rr_take(next, left, take_rr, d);
+    }
+    d->heard = heard || d->pick.got;
     if (!https_pick_elsewhere(&d->pick, str_c(d->host), at))
         return;
-    if (!dns_local_name(str_c(at)))
-        look_up(at, d->alt, &d->nalt);
+    if (!dns_local_name(str_c(at))) {
+        if (d->hold)
+            d->late = !look_up_until(at, until, d->alt, &d->nalt);
+        else
+            look_up(at, d->alt, &d->nalt);
+    }
     if (!d->nalt)
         d->pick.h3 = false;
+}
+
+/**
+ * Resolve the host on a helper thread; where keys are known, wait for the record too.
+ * @param j (Job*)
+ * @return (void)
+ */
+static void dns_work(Job* j) {
+    DnsJob* d = (DnsJob*)j;
+    d->rr     = d->pick.port ? https_rr_ask(d->pick.name) : NULL;
+    d->err    = look_up(d->host, d->a, &d->n);
+    if (d->hold && d->rr)
+        rr_work(j);
 }
 
 /**
@@ -294,11 +366,13 @@ static void rr_work(Job* j) {
  * @param h3 (bool)
  * @param alt (const OsAddr*) of the endpoint, when it has another name
  * @param n (size_t)
+ * @param port (int) of the endpoint; 0: the origin's
  * @return (void)
  */
-static void rr_keep(DnsEnt* e, Str ech, bool h3, const OsAddr* alt, size_t n) {
-    e->h3    = h3;
-    e->ech.n = 0;
+static void rr_keep(DnsEnt* e, Str ech, bool h3, const OsAddr* alt, size_t n, int port) {
+    e->alt_port = n ? port : 0;
+    e->h3       = h3;
+    e->ech.n    = 0;
     buf_puts(&e->ech, ech);
     free(e->alt);
     e->nalt = n;
@@ -332,7 +406,7 @@ static void rr_finish(Net* n, Job* j) {
     DnsJob* d = (DnsJob*)j;
     DnsEnt* e = map_get(&n->dns, str_c(d->key));
     if (e && !n->doh_on)
-        rr_keep(e, buf_str(&d->pick.ech), d->pick.h3, d->alt, d->nalt);
+        rr_keep(e, buf_str(&d->pick.ech), d->pick.h3, d->alt, d->nalt, d->pick.to);
     dns_drop(j);
 }
 
@@ -405,8 +479,11 @@ void dns_answered(Net* n, Str key, const DnsAnswer* r) {
     e->err     = r->err;
     e->expires = e->stale ? 0 : now_ms() + (r->n ? r->ttl_ms : DNS_NEG_TTL);
     e->stale   = false;
-    if (!r->rr_unknown)
-        rr_keep(e, r->ech, r->h3, r->alt, r->nalt);
+    if (r->alt_late) {
+        e->nalt = 0;
+        e->h3   = false;
+    } else if (!r->rr_unknown)
+        rr_keep(e, r->ech, r->h3, r->alt, r->nalt, r->alt_port);
     while (e->wait.n)
         deliver(vec_pop(&e->wait), e);
 }
@@ -425,7 +502,13 @@ static void dns_finish(Net* n, Job* j) {
                               .err = d->err == OS_LOOKUP_AGAIN ? "dns: name server did not answer"
                                                                : "dns: host not found",
                               .ttl_ms     = DNS_TTL,
-                              .rr_unknown = true});
+                              .ech        = buf_str(&d->pick.ech),
+                              .h3         = d->pick.h3,
+                              .alt        = d->alt,
+                              .nalt       = d->nalt,
+                              .alt_port   = d->pick.to,
+                              .rr_unknown = !d->heard,
+                              .alt_late   = d->late});
     if (!d->rr) {
         dns_drop(j);
         return;
@@ -526,7 +609,7 @@ void dns_expire(Net* n) {
             DnsEnt* e  = n->dns.ents[i].val;
             e->expires = 0;
             e->stale   = e->pending;
-            rr_keep(e, S(""), false, NULL, 0);
+            rr_keep(e, S(""), false, NULL, 0, 0);
         }
     dns_prune(n);
 }
@@ -585,6 +668,7 @@ void dns_wait(Net* n, Conn* c, Str host, int port) {
             d->host   = str_dupz(host);
             if (!c->g->proxy)
                 https_pick_begin(&d->pick, host, rr_port);
+            d->hold = e->ech.n > 0;
             workers_push(n->workers, &d->j);
         }
     }

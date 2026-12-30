@@ -1170,7 +1170,10 @@ static void test_records(void) {
         {S("\0\1\0\0\0\0\2\0\x63\0\5\0\3abc"), NULL},
         {S("\0\1\0\0\1\0\3\2h3\0\2\0\0\0\5\0\3abc"), "abc"},
         {S("\0\1\0\0\3\0\2\x01\xbb\0\5\0\3abc"), "abc"},
-        {S("\0\1\0\0\3\0\2\x20\xfb\0\5\0\3abc"), NULL},
+        {S("\0\1\0\0\3\0\2\x20\xfb\0\5\0\3abc"), "abc"},
+        {S("\0\1\0\0\3\0\2\0\x19\0\5\0\3abc"), NULL},
+        {S("\0\1\0\0\3\0\2\0\0\0\5\0\3abc"), NULL},
+        {S("\0\1\0\0\3\0\3\x20\xfb\0\0\5\0\3abc"), NULL},
         {S(""), NULL},
     };
 
@@ -1223,6 +1226,12 @@ static void test_pick(void) {
         https_pick_add(&p, S("\0\0\4loop\4test\0"));
     while (https_pick_follow(&p) && ++hops < 100);
     CHECK(hops == HTTPS_HOPS && !https_pick_elsewhere(&p, S("a.test"), at));
+    buf_free(&p.ech);
+
+    https_pick_begin(&p, S("a.test"), 443);
+    https_pick_add(&p, S("\0\1\0\0\3\0\2\x20\xfb\0\5\0\3own"));
+    CHECK(p.to == 8443 && https_pick_elsewhere(&p, S("a.test"), at));
+    CHECK_STR(str_c(at), S("a.test"));
     buf_free(&p.ech);
 }
 

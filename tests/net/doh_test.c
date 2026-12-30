@@ -1,5 +1,6 @@
 #include "../../src/net/http.h"
 #include "apart.h"
+#include "ech_keys.h"
 #include "http_server.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -11,7 +12,7 @@
 
 enum { A = 1, AAAA = 28, HTTPS = 65, OPT = 41 };
 
-static atomic_int system_asked, port_443, port_shut, stalls, shuts;
+static atomic_int system_asked, carried, port_443, port_shut, stalls, shuts;
 static int stuck[2];
 static atomic_int asked[4];
 static atomic_int mode;
@@ -158,7 +159,12 @@ static void put_service(Str name, Buf* rr) {
         buf_put(rr, "\4void\7missing\7example\0", 22);
     else
         buf_putc(rr, 0);
-    buf_put(rr, "\0\1\0\3\2h2\0\5", 9);
+    buf_put(rr, "\0\1\0\3\2h2", 7);
+    if (str_eq(name, S("carried.hidden.example"))) {
+        buf_put(rr, "\0\3\0\2", 4);
+        put16(rr, (size_t)atomic_load(&carried));
+    }
+    put16(rr, 5);
     put16(rr, ech_list.n);
     buf_puts(rr, buf_str(&ech_list));
 }
@@ -464,29 +470,6 @@ static void serve_hidden(Peer* p) {
 }
 
 /**
- * Make keys for hiding names, and what the DNS says of them.
- * @return (OSSL_ECHSTORE*)
- */
-static OSSL_ECHSTORE* make_keys(void) {
-    OSSL_ECHSTORE *made = OSSL_ECHSTORE_new(NULL, NULL), *es = OSSL_ECHSTORE_new(NULL, NULL);
-    OSSL_HPKE_SUITE suite = OSSL_HPKE_SUITE_DEFAULT;
-    BIO* pem              = BIO_new(BIO_s_mem());
-    char* text            = NULL;
-    CHECK(OSSL_ECHSTORE_new_config(made, OSSL_ECH_CURRENT_VERSION, 0, "cover.test", suite) == 1);
-    CHECK(OSSL_ECHSTORE_write_pem(made, 0, pem) == 1);
-    long n      = BIO_get_mem_data(pem, &text);
-    Str all     = str_n(text, (size_t)n);
-    Str begin   = S("-----BEGIN ECHCONFIG-----\n");
-    ptrdiff_t a = str_find(all, begin), z = str_find(all, S("\n-----END ECHCONFIG"));
-    CHECK(a >= 0 && z > a &&
-          base64_decode_forgiving(str_sub(all, (size_t)a + begin.n, (size_t)z), &ech_list));
-    CHECK(OSSL_ECHSTORE_read_pem(es, pem, OSSL_ECH_FOR_RETRY) == 1);
-    BIO_free(pem);
-    OSSL_ECHSTORE_free(made);
-    return es;
-}
-
-/**
  * Load from the hidden site, which only answers a hello that hides its name.
  * @param n (Net*)
  * @return (void)
@@ -507,7 +490,7 @@ static void load_hidden(Net* n) {
  */
 static void test_hidden(Net* n, const Cert* ca) {
     Cert cert           = make_cert("s", "DNS:www.hidden.example", ca, -3600, 3600);
-    OSSL_ECHSTORE* keys = make_keys();
+    OSSL_ECHSTORE* keys = make_keys(&ech_list);
     SSL_CTX* ctx        = srv_ctx(&cert, NULL);
     Srv s;
     SSL_CTX_set1_echstore(ctx, keys);
@@ -553,9 +536,9 @@ static void load_named(Net* n, Str url) {
 static void test_elsewhere(Net* n, const Cert* ca) {
     Cert cert           = make_cert("e",
                                     "DNS:port.hidden.example,DNS:alias.hidden.example,"
-                                    "DNS:moved.hidden.example",
+                                    "DNS:moved.hidden.example,DNS:carried.hidden.example",
                                     ca, -3600, 3600);
-    OSSL_ECHSTORE* keys = make_keys();
+    OSSL_ECHSTORE* keys = make_keys(&ech_list);
     SSL_CTX* ctx        = srv_ctx(&cert, NULL);
     Srv s;
     SSL_CTX_set1_echstore(ctx, keys);
@@ -564,6 +547,9 @@ static void test_elsewhere(Net* n, const Cert* ca) {
     load_named(n, U("https://port.hidden.example:%d/resp?body=hidden&h=Connection:close", s.port));
     load_named(n, S("https://alias.hidden.example/resp?body=hidden&h=Connection:close"));
     load_named(n, S("https://moved.hidden.example/resp?body=hidden&h=Connection:close"));
+    atomic_store(&carried, s.port);
+    atomic_store(&port_443, 1);
+    load_named(n, S("https://carried.hidden.example/resp?body=hidden&h=Connection:close"));
     srv_stop(&s);
     SSL_CTX_free(ctx);
     OSSL_ECHSTORE_free(keys);
@@ -607,7 +593,7 @@ static void test_alias_fails(Net* n, const Cert* ca) {
                                          "DNS:wrong.hidden.example",
                                          ca, -3600, 3600);
     Cert wrong               = make_cert("w", "DNS:other.example", ca, -3600, 3600);
-    OSSL_ECHSTORE* keys      = make_keys();
+    OSSL_ECHSTORE* keys      = make_keys(&ech_list);
     SSL_CTX* ctx             = srv_ctx(&cert, NULL);
     SSL_CTX* other           = srv_ctx(&wrong, NULL);
     const char* const shut[] = {"https://shut.hidden.example/resp?body=hidden&h=Connection:close",
@@ -690,9 +676,9 @@ static void test_dead_endpoint(Net* n, const Cert* ca) {
                                    "DNS:dead.plain.example,DNS:cover.test",
                                    ca, -3600, 3600);
     Cert own           = make_cert("o", "DNS:dead.hidden.example", ca, -3600, 3600);
-    OSSL_ECHSTORE* old = make_keys();
+    OSSL_ECHSTORE* old = make_keys(&ech_list);
     buf_free(&ech_list);
-    OSSL_ECHSTORE* keys = make_keys();
+    OSSL_ECHSTORE* keys = make_keys(&ech_list);
     Str hidden          = S("https://dead.hidden.example/resp?body=hidden&h=Connection:close");
     for (int i = 0; i < 2; i++) {
         SSL_CTX* ctx = srv_ctx(&cert, NULL);

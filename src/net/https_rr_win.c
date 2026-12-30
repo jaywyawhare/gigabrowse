@@ -16,11 +16,12 @@ HttpsRr* https_rr_ask(const char* host) {
  * @param wait_ms (int)
  * @param got (HttpsRrFn)
  * @param ud (void*)
- * @return (void)
+ * @return (bool) false
  */
-void https_rr_take(HttpsRr* q, int wait_ms, HttpsRrFn got, void* ud) {
+bool https_rr_take(HttpsRr* q, int wait_ms, HttpsRrFn got, void* ud) {
     UNUSED(q);
     UNUSED(wait_ms);
     UNUSED(got);
     UNUSED(ud);
+    return false;
 }

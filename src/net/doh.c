@@ -495,6 +495,7 @@ static void conclude(Net* n, struct DohAsk* a) {
                               .h3         = h3,
                               .alt        = alt,
                               .nalt       = m,
+                              .alt_port   = a->pick.to,
                               .rr_unknown = pending});
 }
 

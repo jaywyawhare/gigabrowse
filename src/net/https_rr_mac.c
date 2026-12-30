@@ -7,7 +7,7 @@ struct HttpsRr {
     f64 asked;
     HttpsRrFn got;
     void* ud;
-    bool over;
+    bool over, heard;
 };
 
 /**
@@ -29,8 +29,10 @@ static void reply(DNSServiceRef ref, DNSServiceFlags flags, uint32_t interface,
                   DNSServiceErrorType err, const char* name, uint16_t type, uint16_t class,
                   uint16_t n, const void* data, uint32_t ttl, void* ud) {
     HttpsRr* q = ud;
-    if (err || type == kDNSServiceType_HTTPS)
-        q->over = !(flags & kDNSServiceFlagsMoreComing);
+    if (err || type == kDNSServiceType_HTTPS) {
+        q->over  = !(flags & kDNSServiceFlagsMoreComing);
+        q->heard = !err || err == kDNSServiceErr_NoSuchRecord || err == kDNSServiceErr_NoSuchName;
+    }
     if (!err && type == kDNSServiceType_HTTPS && (flags & kDNSServiceFlagsAdd) && q->got)
         q->got(q->ud, str_n(data, n));
 }
@@ -57,11 +59,11 @@ HttpsRr* https_rr_ask(const char* host) {
  * @param wait_ms (int) since the question
  * @param got (HttpsRrFn) NULL only frees
  * @param ud (void*)
- * @return (void)
+ * @return (bool) true: the name server has said what there is
  */
-void https_rr_take(HttpsRr* q, int wait_ms, HttpsRrFn got, void* ud) {
+bool https_rr_take(HttpsRr* q, int wait_ms, HttpsRrFn got, void* ud) {
     if (!q)
-        return;
+        return false;
     q->got = got;
     q->ud  = ud;
     while (got && !q->over) {
@@ -70,6 +72,8 @@ void https_rr_take(HttpsRr* q, int wait_ms, HttpsRrFn got, void* ud) {
         if (poll(&p, 1, (int)left) != 1 || DNSServiceProcessResult(q->ref))
             break;
     }
+    const bool heard = q->over && q->heard;
     DNSServiceRefDeallocate(q->ref);
     free(q);
+    return heard;
 }
