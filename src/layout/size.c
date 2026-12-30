@@ -729,7 +729,10 @@ MinMax ly_minmax(Layout* L, LBox* b, f32 content_h) {
     else if (a)
         m = a->minmax(L, b, content_h);
     if (L->laid != laid) {
-        ly_spoil(b);
+        if (L->measuring)
+            b->stale = true;
+        else
+            ly_spoil(b);
         L->shortcuts++;
     }
     b->mm_asks |= L->asks != asks;
@@ -1275,6 +1278,32 @@ void ly_measure(Layout* L, LBox* c, const Space* sp, f32* w, f32* h) {
     L->measuring--;
     *w = ly_pw(c);
     *h = ly_ph(c);
+}
+
+/**
+ * Measure a table cell's height and first baseline, keeping its committed layout key on a hit.
+ * @param L (Layout*)
+ * @param c (LBox*)
+ * @param sp (const Space*)
+ * @param h (f32*)
+ * @param base1 (f32*)
+ * @return (void)
+ */
+void ly_cell_measure(Layout* L, LBox* c, const Space* sp, f32* h, f32* base1) {
+    Space s           = final_space(L, c, sp);
+    const Measured* m = c->valid && !memcmp(&s, &c->key, SPACE_KEY) ? NULL : recall(L, c, &s);
+    if (m) {
+        L->asks++;
+        *h     = c->orth ? m->w : m->h;
+        *base1 = m->base1;
+        ly_margins(c, sp->edge);
+        return;
+    }
+    L->measuring++;
+    ly_layout(L, c, sp);
+    L->measuring--;
+    *h     = ly_ph(c);
+    *base1 = c->base1 - c->shifted;
 }
 
 /**

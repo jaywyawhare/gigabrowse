@@ -362,6 +362,7 @@ static inline bool ly_rtl(const LBox* b) { return b->b.cs->direction == 1; }
 Space ly_space(f32 cbw, f32 cbh);
 void ly_layout(Layout* l, LBox* c, const Space* sp);
 void ly_measure(Layout* l, LBox* c, const Space* sp, f32* w, f32* h);
+void ly_cell_measure(Layout* l, LBox* c, const Space* sp, f32* h, f32* base1);
 void ly_margins(LBox* c, f32 edge);
 void ly_edges(Layout* l, LBox* b, f32 edge);
 void ly_spoil(LBox* b);
@@ -478,6 +479,7 @@ extern const Algo ly_block_algo, ly_table_algo;
 void ly_cell_shift(LBox* o, f32 dy);
 void ly_tables(Layout* l);
 void ly_table_forget(Layout* l);
+void ly_table_free(LBox* b);
 
 extern const Algo ly_flex_algo, ly_grid_algo;
 f32 ly_len_axis(Layout* l, LBox* c, bool x, Len v, const Space* sp, f32 content);

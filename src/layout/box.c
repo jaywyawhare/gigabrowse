@@ -466,7 +466,10 @@ static void free_one(LBox* b) {
     free(b->measured);
     free(b->area);
     free(b->sub);
-    free(b->priv);
+    if (b->b.kind == BOX_TABLE && b->priv)
+        ly_table_free(b);
+    else
+        free(b->priv);
     free(b->cols);
     free(b->rows);
     ly_free_anchored(b);

@@ -4,26 +4,37 @@ enum { MAX_COLS = 10000, MAX_EDGES = 1 << 22 };
 
 #define BIG 1e6f
 
+typedef struct Want {
+    f32 min, max, pct, edges;
+    bool fixed;
+} Want;
+
 typedef struct Cell {
     LBox* b;
     u32 row, col, cspan, rspan;
     f32 w, h, base;
-    bool cut;
+    Want want;
+    bool cut, has_want;
 } Cell;
 
+typedef VEC(Cell*) Tall;
+
 typedef struct Col {
-    f32 min, max, fixmax, pct, more;
+    f32 min, max, fixmax, pct, raw_pct, more;
     bool fixed, used, hidden, sized;
     LBox* box;
     f32 x, w;
+    bool w_changed;
 } Col;
 
 typedef struct Row {
     LBox* b;
     u32 cell0, ncells, sect;
     f32 h, base, desc, y, pct;
+    f32 nat_h, nat_base, nat_pct;
+    bool nat_fixed;
     bool fixed, hidden, spans;
-    bool cut;
+    bool cut, dirty;
 } Row;
 
 typedef struct Sect {
@@ -59,8 +70,9 @@ typedef struct Table {
     const Sect *head, *foot;
     f32 head_h, foot_h;
     VEC(f32) heads, feet;
-    u32 laid;
-    u8 update_no;
+    bool cols_valid, rows_valid, placed_valid;
+    bool has_wide, borders_dirty;
+    f32 row_inner, row_table_h;
 } Table;
 
 /**
@@ -247,6 +259,7 @@ static void grid_open(Table* t, Layout* L, LBox* b) {
                         skip.p[i] = c + cs;
                     }
                 t->cols[c].used = true;
+                t->has_wide |= cs > 1;
                 if (rs > 1)
                     t->rows[r].spans = true;
                 vec_push(&cells, (Cell){.b = k, .row = r, .col = c, .cspan = cs, .rspan = rs});
@@ -278,17 +291,24 @@ static void grid_close(Table* t) {
 }
 
 /**
+ * Free the cached table model owned by a table box.
+ * @param b (LBox*)
+ * @return (void)
+ */
+void ly_table_free(LBox* b) {
+    if (!b->priv)
+        return;
+    grid_close(b->priv);
+    free(b->priv);
+    b->priv = NULL;
+}
+
+/**
  * Drop the model and column widths that measuring a table left behind.
  * @param L (Layout*)
  * @return (void)
  */
-void ly_table_forget(Layout* L) {
-    if (!L->measured_table)
-        return;
-    grid_close(L->measured_table);
-    free(L->measured_table);
-    L->measured_table = NULL;
-}
+void ly_table_forget(Layout* L) { L->measured_table = NULL; }
 
 /**
  * ComputedStyle.border_s and border_c are not turned with the axes.
@@ -491,6 +511,8 @@ static void drop_collapsed(Layout* L, LBox* b) {
  */
 static void collapse_table(Layout* L, LBox* b) {
     Table t;
+    if (b->priv)
+        ((Table*)b->priv)->borders_dirty = true;
     if (!b->ls->border_collapse) {
         if (!b->has_collapsed)
             return;
@@ -619,11 +641,6 @@ static void begin_trial(const Table* t, LBox* c, f32 table_h) {
         drop_by_height(c);
     c->cell_saw = basis;
 }
-
-typedef struct Want {
-    f32 min, max, pct, edges;
-    bool fixed;
-} Want;
 
 /**
  * Turn a width property of a cell into a border box width, by box-sizing.
@@ -930,11 +947,31 @@ static void fixed_columns(Table* t) {
 }
 
 /**
- * Collect the column widths from all cells, those that span several columns last (17.5.2.2).
+ * Reset the computed width fields of all columns while keeping structural info.
  * @param t (Table*)
  * @return (void)
  */
-static void auto_columns(Table* t) {
+static void reset_cols(Table* t) {
+    for (u32 i = 0; i < t->ncols; i++) {
+        Col* o    = &t->cols[i];
+        o->min    = 0;
+        o->max    = 0;
+        o->fixmax = 0;
+        o->more   = 0;
+        o->pct    = -1;
+        o->raw_pct = -1;
+        o->fixed  = false;
+        o->sized  = false;
+    }
+}
+
+/**
+ * Collect the column widths from all cells, those that span several columns last (17.5.2.2).
+ * @param t (Table*)
+ * @param use_cached (bool)
+ * @return (void)
+ */
+static void auto_columns(Table* t, bool use_cached) {
     Col* q          = t->cols;
     VEC(Cell*) wide = {0};
     for (u32 k = 0; k < t->ncells; k++) {
@@ -943,7 +980,14 @@ static void auto_columns(Table* t) {
             vec_push(&wide, c);
             continue;
         }
-        Want w = want_of(t, c->b, true);
+        Want w;
+        if (use_cached && c->has_want)
+            w = c->want;
+        else {
+            w           = want_of(t, c->b, true);
+            c->want     = w;
+            c->has_want = true;
+        }
         Col* o = &q[c->col];
         o->min = MAX(o->min, w.min);
         if (w.fixed) {
@@ -954,38 +998,416 @@ static void auto_columns(Table* t) {
         if (w.pct >= 0)
             o->pct = MAX(o->pct, w.pct);
     }
-    for (u32 i = 0; i < t->ncols; i++)
-        q[i].max = MAX(q[i].fixed ? q[i].fixmax : q[i].max, q[i].min);
+    for (u32 i = 0; i < t->ncols; i++) {
+        q[i].max     = MAX(q[i].fixed ? q[i].fixmax : q[i].max, q[i].min);
+        q[i].raw_pct = q[i].pct;
+    }
     if (wide.n) {
         qsort(wide.p, wide.n, sizeof *wide.p, by_span);
         f32* tmp = xcalloc(vec_last(&wide)->cspan, sizeof *tmp);
-        for (size_t k = 0; k < wide.n; k++)
-            span_auto(t, wide.p[k], want_of(t, wide.p[k]->b, true), tmp);
+        for (size_t k = 0; k < wide.n; k++) {
+            Cell* c = wide.p[k];
+            Want w;
+            if (use_cached && c->has_want)
+                w = c->want;
+            else {
+                w           = want_of(t, c->b, true);
+                c->want     = w;
+                c->has_want = true;
+            }
+            span_auto(t, c, w, tmp);
+        }
         free(tmp);
+        for (u32 i = 0; i < t->ncols; i++)
+            q[i].raw_pct = q[i].pct;
     }
     vec_free(&wide);
 }
 
 /**
- * Find the min, max and percentage width of every column, by table-layout.
+ * Cap column percentage widths so their sum does not exceed 100 in auto layout.
  * @param t (Table*)
  * @return (void)
  */
-static void column_sizes(Table* t) {
-    Col* q = t->cols;
-    read_cols(t);
-    if (t->fixed)
-        fixed_columns(t);
-    else
-        auto_columns(t);
+static void cap_col_pcts(Table* t) {
+    Col* q   = t->cols;
     f32 left = t->fixed ? INFINITY : 100;
-    for (u32 i = 0; i < t->ncols; i++)
-        if (q[i].pct >= 0) {
-            q[i].pct = MIN(q[i].pct, left);
+    for (u32 i = 0; i < t->ncols; i++) {
+        if (q[i].raw_pct >= 0) {
+            q[i].pct = MIN(q[i].raw_pct, left);
             left -= q[i].pct;
             if (q[i].pct <= 0)
                 q[i].sized = false;
+        } else
+            q[i].pct = -1;
+    }
+}
+
+/**
+ * Find the min, max and percentage width of every column, by table-layout.
+ * @param t (Table*)
+ * @param use_cached (bool)
+ * @return (void)
+ */
+static void column_sizes(Table* t, bool use_cached) {
+    reset_cols(t);
+    read_cols(t);
+    if (t->fixed) {
+        fixed_columns(t);
+        for (u32 i = 0; i < t->ncols; i++)
+            t->cols[i].raw_pct = t->cols[i].pct;
+    } else
+        auto_columns(t, use_cached);
+    cap_col_pcts(t);
+}
+
+/**
+ * Remember a dirty cell index, growing the list as needed.
+ * @param dirty_p (u32**)
+ * @param dirty_n (size_t*)
+ * @param dirty_cap (size_t*)
+ * @param k (u32)
+ * @return (void)
+ */
+static void note_dirty(u32** dirty_p, size_t* dirty_n, size_t* dirty_cap, u32 k) {
+    if (*dirty_n == *dirty_cap) {
+        *dirty_cap = *dirty_cap ? *dirty_cap * 2 : 16;
+        *dirty_p   = xreallocarray(*dirty_p, *dirty_cap, sizeof **dirty_p);
+    }
+    (*dirty_p)[(*dirty_n)++] = k;
+}
+
+/**
+ * Tell whether cached columns still match the column boxes of a table.
+ * @param t (const Table*)
+ * @param L (const Layout*)
+ * @param b (LBox*)
+ * @return (bool)
+ */
+static bool same_cols(const Table* t, const Layout* L, LBox* b) {
+    u32 at = 0;
+    EACH_CHILD (c, b) {
+        if (c->b.oof || c->b.kind != BOX_TABLE_COL)
+            continue;
+        bool kids = false;
+        EACH_CHILD (k, c) {
+            u32 n = MIN(col_span(k), MAX_COLS - at);
+            bool hidden =
+                k->b.cs->visibility == VIS_COLLAPSE || c->b.cs->visibility == VIS_COLLAPSE;
+            if (k->remade == L->update_no)
+                return false;
+            for (u32 i = 0; i < n; i++, at++)
+                if (at >= t->ncols || t->cols[at].box != k || t->cols[at].hidden != hidden)
+                    return false;
+            kids = true;
         }
+        if (kids)
+            continue;
+        u32 n       = MIN(col_span(c), MAX_COLS - at);
+        bool hidden = c->b.cs->visibility == VIS_COLLAPSE;
+        if (c->remade == L->update_no)
+            return false;
+        for (u32 i = 0; i < n; i++, at++)
+            if (at >= t->ncols || t->cols[at].box != c || t->cols[at].hidden != hidden)
+                return false;
+    }
+    if (at > t->ncols)
+        return false;
+    for (u32 i = at; i < t->ncols; i++)
+        if (t->cols[i].box)
+            return false;
+    return true;
+}
+
+/**
+ * Tell whether cached sections still match the table, in paint order.
+ * @param t (const Table*)
+ * @param L (const Layout*)
+ * @param b (LBox*)
+ * @return (bool)
+ */
+static bool same_sects(const Table* t, const Layout* L, LBox* b) {
+    LBox *head = NULL, *foot = NULL;
+    u32 s = 0;
+    EACH_CHILD (c, b) {
+        if (c->b.oof || c->b.kind != BOX_TABLE_SECTION)
+            continue;
+        if (!head && c->b.cs->display == DISP_TABLE_HEADER_GROUP)
+            head = c;
+        if (!foot && c->b.cs->display == DISP_TABLE_FOOTER_GROUP)
+            foot = c;
+    }
+    if (head) {
+        if (s >= t->nsects || t->sects[s].b != head || head->remade == L->update_no)
+            return false;
+        s++;
+    }
+    EACH_CHILD (c, b)
+        if (c->b.kind == BOX_TABLE_SECTION && !c->b.oof && c != head && c != foot) {
+            if (s >= t->nsects || t->sects[s].b != c || c->remade == L->update_no)
+                return false;
+            s++;
+        }
+    if (foot) {
+        if (s >= t->nsects || t->sects[s].b != foot || foot->remade == L->update_no)
+            return false;
+        s++;
+    }
+    return s == t->nsects;
+}
+
+/**
+ * Tell whether cached rows and cells still match one section.
+ * @param t (const Table*)
+ * @param L (const Layout*)
+ * @param s (u32)
+ * @param nr (u32*)
+ * @param nk (u32*)
+ * @return (bool)
+ */
+static bool same_rows(const Table* t, const Layout* L, u32 s, u32* nr, u32* nk) {
+    LBox* g = t->sects[s].b;
+    u32 n   = 0;
+    EACH_CHILD (rb, g) {
+        if (rb->b.kind != BOX_TABLE_ROW || rb->b.oof)
+            continue;
+        if (*nr >= t->nrows || t->rows[*nr].b != rb || rb->remade == L->update_no)
+            return false;
+        bool hidden = rb->b.cs->visibility == VIS_COLLAPSE || g->b.cs->visibility == VIS_COLLAPSE;
+        if (t->rows[*nr].hidden != hidden || t->rows[*nr].sect != s)
+            return false;
+        u32 ncells = 0;
+        EACH_CHILD (k, rb) {
+            if (k->b.kind != BOX_TABLE_CELL || k->b.oof)
+                continue;
+            if (*nk >= t->ncells || t->cells[*nk].b != k || k->remade == L->update_no)
+                return false;
+            u32 ncs = MIN(span_attr(k, A_colspan, 1, 1000), MAX_COLS - t->cells[*nk].col);
+            u32 nrs = span_attr(k, A_rowspan, 0, 65534);
+            u32 end = t->sects[s].row0 + t->sects[s].nrows;
+            nrs     = nrs == 0 ? end - *nr : MIN(nrs, end - *nr);
+            if (ncs != t->cells[*nk].cspan || nrs != t->cells[*nk].rspan ||
+                t->cells[*nk].row != *nr)
+                return false;
+            (*nk)++;
+            ncells++;
+        }
+        if (ncells != t->rows[*nr].ncells)
+            return false;
+        (*nr)++;
+        n++;
+    }
+    return n == t->sects[s].nrows;
+}
+
+/**
+ * Tell whether the cached grid still names the same boxes, spans and collapsed rows or columns.
+ * @param t (const Table*)
+ * @param L (const Layout*)
+ * @param b (LBox*)
+ * @return (bool)
+ */
+static bool same_grid(const Table* t, const Layout* L, LBox* b) {
+    u32 nr = 0, nk = 0;
+    if (!same_cols(t, L, b) || !same_sects(t, L, b))
+        return false;
+    for (u32 s = 0; s < t->nsects; s++)
+        if (!same_rows(t, L, s, &nr, &nk))
+            return false;
+    return nr == t->nrows && nk == t->ncells;
+}
+
+/**
+ * Mark dirty cells of a reused grid; false when a section, row or column box itself changed.
+ * @param t (Table*)
+ * @param dirty_p (u32**)
+ * @param dirty_n (size_t*)
+ * @param dirty_cap (size_t*)
+ * @return (bool)
+ */
+static bool collect_dirty(Table* t, u32** dirty_p, size_t* dirty_n, size_t* dirty_cap) {
+    for (u32 r = 0; r < t->nrows; r++)
+        t->rows[r].dirty = false;
+    for (u32 s = 0; s < t->nsects; s++) {
+        Sect* g = &t->sects[s];
+        if (!g->b->b.needs_layout && !g->b->b.child_needs_layout)
+            continue;
+        if (g->b->b.needs_layout)
+            return false;
+        u32 end = g->row0 + g->nrows;
+        for (u32 r = g->row0; r < end; r++) {
+            Row* q = &t->rows[r];
+            if (!q->b->b.needs_layout && !q->b->b.child_needs_layout)
+                continue;
+            if (q->b->b.needs_layout)
+                return false;
+            for (u32 k = q->cell0; k < q->cell0 + q->ncells; k++) {
+                LBox* o = t->cells[k].b;
+                if (!o->b.needs_layout && !o->b.child_needs_layout && o->valid && o->mm_valid)
+                    continue;
+                q->dirty = true;
+                note_dirty(dirty_p, dirty_n, dirty_cap, k);
+            }
+        }
+    }
+    return true;
+}
+
+/**
+ * Tell whether the table box still has the same layout, direction and spacing as the cache.
+ * @param t (const Table*)
+ * @param b (LBox*)
+ * @return (bool)
+ */
+static bool same_table_style(const Table* t, LBox* b) {
+    u8 wk      = b->ls->width.kind;
+    bool fixed = b->ls->table_layout == 1 && wk != LEN_AUTO && wk != LEN_MAX_CONTENT;
+    f32 sx     = b->ls->border_collapse ? 0 : b->ls->border_spacing_x;
+    f32 sy     = b->ls->border_collapse ? 0 : b->ls->border_spacing_y;
+    if (t->fixed != fixed || t->rtl != ly_rtl(b) || t->collapse != b->ls->border_collapse ||
+        t->sx != sx || t->sy != sy)
+        return false;
+    EACH_CHILD (c, b)
+        if (!c->b.oof && c->b.kind == BOX_TABLE_COL &&
+            (c->b.needs_layout || c->b.child_needs_layout))
+            return false;
+    return true;
+}
+
+/**
+ * Check whether the cached table grid still matches the box tree and collect dirty cell indices.
+ * @param t (Table*)
+ * @param L (const Layout*)
+ * @param b (LBox*)
+ * @param dirty_p (u32**)
+ * @param dirty_n (size_t*)
+ * @param dirty_cap (size_t*)
+ * @return (bool)
+ */
+static bool can_reuse_grid(Table* t, const Layout* L, LBox* b, u32** dirty_p, size_t* dirty_n,
+                           size_t* dirty_cap) {
+    if (!t || b->b.needs_layout || !same_table_style(t, b) || !same_grid(t, L, b))
+        return false;
+    return collect_dirty(t, dirty_p, dirty_n, dirty_cap);
+}
+
+/**
+ * Return the up-to-date cached Table for b, rebuilding only when structure changed.
+ * @param L (Layout*)
+ * @param b (LBox*)
+ * @param dirty_p (u32**)
+ * @param dirty_n (size_t*)
+ * @param full (bool*)
+ * @return (Table*)
+ */
+static Table* table_sync(Layout* L, LBox* b, u32** dirty_p, size_t* dirty_n, bool* full) {
+    *dirty_p       = NULL;
+    *dirty_n       = 0;
+    size_t cap     = 0;
+    Table* t       = b->priv;
+    if (can_reuse_grid(t, L, b, dirty_p, dirty_n, &cap)) {
+        t->L  = L;
+        *full = false;
+        return t;
+    }
+    free(*dirty_p);
+    *dirty_p = NULL;
+    *dirty_n = 0;
+    ly_table_free(b);
+    t = xcalloc(1, sizeof *t);
+    grid_open(t, L, b);
+    t->borders_dirty = true;
+    b->priv          = t;
+    *full            = true;
+    return t;
+}
+
+/**
+ * Raise a column from one dirty auto-layout cell, or ask for a full rescan.
+ * @param t (Table*)
+ * @param k (u32)
+ * @param rescan (bool*)
+ * @param changed (bool*)
+ * @return (void)
+ */
+static void grow_auto_col(Table* t, u32 k, bool* rescan, bool* changed) {
+    Cell* c  = &t->cells[k];
+    Want old = c->want;
+    bool had = c->has_want;
+    Want nw  = want_of(t, c->b, true);
+    c->want     = nw;
+    c->has_want = true;
+    if (c->cspan > 1 || !had || old.fixed != nw.fixed) {
+        *rescan = true;
+        return;
+    }
+    Col* o = &t->cols[c->col];
+    if ((old.min >= o->min && nw.min < old.min) ||
+        (old.fixed && old.max >= o->fixmax && nw.max < old.max) ||
+        (!old.fixed && old.max >= o->max && nw.max < old.max) ||
+        (old.pct >= 0 && old.pct >= o->raw_pct && nw.pct < old.pct)) {
+        *rescan = true;
+        return;
+    }
+    if (nw.min > o->min) {
+        o->min   = nw.min;
+        *changed = true;
+    }
+    if (nw.fixed) {
+        if (!o->fixed || nw.max > o->fixmax) {
+            o->fixed  = true;
+            o->fixmax = MAX(o->fixmax, nw.max);
+            *changed  = true;
+        }
+    } else if (nw.max > o->max) {
+        o->max   = nw.max;
+        *changed = true;
+    }
+    if (nw.pct >= 0 && nw.pct > o->raw_pct) {
+        o->raw_pct = nw.pct;
+        *changed   = true;
+    }
+    f32 nmax = MAX(o->fixed ? o->fixmax : o->max, o->min);
+    if (nmax != o->max) {
+        o->max   = nmax;
+        *changed = true;
+    }
+}
+
+/**
+ * Bring the column width model up to date, incrementally when only a few cells changed.
+ * @param t (Table*)
+ * @param dirty (const u32*)
+ * @param ndirty (size_t)
+ * @param full (bool)
+ * @return (void)
+ */
+static void sync_columns(Table* t, const u32* dirty, size_t ndirty, bool full) {
+    if (full || !t->cols_valid) {
+        column_sizes(t, false);
+        t->cols_valid = true;
+        return;
+    }
+    if (!ndirty)
+        return;
+    if (t->fixed) {
+        u32 n = 0;
+        for (u32 r = 0; r < t->nrows && !n; r++)
+            n = t->rows[r].ncells;
+        bool hit = false;
+        for (size_t i = 0; i < ndirty && !hit; i++)
+            hit = dirty[i] < n;
+        if (hit)
+            column_sizes(t, false);
+        return;
+    }
+    bool rescan = false, changed = false;
+    for (size_t i = 0; i < ndirty; i++)
+        grow_auto_col(t, dirty[i], &rescan, &changed);
+    if (rescan || (t->has_wide && changed))
+        column_sizes(t, true);
+    else if (changed)
+        cap_col_pcts(t);
 }
 
 /**
@@ -1009,16 +1431,19 @@ static f32 spacing_w(const Table* t) {
  */
 static MinMax table_minmax(Layout* L, LBox* b, f32 h) {
     UNUSED(h);
-    Table t;
+    u32* dirty    = NULL;
+    size_t ndirty = 0;
+    bool full     = false;
+    Table* t      = table_sync(L, b, &dirty, &ndirty, &full);
+    sync_columns(t, dirty, ndirty, full);
+    free(dirty);
     MinMax m = {0, 0};
-    grid_open(&t, L, b);
-    column_sizes(&t);
     f32 rest = 0, pct = 0, big = 0;
-    for (u32 i = 0; i < t.ncols; i++) {
-        const Col* c = &t.cols[i];
+    for (u32 i = 0; i < t->ncols; i++) {
+        const Col* c = &t->cols[i];
         m.min += c->min;
         m.max += c->max;
-        if (c->pct >= 0 && t.fixed)
+        if (c->pct >= 0 && t->fixed)
             continue;
         if (c->pct >= 0) {
             pct += c->pct;
@@ -1031,17 +1456,12 @@ static MinMax table_minmax(Layout* L, LBox* b, f32 h) {
         big = MAX(big, pct < 99.99f ? rest * 100 / (100 - pct) : BIG);
     f32 plain = m.max;
     m.max     = MAX(m.max, MIN(big, BIG));
-    if (t.fixed && len_has_pct(b->ls->width))
+    if (t->fixed && len_has_pct(b->ls->width))
         m.max = BIG;
-    f32 s        = spacing_w(&t);
+    f32 s        = spacing_w(t);
     b->plain_max = MAX(plain, m.min) + s;
     m.min += s;
     m.max += s;
-    ly_table_forget(L);
-    t.laid                     = L->laid;
-    t.update_no                = L->update_no;
-    L->measured_table          = xmalloc(sizeof t);
-    *(Table*)L->measured_table = t;
     return m;
 }
 
@@ -1049,9 +1469,11 @@ static MinMax table_minmax(Layout* L, LBox* b, f32 h) {
  * Set the used width and position of every column.
  * @param t (Table*)
  * @param room (f32)
+ * @param any_w (bool*)
+ * @param any_x (bool*)
  * @return (void)
  */
-static void place_columns(Table* t, f32 room) {
+static void place_columns(Table* t, f32 room, bool* any_w, bool* any_x) {
     Col* q = t->cols;
     f32 *w = xcalloc(t->ncols + 1, sizeof *w), avail = MAX(0, room - spacing_w(t));
     if (!t->fixed)
@@ -1080,10 +1502,16 @@ static void place_columns(Table* t, f32 room) {
         }
     }
     f32 x = t->sx;
+    *any_w = *any_x = false;
     for (u32 i = 0; i < t->ncols; i++) {
         const bool out = merged(t, &q[i]) || q[i].hidden;
-        q[i].x         = out && i ? x - t->sx : x;
-        q[i].w         = out ? 0 : w[i];
+        const f32 nx   = out && i ? x - t->sx : x;
+        const f32 nw   = out ? 0 : w[i];
+        q[i].w_changed = !t->placed_valid || q[i].w != nw;
+        *any_x |= !t->placed_valid || q[i].x != nx;
+        *any_w |= q[i].w_changed;
+        q[i].x = nx;
+        q[i].w = nw;
         if (!out)
             x += q[i].w + t->sx;
     }
@@ -1272,73 +1700,166 @@ static Space cell_space(const Table* t, const Cell* c, f32 inner) {
 }
 
 /**
- * Measure all cells and set the heights of rows and sections.
+ * Return the used width of a cell from the columns it spans.
+ * @param t (const Table*)
+ * @param c (const Cell*)
+ * @return (f32)
+ */
+static f32 cell_span_w(const Table* t, const Cell* c) {
+    u32 last = c->col + c->cspan - 1;
+    f32 nw   = MAX(0, t->cols[last].x + t->cols[last].w - t->cols[c->col].x);
+    if (t->cols[c->col].hidden)
+        for (u32 i = c->col; i <= last; i++)
+            if (!t->cols[i].hidden) {
+                nw = MAX(0, t->cols[last].x + t->cols[last].w - t->cols[i].x);
+                break;
+            }
+    return nw;
+}
+
+/**
+ * Tell whether a cell can keep the height and baseline from the last layout.
+ * @param c (const Cell*)
+ * @param nw (f32)
+ * @return (bool)
+ */
+static bool cell_kept(const Cell* c, f32 nw) {
+    const LBox* o = c->b;
+    return o->valid && !o->stale && !o->b.needs_layout && !o->b.child_needs_layout && c->w == nw;
+}
+
+/**
+ * Tell whether every cell of a row can keep its last measurement.
+ * @param t (const Table*)
+ * @param q (const Row*)
+ * @return (bool)
+ */
+static bool row_kept(const Table* t, const Row* q) {
+    if (q->dirty)
+        return false;
+    for (u32 k = q->cell0; k < q->cell0 + q->ncells; k++)
+        if (!cell_kept(&t->cells[k], cell_span_w(t, &t->cells[k])))
+            return false;
+    return true;
+}
+
+/**
+ * Measure one cell at its column width and store the height and baseline.
  * @param t (Table*)
+ * @param c (Cell*)
  * @param inner (f32)
  * @param table_h (f32)
  * @return (void)
  */
-static void row_sizes(Table* t, f32 inner, f32 table_h) {
-    Layout* L       = t->L;
-    VEC(Cell*) tall = {0};
-    for (u32 r = 0; r < t->nrows; r++) {
-        Row* q                 = &t->rows[r];
-        const ComputedStyle* s = q->b->ls;
-        f32 asc = 0, desc = 0;
-        bool aligned = false;
-        if (s->height.kind == LEN_PX) {
-            q->h     = MAX(0, s->height.v);
+static void measure_cell(Table* t, Cell* c, f32 inner, f32 table_h) {
+    const ComputedStyle* cs = c->b->ps;
+    Space sp                = cell_space(t, c, inner);
+    sp.flags                = c->b->orth ? 0 : SP_IGNORE_H;
+    ly_edges(t->L, c->b, inner);
+    begin_trial(t, c->b, table_h);
+    f32 ph, base1;
+    ly_cell_measure(t->L, c->b, &sp, &ph, &base1);
+    c->b->cell_trial = false;
+    f32 css          = MAX(px_height(t, c->b, cs->height), px_height(t, c->b, cs->min_h));
+    c->h             = MAX(ph, css);
+    if (cs->height.kind == LEN_PCT && is_def(table_h) && ly_is_scroller(c->b))
+        c->h = MAX(css, ly_edge_h(c->b));
+    c->base = on_baseline(c->b) && !c->b->orth && !isnan(base1) ? base1 : NAN;
+}
+
+/**
+ * Measure the cells of one row and set its height, baseline and percentage.
+ * @param t (Table*)
+ * @param q (Row*)
+ * @param inner (f32)
+ * @param table_h (f32)
+ * @param full_rows (bool)
+ * @param tall (Tall*)
+ * @return (void)
+ */
+static void size_row(Table* t, Row* q, f32 inner, f32 table_h, bool full_rows, Tall* tall) {
+    const ComputedStyle* s = q->b->ls;
+    f32 asc = 0, desc = 0;
+    bool aligned = false;
+    q->h         = 0;
+    q->fixed     = false;
+    q->pct       = -1;
+    if (s->height.kind == LEN_PX) {
+        q->h     = MAX(0, s->height.v);
+        q->fixed = true;
+    } else if (s->height.kind == LEN_PCT)
+        q->pct = MAX(0, s->height.pct);
+    if (s->min_h.kind == LEN_PX)
+        q->h = MAX(q->h, s->min_h.v);
+    q->base = NAN;
+    for (u32 k = q->cell0; k < q->cell0 + q->ncells; k++) {
+        Cell* c                 = &t->cells[k];
+        c->cut                  = false;
+        f32 nw                  = cell_span_w(t, c);
+        const ComputedStyle* cs = c->b->ps;
+        if (full_rows || !cell_kept(c, nw)) {
+            c->w = nw;
+            measure_cell(t, c, inner, table_h);
+        }
+        if (cs->height.kind == LEN_PX && cs->height.v > 0 && c->rspan == 1)
             q->fixed = true;
-        } else if (s->height.kind == LEN_PCT)
-            q->pct = MAX(0, s->height.pct);
-        if (s->min_h.kind == LEN_PX)
-            q->h = MAX(q->h, s->min_h.v);
-        q->base = NAN;
-        for (u32 k = q->cell0; k < q->cell0 + q->ncells; k++) {
-            Cell* c  = &t->cells[k];
-            u32 last = c->col + c->cspan - 1;
-            c->w     = MAX(0, t->cols[last].x + t->cols[last].w - t->cols[c->col].x);
-            if (t->cols[c->col].hidden)
-                for (u32 i = c->col; i <= last; i++)
-                    if (!t->cols[i].hidden) {
-                        c->w = MAX(0, t->cols[last].x + t->cols[last].w - t->cols[i].x);
-                        break;
-                    }
-            Space sp                = cell_space(t, c, inner);
-            sp.flags                = c->b->orth ? 0 : SP_IGNORE_H;
-            const ComputedStyle* cs = c->b->ps;
-            ly_edges(L, c->b, inner);
-            begin_trial(t, c->b, table_h);
-            L->measuring++;
-            ly_layout(L, c->b, &sp);
-            L->measuring--;
-            c->b->cell_trial = false;
-            f32 css          = MAX(px_height(t, c->b, cs->height), px_height(t, c->b, cs->min_h));
-            c->h             = MAX(ly_ph(c->b), css);
-            if (cs->height.kind == LEN_PCT && is_def(table_h) && ly_is_scroller(c->b))
-                c->h = MAX(css, ly_edge_h(c->b));
-            if (cs->height.kind == LEN_PX && cs->height.v > 0 && c->rspan == 1)
-                q->fixed = true;
-            if (cs->height.kind == LEN_PCT && c->rspan == 1)
-                q->pct = MAX(q->pct, cs->height.pct);
-            c->base = NAN;
-            if (on_baseline(c->b) && !c->b->orth && !isnan(c->b->base1)) {
-                c->base = c->b->base1 - c->b->shifted;
-                asc     = MAX(asc, c->base);
-                if (c->rspan == 1)
-                    desc = MAX(desc, c->h - c->base);
-                aligned = true;
-            }
+        if (cs->height.kind == LEN_PCT && c->rspan == 1)
+            q->pct = MAX(q->pct, cs->height.pct);
+        if (!isnan(c->base)) {
+            asc = MAX(asc, c->base);
             if (c->rspan == 1)
-                q->h = MAX(q->h, c->h);
-            else
-                vec_push(&tall, c);
+                desc = MAX(desc, c->h - c->base);
+            aligned = true;
         }
-        if (aligned) {
-            q->base = asc;
-            q->h    = MAX(q->h, asc + desc);
-        }
+        if (c->rspan == 1)
+            q->h = MAX(q->h, c->h);
+        else
+            vec_push(tall, c);
     }
+    if (aligned) {
+        q->base = asc;
+        q->h    = MAX(q->h, asc + desc);
+    }
+    q->nat_h     = q->h;
+    q->nat_base  = q->base;
+    q->nat_fixed = q->fixed;
+    q->nat_pct   = q->pct;
+}
+
+/**
+ * Measure dirty or width-changed cells and set the heights of rows and sections.
+ * @param t (Table*)
+ * @param inner (f32)
+ * @param table_h (f32)
+ * @param full (bool)
+ * @return (void)
+ */
+static void row_sizes(Table* t, f32 inner, f32 table_h, bool full) {
+    Tall tall = {0};
+    const bool full_rows =
+        full || !t->rows_valid || t->row_inner != inner || t->row_table_h != table_h || t->paged;
+    for (u32 r = 0; r < t->nrows; r++) {
+        Row* q = &t->rows[r];
+        q->cut = false;
+        if (!full_rows && row_kept(t, q)) {
+            q->h     = q->nat_h;
+            q->base  = q->nat_base;
+            q->fixed = q->nat_fixed;
+            q->pct   = q->nat_pct;
+            if (q->spans)
+                for (u32 k = q->cell0; k < q->cell0 + q->ncells; k++) {
+                    Cell* c = &t->cells[k];
+                    c->cut  = false;
+                    if (c->rspan > 1)
+                        vec_push(&tall, c);
+                }
+            continue;
+        }
+        size_row(t, q, inner, table_h, full_rows, &tall);
+    }
+    t->rows_valid  = true;
+    t->row_inner   = inner;
+    t->row_table_h = table_h;
     if (tall.n) {
         qsort(tall.p, tall.n, sizeof *tall.p, by_rows);
         for (size_t k = 0; k < tall.n; k++) {
@@ -1351,7 +1872,9 @@ static void row_sizes(Table* t, f32 inner, f32 table_h) {
     for (u32 i = 0; i < t->nsects; i++) {
         Sect* g                = &t->sects[i];
         const ComputedStyle* s = g->b->ls;
-        g->h                   = rows_h(t, g->row0, g->nrows);
+        g->fixed = g->loose = false;
+        g->pct              = -1;
+        g->h                = rows_h(t, g->row0, g->nrows);
         if (s->height.kind == LEN_PX && s->height.v > 0) {
             g->fixed = true;
             if (!g->nrows)
@@ -1632,6 +2155,9 @@ static void paint_model(Table* t, f32 bh, f32 top, f32 bottom) {
             cut_lines(t, &e);
         free(xs);
         free(ys);
+        free(t->v);
+        free(t->h);
+        t->v = t->h = NULL;
     }
     bool cols = false;
     for (u32 i = 0; i < t->ncols; i++)
@@ -2033,26 +2559,6 @@ static void place_cell(Table* t, Cell* c, f32 inner, bool sized) {
 }
 
 /**
- * Set up a table with its column widths; those just measured are taken when nothing but the table
- * has been laid out since.
- * @param t (Table*)
- * @param L (Layout*)
- * @param b (LBox*)
- * @return (void)
- */
-static void columns_open(Table* t, Layout* L, LBox* b) {
-    const Table* k = L->measured_table;
-    if (k && k->b == b && k->laid + 1 == L->laid && k->update_no == L->update_no) {
-        *t = *k;
-        free(L->measured_table);
-        L->measured_table = NULL;
-        return;
-    }
-    grid_open(t, L, b);
-    column_sizes(t);
-}
-
-/**
  * Lay out the grid box of a table: columns, rows, cells and the boxes behind them.
  * @param L (Layout*)
  * @param b (LBox*)
@@ -2060,52 +2566,68 @@ static void columns_open(Table* t, Layout* L, LBox* b) {
  * @return (void)
  */
 static void table_layout(Layout* L, LBox* b, Inner* in) {
-    Table t;
-    columns_open(&t, L, b);
-    place_columns(&t, in->w);
-    const f32 cx = ly_cx(b), cy = ly_cy(b), inner = MAX(0, in->w - 2 * t.sx);
+    u32* dirty    = NULL;
+    size_t ndirty = 0;
+    bool full     = false;
+    Table* t      = table_sync(L, b, &dirty, &ndirty, &full);
+    sync_columns(t, dirty, ndirty, full);
+    free(dirty);
+    t->sy    = t->collapse ? 0 : b->ls->border_spacing_y;
+    t->paged = NULL;
+    t->head = t->foot = NULL;
+    t->head_h = t->foot_h = 0;
+    bool any_w = false, any_x = false;
+    place_columns(t, in->w, &any_w, &any_x);
+    UNUSED(any_w);
+    UNUSED(any_x);
+    const f32 cx = ly_cx(b), cy = ly_cy(b), inner = MAX(0, in->w - 2 * t->sx);
     f32 def = in->h;
     if (!is_def(def) && is_def(in->sp->fix_h))
         def = MAX(0, in->sp->fix_h - (ly_edge_h(b) + ly_sb_h(b)));
     const bool sized = is_def(def);
     const f32 want   = MAX(sized ? def : 0, in->min_h);
-    if (!t.ncols && want <= 0)
-        t.sy = 0;
-    const f32 outer = shown_sects(&t) ? 2 * t.sy : 0;
+    if (!t->ncols && want <= 0)
+        t->sy = 0;
+    const f32 outer = shown_sects(t) ? 2 * t->sy : 0;
     u32 shown       = 0;
-    for (u32 r = 0; r < t.nrows; r++)
-        shown += !t.rows[r].hidden;
-    row_sizes(&t, inner,
-              sized ? MAX(0, def - outer - (shown ? t.sy * (f32)(shown - 1) : 0)) : INDEF);
+    for (u32 r = 0; r < t->nrows; r++)
+        shown += !t->rows[r].hidden;
+    if (in->sp->frag_h > 0 && in->sp->pages)
+        t->rows_valid = false;
+    f32 table_h = sized ? MAX(0, def - outer - (shown ? t->sy * (f32)(shown - 1) : 0)) : INDEF;
+    row_sizes(t, inner, table_h, full);
     if (want > 0)
-        grow_table(&t, want - outer);
+        grow_table(t, want - outer);
     if (in->sp->frag_h > 0 && in->sp->pages) {
-        t.paged = in->sp;
-        find_ends(&t);
+        t->paged = in->sp;
+        find_ends(t);
     }
-    const f32 top = outer > 0 ? cy + t.sy : cy;
+    const f32 top = outer > 0 ? cy + t->sy : cy;
     Placed at     = {.y = top, .first = NAN, .last = NAN};
     f32 empty     = 0;
-    for (u32 s = 0; s < t.nsects; s++) {
-        if (!outer && !t.sects[s].nrows)
-            empty += t.sects[s].h;
-        place_section(&t, &t.sects[s], in->sp, cx + t.sx, inner, &at);
+    for (u32 s = 0; s < t->nsects; s++) {
+        if (!outer && !t->sects[s].nrows)
+            empty += t->sects[s].h;
+        place_section(t, &t->sects[s], in->sp, cx + t->sx, inner, &at);
     }
-    const f32 bottom = at.any ? at.y - t.sy : at.y;
+    const f32 bottom = at.any ? at.y - t->sy : at.y;
     b->base1         = at.first;
     b->base2         = at.last;
-    for (u32 k = 0; k < t.ncells; k++)
-        place_cell(&t, &t.cells[k], inner, sized);
+    for (u32 k = 0; k < t->ncells; k++)
+        place_cell(t, &t->cells[k], inner, sized);
     EACH_CHILD (c, b)
         if (c->b.oof) {
             c->sx       = cx;
             c->sy       = cy;
             c->salign_x = c->salign_y = 0;
         }
-    place_col_boxes(&t, cx, in->w, top, bottom - top);
-    in->content_h = at.any ? bottom + t.sy - cy : empty;
-    paint_model(&t, ly_used_h(L, b, in->sp, in->content_h), top, bottom);
-    grid_close(&t);
+    place_col_boxes(t, cx, in->w, top, bottom - top);
+    in->content_h = at.any ? bottom + t->sy - cy : empty;
+    paint_model(t, ly_used_h(L, b, in->sp, in->content_h), top, bottom);
+    for (u32 r = 0; r < t->nrows; r++)
+        t->rows[r].dirty = false;
+    t->placed_valid = true;
+    t->paged        = NULL;
 }
 
 const Algo ly_table_algo = {table_layout, table_minmax};
