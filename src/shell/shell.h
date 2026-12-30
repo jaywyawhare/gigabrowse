@@ -2270,12 +2270,13 @@ typedef enum {
     PIP__N
 } PipPart;
 
-typedef enum { PIP_MOVE, PIP_LEAVE, PIP_DOWN, PIP_DRAG, PIP_UP } PipMouse;
+typedef enum { PIP_MOVE, PIP_LEAVE, PIP_DOWN, PIP_DRAG, PIP_UP, PIP_CANCEL } PipMouse;
 
 void pip_paint(Canvas* c, f64* next);
 bool pip_mouse(PipMouse what, f32 x, f32 y);
 void pip_press(PipPart p);
 void pip_placed(Rect screen);
+void pip_failed(void);
 bool pip_picture(Surface* out, f32 dpr);
 Rect pip_size(void);
 

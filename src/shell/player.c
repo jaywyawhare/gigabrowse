@@ -15,7 +15,7 @@ static struct {
     f32 w, h;
     f64 moved_at;
     PipPart hot, held;
-    bool inside;
+    bool inside, failed;
     Rect place;
     f64 place_due;
 
@@ -325,7 +325,7 @@ static void pip_end(void) {
     pip.tab       = NULL;
     pip.el        = NULL;
     pip.frame     = NULL;
-    pip.inside    = false;
+    pip.inside = pip.failed = false;
     pip.hot = pip.held = PIP_NONE;
     plat_pip_close();
     media_frame_unref(f);
@@ -355,8 +355,11 @@ static Rect pip_first_place(const MediaFrame* f) {
  * @return (Rect) of that size, at 0, 0
  */
 Rect pip_fit(f32 w, f32 ratio, Rect room) {
-    const f32 k = MIN(1, MIN(room.w / w, room.h * ratio / w));
-    return (Rect){0, 0, w * k, w * k / ratio};
+    if (!isfinite(w) || !isfinite(ratio) || !isfinite(room.w) || !isfinite(room.h) || w <= 0 ||
+        ratio <= 0 || room.w <= 0 || room.h <= 0)
+        return (Rect){0};
+    const f32 width = MIN(w, MIN(room.w, room.h * ratio));
+    return (Rect){0, 0, width, MIN(width / ratio, room.h)};
 }
 
 /**
@@ -564,10 +567,13 @@ void pip_press(PipPart p) {
 bool pip_mouse(PipMouse what, f32 x, f32 y) {
     if (!pip.tab)
         return true;
-    const PipPart p = pip_at(x, y);
-    pip.inside      = what != PIP_LEAVE;
-    pip.hot         = what == PIP_LEAVE ? PIP_NONE : p;
-    pip.moved_at    = now_ms();
+    const bool outside = what == PIP_LEAVE || what == PIP_CANCEL;
+    const PipPart p    = outside ? PIP_NONE : pip_at(x, y);
+    pip.inside         = !outside;
+    pip.hot            = p;
+    if (what == PIP_CANCEL)
+        pip.held = PIP_NONE;
+    pip.moved_at = now_ms();
     plat_pip_dirty();
     if (what == PIP_DOWN) {
         pip.held = p;
@@ -604,12 +610,26 @@ void pip_placed(Rect r) {
 }
 
 /**
+ * Leave picture-in-picture on the next pump if its platform window cannot be shown.
+ * @return (void)
+ */
+void pip_failed(void) {
+    if (pip.tab) {
+        pip.failed = true;
+        plat_wake();
+    }
+}
+
+/**
  * Write the place of the small window down once it rests.
  * @param now (f64)
  * @return (f64) when to call again, or INFINITY
  */
 f64 player_pump(f64 now) {
-    if (pip.tab && tab_shut(pip.tab))
+    if (pip.tab && pip.failed) {
+        pip.failed = false;
+        player_do(pip.tab, pip.el, AV_PIP, 0);
+    } else if (pip.tab && tab_shut(pip.tab))
         player_do(pip.tab, NULL, AV_PIP, 0);
     if (playing_told())
         playing_report();

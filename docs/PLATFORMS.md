@@ -93,6 +93,7 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 | `show_win32.c` | Direct3D 11 frames, GDI as fallback (`GIGA_GDI=1`) |
 | `input_win32.c`, `ask_win32.c`, `drop_win32.c` | input, dialogs and menus, drag and drop |
 | `look_win32.c`, `uia_win32.c`, `drive_win32.c` | colors, assistive technology, scripts |
+| `pip_win.c` | video small window, always on top |
 
 - Passwords are in the profile, encrypted with DPAPI: any program running as you can decrypt them. Showing one asks Windows Hello or the account password.
 - The default browser is registered only when you press the button.
@@ -108,7 +109,7 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 | | Linux and Windows | Where |
 |---|---|---|
 | Video and sound | none | `media_none.c` |
-| Video small window | none | `pip_none.c` |
+| Video small window | Linux: none. Windows: `pip_win.c` (needs video from #1) | `pip_none.c` (Linux), `pip_win.c` (Windows) |
 | Camera, microphone, location, notifications | refused | `services.c` |
 | Spelling, printers | none (PDF saving works) | `printer_none.c` |
 | Media keys | none | `nowplaying_none.c` |

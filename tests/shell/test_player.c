@@ -3,7 +3,6 @@
 #include "../../src/shell/window_priv.h"
 #include "../test.h"
 #include "../scratch.h"
-#include <unistd.h>
 
 #define NEAR(a, b, by) CHECK(fabs((f64)(a) - (f64)(b)) <= (by))
 
@@ -174,6 +173,17 @@ static void small_window(Win* w) {
     CHECK(in_a->paused);
     press_pip(.5f, .5f);
     CHECK(!in_a->paused);
+    const Rect cancel = pip_size();
+    pip_mouse(PIP_DOWN, cancel.w / 2, cancel.h / 2);
+    pip_mouse(PIP_CANCEL, cancel.w / 2, cancel.h / 2);
+    pip_mouse(PIP_UP, cancel.w / 2, cancel.h / 2);
+    CHECK(!in_a->paused);
+    pip_mouse(PIP_DOWN, cancel.w / 2, cancel.h - 14);
+    const f64 sought = in_a->time;
+    pip_mouse(PIP_CANCEL, 0, 0);
+    pip_mouse(PIP_DRAG, cancel.w - 14, cancel.h - 14);
+    NEAR(in_a->time, sought, 1e-9);
+    in_a->time = 5;
     pip_press(PIP_MORE);
     NEAR(in_a->time, 15, 1e-9);
     pip_press(PIP_LESS);
@@ -203,6 +213,11 @@ static void small_window(Win* w) {
     CHECK(pip_size().w > 0);
     pip_mouse(PIP_DRAG, r.w - 14, r.h - 14);
     NEAR(in_b->time, was, 1e-9);
+    pip_failed();
+    player_pump(now_ms());
+    CHECK(!in_b->pip && !in_b->paused && pip_size().w == 0);
+    win_command(w, CMD_PIP);
+    CHECK(in_b->pip);
     pip_placed((Rect){21, 22, 323, 182});
     player_pump(now_ms() + 1e6);
     NEAR(w->owner->prof.set.pip.w, 323, 0);
@@ -283,6 +298,10 @@ static void shapes(void) {
     CHECK(r.h <= 800.01f && r.w > 10);
     r = pip_fit(1600, 16, room);
     NEAR(r.w, 1400, .01);
+    CHECK(rect_empty(pip_fit(0, 1, room)));
+    CHECK(rect_empty(pip_fit(400, 0, room)));
+    CHECK(rect_empty(pip_fit(400, NAN, room)));
+    CHECK(rect_empty(pip_fit(400, 1, (Rect){0, 0, -20, 800})));
 }
 
 /**
@@ -353,8 +372,8 @@ static void silent(Win* w) {
  * @return (int)
  */
 int main(void) {
-    char dir[] = "/tmp/cbplayerXXXXXX";
-    if (!mkdtemp(dir))
+    ScratchPath dir;
+    if (!scratch_new(dir, "cbplayer"))
         return 1;
     bool busy;
     CHECK(app_init(dir, false, &busy));

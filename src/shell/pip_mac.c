@@ -282,7 +282,12 @@ void plat_pip_open(Rect r, bool at_place) {
         return;
     void* pool     = objc_autoreleasePoolPush();
     const Rect fit = fitted(r.w, r.w / MAX(r.h, 1));
-    CGRect f       = CGRectMake(r.x, r.y, fit.w, fit.h);
+    if (rect_empty(fit)) {
+        objc_autoreleasePoolPop(pool);
+        pip_failed();
+        return;
+    }
+    CGRect f = CGRectMake(r.x, r.y, fit.w, fit.h);
     if (!at_place) {
         const CGRect all = screen_now();
         f.origin.x       = all.origin.x + all.size.width - f.size.width - EDGE;
@@ -323,6 +328,8 @@ void plat_pip_shape(f32 ratio) {
         return;
     CGRect r        = MSG_RECT(win.panel, "frame");
     const Rect size = fitted((f32)r.size.width, ratio);
+    if (rect_empty(size))
+        return;
     r.origin.y += r.size.height - size.h;
     r.size = CGSizeMake(size.w, size.h);
     MSG(void, win.panel, "setContentAspectRatio:", CGSizeMake(ratio * 1000, 1000));
