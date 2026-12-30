@@ -1,4 +1,6 @@
 #include "internal.h"
+#include "os.h"
+#include <stdatomic.h>
 
 static GlyphSource source;
 
@@ -18,10 +20,14 @@ const GlyphSource* gfx_glyph_source(void) { return &source; }
 #define CACHE_BYTES (16u << 20)
 #define CACHE_MAX 16384
 #define BUCKETS 8192
+#define SHARDS 64
+#define BUCKETS_PER_SHARD (BUCKETS / SHARDS)
+#define SHARD_BYTES (CACHE_BYTES / SHARDS)
+#define SHARD_MAX (CACHE_MAX / SHARDS)
 #define BIG_EM 256
 #define MAX_LAYERS 256
 static bool smoothing = true;
-static _Thread_local u64 dropped;
+static _Atomic u64 dropped;
 
 /**
  * Turn emboldening and contrast of text on or off for the whole process.
@@ -53,7 +59,10 @@ typedef struct GEnt GEnt;
 struct GEnt {
     GKey k;
     u32 hash;
-    GEnt *chain, *prev, *next;
+    _Atomic(GEnt*) chain;
+    GEnt *prev, *next;
+    GEnt* dead_next;
+    _Atomic bool used;
     GKind kind;
     A8 a;
     Surface* px;
@@ -62,11 +71,75 @@ struct GEnt {
     size_t bytes;
 };
 
-static _Thread_local GEnt *buckets[BUCKETS], lru;
-static _Thread_local size_t cache_bytes;
-static _Thread_local int cache_n, holds;
-static _Thread_local GEnt* dead;
-static _Thread_local Raster ras;
+typedef struct Shard {
+    pthread_mutex_t lock;
+    _Atomic(GEnt*) buckets[BUCKETS_PER_SHARD];
+    GEnt lru;
+    size_t bytes;
+    int n;
+} __attribute__((aligned(64))) Shard;
+
+static Shard shards[SHARDS];
+static _Atomic size_t total_bytes;
+static _Atomic int total_n, holds;
+static pthread_mutex_t dead_lock = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic(GEnt*) dead_list;
+static pthread_key_t ras_key;
+static pthread_once_t cache_once = PTHREAD_ONCE_INIT;
+static u8 contrast_lut[8][256];
+
+/**
+ * Free a thread's cached rasterizer when the thread exits.
+ * @param p (void*)
+ * @return (void)
+ */
+static void tls_raster_free(void* p) {
+    if (!p)
+        return;
+    raster_free(p);
+    free(p);
+}
+
+/**
+ * Re-initialize glyph cache mutexes in a forked child process.
+ * @return (void)
+ */
+static void cache_reset_locks(void) {
+    pthread_mutex_init(&dead_lock, NULL);
+    for (int i = 0; i < SHARDS; i++)
+        pthread_mutex_init(&shards[i].lock, NULL);
+}
+
+/**
+ * Initialize the shared sharded glyph cache, contrast table, and thread-local rasterizer key.
+ * @return (void)
+ */
+static void cache_init(void) {
+    for (int i = 0; i < SHARDS; i++) {
+        pthread_mutex_init(&shards[i].lock, NULL);
+        shards[i].lru.next = shards[i].lru.prev = &shards[i].lru;
+    }
+    for (int l = 0; l < 8; l++)
+        for (int i = 0; i < 256; i++) {
+            f32 a              = (f32)i / 255, k = 0.85f * (f32)l / 7;
+            contrast_lut[l][i] = (u8)((a + k * a * (1 - a)) * 255 + 0.5f);
+        }
+    pthread_key_create(&ras_key, tls_raster_free);
+    os_forked(cache_reset_locks);
+}
+
+/**
+ * Return the calling thread's reusable rasterizer, allocating it on first miss.
+ * @return (Raster*)
+ */
+static Raster* tls_raster(void) {
+    Raster* r = pthread_getspecific(ras_key);
+    if (!r) {
+        r = xcalloc(1, sizeof *r);
+        pthread_setspecific(ras_key, r);
+    }
+    return r;
+}
 
 /**
  * Hash a glyph cache key by its bytes.
@@ -97,40 +170,117 @@ static void ent_destroy(GEnt* e) {
 }
 
 /**
- * Remove a glyph from its bucket and the LRU ring and free it, at once or when nothing holds it.
- * @param e (GEnt*)
+ * Free a list of retired glyphs linked via dead_next.
+ * @param list (GEnt*)
  * @return (void)
  */
-static void ent_free(GEnt* e) {
-    GEnt** p = &buckets[e->hash % BUCKETS];
-    while (*p != e)
-        p = &(*p)->chain;
-    *p            = e->chain;
-    e->prev->next = e->next;
-    e->next->prev = e->prev;
-    cache_bytes -= e->bytes;
-    cache_n--;
-    if (holds) {
-        e->chain = dead;
-        dead     = e;
-        return;
+static void ent_destroy_list(GEnt* list) {
+    while (list) {
+        GEnt* next = list->dead_next;
+        ent_destroy(list);
+        list = next;
     }
-    ent_destroy(e);
 }
 
 /**
- * Remove every cached glyph of a font from this thread's cache, before the font is freed.
+ * Retire a list of unlinked glyphs, freeing them immediately when nothing holds references.
+ * @param list (GEnt*)
+ * @return (void)
+ */
+static void ent_retire_list(GEnt* list) {
+    if (!list)
+        return;
+    pthread_mutex_lock(&dead_lock);
+    if (atomic_load_explicit(&holds, memory_order_seq_cst) == 0) {
+        pthread_mutex_unlock(&dead_lock);
+        ent_destroy_list(list);
+        return;
+    }
+    GEnt* tail = list;
+    while (tail->dead_next)
+        tail = tail->dead_next;
+    tail->dead_next = atomic_load_explicit(&dead_list, memory_order_relaxed);
+    atomic_store_explicit(&dead_list, list, memory_order_release);
+    pthread_mutex_unlock(&dead_lock);
+}
+
+/**
+ * Unlink a glyph from its shard bucket and LRU ring; shard lock must be held.
+ * @param sh (Shard*)
+ * @param e (GEnt*)
+ * @return (void)
+ */
+static void ent_unlink(Shard* sh, GEnt* e) {
+    const u32 bi      = (e->hash >> 6) & (BUCKETS_PER_SHARD - 1);
+    _Atomic(GEnt*)* p = &sh->buckets[bi];
+    for (GEnt* cur = atomic_load_explicit(p, memory_order_relaxed); cur;
+         cur       = atomic_load_explicit(&cur->chain, memory_order_relaxed)) {
+        if (cur == e) {
+            atomic_store_explicit(p, atomic_load_explicit(&e->chain, memory_order_relaxed),
+                                  memory_order_release);
+            break;
+        }
+        p = &cur->chain;
+    }
+    e->prev->next = e->next;
+    e->next->prev = e->prev;
+    sh->bytes -= e->bytes;
+    sh->n--;
+    atomic_fetch_sub_explicit(&total_bytes, e->bytes, memory_order_relaxed);
+    atomic_fetch_sub_explicit(&total_n, 1, memory_order_relaxed);
+}
+
+/**
+ * Evict cold glyphs from a shard using second-chance clock; shard lock must be held.
+ * @param sh (Shard*)
+ * @param keep (GEnt*) optional entry not to evict
+ * @return (GEnt*) unlinked entries to retire after unlocking
+ */
+static GEnt* shard_evict(Shard* sh, GEnt* keep) {
+    GEnt* evicted = NULL;
+    while ((sh->bytes > SHARD_BYTES || sh->n > SHARD_MAX) && sh->lru.prev != &sh->lru &&
+           sh->lru.prev != keep) {
+        GEnt* v = sh->lru.prev;
+        if (atomic_load_explicit(&v->used, memory_order_relaxed)) {
+            atomic_store_explicit(&v->used, false, memory_order_relaxed);
+            v->prev->next     = v->next;
+            v->next->prev     = v->prev;
+            v->prev           = &sh->lru;
+            v->next           = sh->lru.next;
+            sh->lru.next->prev = v;
+            sh->lru.next      = v;
+            continue;
+        }
+        ent_unlink(sh, v);
+        v->dead_next = evicted;
+        evicted      = v;
+    }
+    return evicted;
+}
+
+/**
+ * Remove every cached glyph of a font from the shared cache, before the font is freed.
  * @param f (Font*)
  * @return (void)
  */
 void gfx_drop_font(Font* f) {
-    dropped++;
-    if (lru.next)
-        for (GEnt *e = lru.next, *n; e != &lru; e = n) {
+    pthread_once(&cache_once, cache_init);
+    atomic_fetch_add_explicit(&dropped, 1, memory_order_relaxed);
+    GEnt* removed = NULL;
+    for (int i = 0; i < SHARDS; i++) {
+        Shard* sh = &shards[i];
+        pthread_mutex_lock(&sh->lock);
+        for (GEnt *e = sh->lru.next, *n; e != &sh->lru; e = n) {
             n = e->next;
-            if (e->k.font == f)
-                ent_free(e);
+            if (e->k.font == f) {
+                ent_unlink(sh, e);
+                e->dead_next = removed;
+                removed      = e;
+            }
         }
+        pthread_mutex_unlock(&sh->lock);
+    }
+    ent_retire_list(removed);
 }
 
 /**
@@ -139,19 +289,7 @@ void gfx_drop_font(Font* f) {
  * @param lum (int)
  * @return (const u8*)
  */
-static const u8* contrast(int lum) {
-    static _Thread_local u8 lut[8][256];
-    static _Thread_local bool ready;
-    if (!ready) {
-        for (int l = 0; l < 8; l++)
-            for (int i = 0; i < 256; i++) {
-                f32 a = (f32)i / 255, k = 0.85f * (f32)l / 7;
-                lut[l][i] = (u8)((a + k * a * (1 - a)) * 255 + 0.5f);
-            }
-        ready = true;
-    }
-    return lut[lum];
-}
+static const u8* contrast(int lum) { return contrast_lut[lum]; }
 
 /**
  * Return how far text smoothing moves an outline edge outwards, in device pixels, for an em size.
@@ -241,15 +379,16 @@ static void build_mask(GEnt* e, Mat m) {
     if (outline(&e->k, &p, (f32)mat_max_scale(m))) {
         IRect r = path_dev_bounds(&p, m);
         int w = r.x1 - r.x0, h = r.y1 - r.y0;
+        Raster* ras = tls_raster();
         if (w > 4 * BIG_EM || h > 4 * BIG_EM)
             e->kind = G_BIG;
-        else if (!ir_empty(r) && raster_begin(&ras, r)) {
+        else if (!ir_empty(r) && raster_begin(ras, r)) {
             e->kind  = G_MASK;
             e->a     = (A8){.w = w, .h = h, .stride = (w + 7) & ~7, .ox = r.x0, .oy = r.y0};
             size_t n = (size_t)e->a.stride * (size_t)h;
             e->a.p   = xcalloc(n, 1);
-            raster_path(&ras, &p, m);
-            raster_end(&ras, false, a8_sink, &e->a);
+            raster_path(ras, &p, m);
+            raster_end(ras, false, a8_sink, &e->a);
             if (e->k.lum != LUM_RAW) {
                 const u8* lut = contrast(e->k.lum);
                 for (size_t i = 0; i < n; i++)
@@ -296,61 +435,92 @@ static bool build_pixels(GEnt* e, Mat m, f32 em) {
 }
 
 /**
- * Return the cache entry of a glyph, building it and evicting the oldest ones as needed.
+ * Populate colour layers of a glyph into its cache entry; false when it has none.
+ * @param e (GEnt*)
+ * @return (bool)
+ */
+static __attribute__((noinline)) bool build_layers(GEnt* e) {
+    u32 gids[MAX_LAYERS];
+    Color cols[MAX_LAYERS];
+    bool fg[MAX_LAYERS] = {0};
+    int n = MIN(source.color_layers(e->k.font, e->k.gid, gids, cols, fg, MAX_LAYERS), MAX_LAYERS);
+    if (n <= 0)
+        return false;
+    e->kind    = G_LAYERS;
+    e->nlayers = n;
+    e->layers  = xreallocarray(NULL, (size_t)n, sizeof *e->layers);
+    for (int i = 0; i < n; i++)
+        e->layers[i] = (LayerRec){gids[i], cols[i], fg[i]};
+    e->bytes += (size_t)n * sizeof *e->layers;
+    return true;
+}
+
+/**
+ * Rasterize a missing glyph outside the shard lock, then insert it into its shard.
+ * @param sh (Shard*)
+ * @param bi (u32)
+ * @param h (u32)
+ * @param k (const GKey*)
+ * @param em (f32)
+ * @return (GEnt*)
+ */
+static __attribute__((noinline)) GEnt* lookup_miss(Shard* sh, u32 bi, u32 h, const GKey* k,
+                                                   f32 em) {
+    GEnt* e  = xcalloc(1, sizeof *e);
+    e->k     = *k;
+    e->hash  = h;
+    e->bytes = sizeof *e;
+    atomic_init(&e->used, true);
+    Mat m = {k->m[0], k->m[1], k->m[2], k->m[3], k->sx * 0.25f, k->sy * 0.25f};
+    if ((k->plain || !source.color_layers || !build_layers(e)) &&
+        (k->plain || !build_pixels(e, m, em)))
+        build_mask(e, m);
+    pthread_mutex_lock(&sh->lock);
+    for (GEnt* cur = atomic_load_explicit(&sh->buckets[bi], memory_order_relaxed); cur;
+         cur       = atomic_load_explicit(&cur->chain, memory_order_relaxed)) {
+        if (cur->hash == h && memcmp(&cur->k, k, sizeof *k) == 0) {
+            pthread_mutex_unlock(&sh->lock);
+            ent_destroy(e);
+            return cur;
+        }
+    }
+    atomic_store_explicit(&e->chain, atomic_load_explicit(&sh->buckets[bi], memory_order_relaxed),
+                          memory_order_relaxed);
+    atomic_store_explicit(&sh->buckets[bi], e, memory_order_release);
+    e->prev            = &sh->lru;
+    e->next            = sh->lru.next;
+    sh->lru.next->prev = e;
+    sh->lru.next       = e;
+    sh->bytes += e->bytes;
+    sh->n++;
+    atomic_fetch_add_explicit(&total_bytes, e->bytes, memory_order_relaxed);
+    atomic_fetch_add_explicit(&total_n, 1, memory_order_relaxed);
+    GEnt* evicted = atomic_load_explicit(&holds, memory_order_relaxed) == 0 ? shard_evict(sh, e)
+                                                                           : NULL;
+    pthread_mutex_unlock(&sh->lock);
+    ent_retire_list(evicted);
+    return e;
+}
+
+/**
+ * Return the cache entry of a glyph, using a lock-free fast path on hits.
  * @param k (const GKey*)
  * @param em (f32)
  * @return (GEnt*)
  */
 static GEnt* lookup(const GKey* k, f32 em) {
-    u32 h = key_hash(k);
-    for (GEnt* e = buckets[h % BUCKETS]; e; e = e->chain) {
-        if (e->hash != h || memcmp(&e->k, k, sizeof *k))
-            continue;
-        if (lru.next != e) {
-            e->prev->next  = e->next;
-            e->next->prev  = e->prev;
-            e->prev        = &lru;
-            e->next        = lru.next;
-            lru.next->prev = e;
-            lru.next       = e;
-        }
-        return e;
-    }
-    GEnt* e  = xcalloc(1, sizeof *e);
-    e->k     = *k;
-    e->hash  = h;
-    e->bytes = sizeof *e;
-    Mat m    = {k->m[0], k->m[1], k->m[2], k->m[3], k->sx * 0.25f, k->sy * 0.25f};
-    int n    = 0;
-    if (!k->plain && source.color_layers) {
-        u32 gids[MAX_LAYERS];
-        Color cols[MAX_LAYERS];
-        bool fg[MAX_LAYERS] = {0};
-        n = MIN(source.color_layers(k->font, k->gid, gids, cols, fg, MAX_LAYERS), MAX_LAYERS);
-        if (n > 0) {
-            e->kind    = G_LAYERS;
-            e->nlayers = n;
-            e->layers  = xreallocarray(NULL, (size_t)n, sizeof *e->layers);
-            for (int i = 0; i < n; i++)
-                e->layers[i] = (LayerRec){gids[i], cols[i], fg[i]};
-            e->bytes += (size_t)n * sizeof *e->layers;
+    u32 h        = key_hash(k);
+    Shard* sh    = &shards[h & (SHARDS - 1)];
+    const u32 bi = (h >> 6) & (BUCKETS_PER_SHARD - 1);
+    for (GEnt* e = atomic_load_explicit(&sh->buckets[bi], memory_order_acquire); e;
+         e       = atomic_load_explicit(&e->chain, memory_order_acquire)) {
+        if (e->hash == h && memcmp(&e->k, k, sizeof *k) == 0) {
+            if (!atomic_load_explicit(&e->used, memory_order_relaxed))
+                atomic_store_explicit(&e->used, true, memory_order_relaxed);
+            return e;
         }
     }
-    if (n <= 0 && (k->plain || !build_pixels(e, m, em)))
-        build_mask(e, m);
-    e->chain             = buckets[h % BUCKETS];
-    buckets[h % BUCKETS] = e;
-    if (!lru.next)
-        lru.next = lru.prev = &lru;
-    e->prev        = &lru;
-    e->next        = lru.next;
-    lru.next->prev = e;
-    lru.next       = e;
-    cache_bytes += e->bytes;
-    cache_n++;
-    while (!holds && (cache_bytes > CACHE_BYTES || cache_n > CACHE_MAX) && lru.prev != e)
-        ent_free(lru.prev);
-    return e;
+    return lookup_miss(sh, bi, h, k, em);
 }
 
 /**
@@ -359,15 +529,40 @@ static GEnt* lookup(const GKey* k, f32 em) {
  * @return (void)
  */
 void glyph_hold(int by) {
-    holds += by;
-    if (holds)
+    pthread_once(&cache_once, cache_init);
+    const int prev = atomic_fetch_add_explicit(&holds, by, memory_order_seq_cst);
+    if (prev + by != 0)
         return;
-    for (GEnt* e; (e = dead);) {
-        dead = e->chain;
-        ent_destroy(e);
+    if (atomic_load_explicit(&total_bytes, memory_order_relaxed) > CACHE_BYTES ||
+        atomic_load_explicit(&total_n, memory_order_relaxed) > CACHE_MAX) {
+        GEnt* evicted = NULL;
+        for (int i = 0; i < SHARDS; i++) {
+            if (atomic_load_explicit(&holds, memory_order_relaxed) != 0)
+                break;
+            Shard* sh = &shards[i];
+            pthread_mutex_lock(&sh->lock);
+            GEnt* part = shard_evict(sh, NULL);
+            pthread_mutex_unlock(&sh->lock);
+            if (part) {
+                GEnt* tail = part;
+                while (tail->dead_next)
+                    tail = tail->dead_next;
+                tail->dead_next = evicted;
+                evicted         = part;
+            }
+        }
+        ent_retire_list(evicted);
     }
-    while (cache_bytes > CACHE_BYTES || cache_n > CACHE_MAX)
-        ent_free(lru.prev);
+    if (!atomic_load_explicit(&dead_list, memory_order_acquire))
+        return;
+    pthread_mutex_lock(&dead_lock);
+    GEnt* list = NULL;
+    if (atomic_load_explicit(&holds, memory_order_seq_cst) == 0) {
+        list = atomic_load_explicit(&dead_list, memory_order_relaxed);
+        atomic_store_explicit(&dead_list, NULL, memory_order_relaxed);
+    }
+    pthread_mutex_unlock(&dead_lock);
+    ent_destroy_list(list);
 }
 
 typedef struct Text {
@@ -508,7 +703,8 @@ static Color layer_color(const Text* t, Color c) {
  * @param col (const Color*) of a layer; NULL: the paint
  * @return (void)
  */
-static void draw_big(Text* t, const GKey* k, f64 x, f64 y, const Color* col) {
+static __attribute__((noinline)) void draw_big(Text* t, const GKey* k, f64 x, f64 y,
+                                               const Color* col) {
     Mat m     = {k->m[0], k->m[1], k->m[2], k->m[3], (f32)x, (f32)y};
     Canvas* c = t->c;
     Rect box  = {0};
@@ -553,12 +749,40 @@ static void draw_one(Text* t, GKey k, f64 x, f64 y, const Color* col);
  * @param y (f64)
  * @return (void)
  */
-static void draw_layers(Text* t, GKey k, const LayerRec* l, int n, f64 x, f64 y) {
+static __attribute__((noinline)) void draw_layers(Text* t, GKey k, const LayerRec* l, int n, f64 x,
+                                                  f64 y) {
     k.plain = 1;
     for (int i = 0; i < n; i++) {
         k.gid = l[i].gid;
         draw_one(t, k, x, y, l[i].fg ? NULL : &l[i].col);
     }
+}
+
+/**
+ * Draw an oversized glyph (em > BIG_EM), resolving any colour layers on a cold stack frame.
+ * @param t (Text*)
+ * @param k (GKey)
+ * @param x (f64)
+ * @param y (f64)
+ * @param col (const Color*) of a layer; NULL: the paint
+ * @return (void)
+ */
+static __attribute__((noinline)) void draw_over_big(Text* t, GKey k, f64 x, f64 y,
+                                                    const Color* col) {
+    LayerRec rec[MAX_LAYERS];
+    u32 gids[MAX_LAYERS];
+    Color cols[MAX_LAYERS];
+    bool fg[MAX_LAYERS] = {0};
+    int n =
+        !k.plain && source.color_layers
+            ? MIN(source.color_layers(k.font, k.gid, gids, cols, fg, MAX_LAYERS), MAX_LAYERS)
+            : 0;
+    for (int i = 0; i < n; i++)
+        rec[i] = (LayerRec){gids[i], cols[i], fg[i]};
+    if (n > 0)
+        draw_layers(t, k, rec, n, x, y);
+    else
+        draw_big(t, &k, x, y, col);
 }
 
 /**
@@ -585,21 +809,8 @@ static int split_pos(f64 v, bool sub, u8* q) {
  * @return (void)
  */
 static void draw_one(Text* t, GKey k, f64 x, f64 y, const Color* col) {
-    if (t->em > BIG_EM) {
-        LayerRec rec[MAX_LAYERS];
-        u32 gids[MAX_LAYERS];
-        Color cols[MAX_LAYERS];
-        bool fg[MAX_LAYERS] = {0};
-        int n =
-            !k.plain && source.color_layers
-                ? MIN(source.color_layers(k.font, k.gid, gids, cols, fg, MAX_LAYERS), MAX_LAYERS)
-                : 0;
-        for (int i = 0; i < n; i++)
-            rec[i] = (LayerRec){gids[i], cols[i], fg[i]};
-        if (n > 0)
-            draw_layers(t, k, rec, n, x, y);
-        else
-            draw_big(t, &k, x, y, col);
+    if (__builtin_expect(t->em > BIG_EM, 0)) {
+        draw_over_big(t, k, x, y, col);
         return;
     }
     int ix = split_pos(x, t->free_x, &k.sx), iy = split_pos(y, t->free_y, &k.sy);
@@ -657,7 +868,8 @@ static void draw_run(Text* t, GKey k, const GlyphPos* g, int n) {
 static void note_run(Text* t, const GKey* k, const GlyphPos* g, int n) {
     State* s           = cv_state(t->c);
     const CanvasSum* q = t->c->sum;
-    u64 h              = sum_bytes(SUM_GLYPHS + (dropped << 8), k, sizeof *k);
+    const u64 drop     = atomic_load_explicit(&dropped, memory_order_relaxed);
+    u64 h              = sum_bytes(SUM_GLYPHS + (drop << 8), k, sizeof *k);
     h                  = sum_mat(sum_bytes(h, g, (size_t)n * sizeof *g), q, s->ctm);
     if (!sum_bounds_get(h, &t->box, &t->colors)) {
         const IRect clip = s->clip;
@@ -665,7 +877,9 @@ static void note_run(Text* t, const GKey* k, const GlyphPos* g, int n) {
         t->box           = (IRect){0};
         t->colors        = false;
         t->measure       = true;
+        glyph_hold(1);
         draw_run(t, *k, g, n);
+        glyph_hold(-1);
         s->clip = clip;
         sum_bounds_put(h, ir_move(t->box, q->ox, q->oy), t->colors);
     } else

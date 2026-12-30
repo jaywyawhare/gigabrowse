@@ -101,7 +101,7 @@ struct Recorder {
     VEC(State) states;
 };
 
-enum { MIN_PIXELS = 300000, MIN_ROWS = 96, BANDS_PER_THREAD = 2, MAX_WEIGHT = 64 << 20 };
+enum { MIN_PIXELS = 65536, MIN_ROWS = 64, BANDS_PER_THREAD = 2, MAX_WEIGHT = 64 << 20 };
 
 static _Thread_local bool recording;
 static _Thread_local Canvas* lent;
@@ -293,7 +293,7 @@ static int bands_for(const Recorder* r) {
     int n = r->most;
     while (n > 1 && filtered(r, n) - least > more)
         n /= 2;
-    return n < 4 ? 1 : n;
+    return n < 2 ? 1 : n;
 }
 
 /**
@@ -435,7 +435,7 @@ Canvas* canvas_new_recorded_part(Surface* target, Rect part) {
     canvas_settle();
     Canvas* c      = canvas_new_part(target, part);
     const IRect in = cv_state(c)->clip;
-    if (pixels(in) >= MIN_PIXELS && par_width() > 1 && !recording)
+    if (pixels(in) >= MIN_PIXELS && in.y1 - in.y0 >= 2 * MIN_ROWS && par_width() > 1 && !recording)
         rec_begin(c, target, in);
     return c;
 }
@@ -463,7 +463,7 @@ bool canvas_defer(Canvas* c) {
         return true;
     Surface* s = c->layers.p[0].s;
     if (!s || c->sum || c->sink || c->layers.n > 1 || masked(c) || (i64)s->w * s->h < MIN_PIXELS ||
-        par_width() < 2 || (recording && !lent))
+        s->h < 2 * MIN_ROWS || par_width() < 2 || (recording && !lent))
         return false;
     canvas_settle();
     if (recording)

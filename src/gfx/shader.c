@@ -718,6 +718,51 @@ static inline u32 bilerp(u32 a, u32 b, u32 c, u32 d, u32 fx, u32 fy) {
 #endif
 }
 
+#ifdef GFX_NEON
+/**
+ * Interpolate a 2x2 neighbourhood from two contiguous row pairs using NEON.
+ * @param p0 (const u32*)
+ * @param p1 (const u32*)
+ * @param fx (u32)
+ * @param fy (u32)
+ * @return (u32)
+ */
+static inline u32 bilerp_pair(const u32* p0, const u32* p1, u32 fx, u32 fy) {
+    uint16x8_t v = vmlaq_n_u16(vmulq_n_u16(vmovl_u8(vld1_u8((const u8*)p0)), (u16)(256 - fy)),
+                               vmovl_u8(vld1_u8((const u8*)p1)), (u16)fy);
+    uint32x4_t h =
+        vmlal_n_u16(vmull_n_u16(vget_low_u16(v), (u16)(256 - fx)), vget_high_u16(v), (u16)fx);
+    uint16x4_t r = vrshrn_n_u32(h, 16);
+    return vget_lane_u32(vreinterpret_u32_u8(vmovn_u16(vcombine_u16(r, r))), 0);
+}
+
+/**
+ * Interpolate two bilinear pixels in parallel and return them packed in a uint32x2_t.
+ * @param p00 (const u32*)
+ * @param p01 (const u32*)
+ * @param fx0 (u32)
+ * @param fy0 (u32)
+ * @param p10 (const u32*)
+ * @param p11 (const u32*)
+ * @param fx1 (u32)
+ * @param fy1 (u32)
+ * @return (uint32x2_t)
+ */
+static inline uint32x2_t bilerp_2px(const u32* p00, const u32* p01, u32 fx0, u32 fy0,
+                                    const u32* p10, const u32* p11, u32 fx1, u32 fy1) {
+    uint16x8_t v0 = vmlaq_n_u16(vmulq_n_u16(vmovl_u8(vld1_u8((const u8*)p00)), (u16)(256 - fy0)),
+                                vmovl_u8(vld1_u8((const u8*)p01)), (u16)fy0);
+    uint16x8_t v1 = vmlaq_n_u16(vmulq_n_u16(vmovl_u8(vld1_u8((const u8*)p10)), (u16)(256 - fy1)),
+                                vmovl_u8(vld1_u8((const u8*)p11)), (u16)fy1);
+    uint32x4_t h0 = vmlal_n_u16(vmull_n_u16(vget_low_u16(v0), (u16)(256 - fx0)),
+                                vget_high_u16(v0), (u16)fx0);
+    uint32x4_t h1 = vmlal_n_u16(vmull_n_u16(vget_low_u16(v1), (u16)(256 - fx1)),
+                                vget_high_u16(v1), (u16)fx1);
+    uint16x8_t r  = vcombine_u16(vrshrn_n_u32(h0, 16), vrshrn_n_u32(h1, 16));
+    return vreinterpret_u32_u8(vmovn_u16(r));
+}
+#endif
+
 /**
  * Wrap an index that is less than one period outside 0..n-1.
  * @param i (int)
@@ -753,6 +798,117 @@ static void cut(f64 u, f64 du, f64 hi, int* i0, int* i1) {
 }
 
 /**
+ * Narrows j0..j1 to where lo <= u + du*i <= hi.
+ * @param u (f64)
+ * @param du (f64)
+ * @param lo (f64)
+ * @param hi (f64)
+ * @param j0 (int*)
+ * @param j1 (int*)
+ * @return (void)
+ */
+static void cut_in(f64 u, f64 du, f64 lo, f64 hi, int* j0, int* j1) {
+    if (fabs(du) < 1e-12) {
+        if (!(u >= lo && u <= hi))
+            *j1 = *j0;
+        return;
+    }
+    f64 a = (lo - u) / du, b = (hi - u) / du;
+    if (du > 0) {
+        *j0 = (int)clampd(ceil(a), *j0, *j1);
+        *j1 = (int)clampd(floor(b) + 1, *j0, *j1);
+    } else {
+        *j0 = (int)clampd(ceil(b), *j0, *j1);
+        *j1 = (int)clampd(floor(a) + 1, *j0, *j1);
+    }
+}
+
+/**
+ * Sample interior bilinear pixels in [j0, j1) with Q31.32 fixed-point stepping and NEON batching.
+ * @param g (const Surface*)
+ * @param u0 (f64)
+ * @param v0 (f64)
+ * @param du (f64)
+ * @param dv (f64)
+ * @param j0 (int)
+ * @param j1 (int)
+ * @param o (u32*)
+ * @return (void)
+ */
+static void image_bilerp_inner(const Surface* g, f64 u0, f64 v0, f64 du, f64 dv, int j0, int j1,
+                               u32* o) {
+    const f64 scale  = 4294967296.0;
+    const size_t st  = (size_t)g->stride;
+    const u32* px    = g->px;
+    i64 uf           = (i64)floor((u0 + du * j0) * scale);
+    const i64 duf    = (i64)llround(du * scale);
+    int i            = j0;
+    if (fabs(dv) < 1e-12) {
+        const i64 vf  = (i64)floor(v0 * scale);
+        const u32 fy  = (u32)((u64)vf >> 24) & 255;
+        const u32* r0 = px + (size_t)((u64)vf >> 32) * st;
+        const u32* r1 = r0 + st;
+#ifdef GFX_NEON
+        for (; i + 4 <= j1; i += 4) {
+            const i64 u1 = uf + duf, u2 = u1 + duf, u3 = u2 + duf;
+            const size_t x0 = (size_t)((u64)uf >> 32), x1 = (size_t)((u64)u1 >> 32);
+            const size_t x2 = (size_t)((u64)u2 >> 32), x3 = (size_t)((u64)u3 >> 32);
+            const u32 fx0 = (u32)((u64)uf >> 24) & 255, fx1 = (u32)((u64)u1 >> 24) & 255;
+            const u32 fx2 = (u32)((u64)u2 >> 24) & 255, fx3 = (u32)((u64)u3 >> 24) & 255;
+            uint32x2_t lo = bilerp_2px(r0 + x0, r1 + x0, fx0, fy, r0 + x1, r1 + x1, fx1, fy);
+            uint32x2_t hi = bilerp_2px(r0 + x2, r1 + x2, fx2, fy, r0 + x3, r1 + x3, fx3, fy);
+            vst1q_u32(o + i, vcombine_u32(lo, hi));
+            uf = u3 + duf;
+        }
+        for (; i < j1; i++, uf += duf) {
+            const size_t ax = (size_t)((u64)uf >> 32);
+            o[i]            = bilerp_pair(r0 + ax, r1 + ax, (u32)((u64)uf >> 24) & 255, fy);
+        }
+#else
+        for (; i < j1; i++, uf += duf) {
+            const size_t ax = (size_t)((u64)uf >> 32);
+            o[i]            = bilerp(r0[ax], r0[ax + 1], r1[ax], r1[ax + 1],
+                                     (u32)((u64)uf >> 24) & 255, fy);
+        }
+#endif
+        return;
+    }
+    i64 vf        = (i64)floor((v0 + dv * j0) * scale);
+    const i64 dvf = (i64)llround(dv * scale);
+#ifdef GFX_NEON
+    for (; i + 4 <= j1; i += 4) {
+        const i64 u1 = uf + duf, u2 = u1 + duf, u3 = u2 + duf;
+        const i64 v1 = vf + dvf, v2 = v1 + dvf, v3 = v2 + dvf;
+        const u32* p0 = px + (size_t)((u64)vf >> 32) * st + (size_t)((u64)uf >> 32);
+        const u32* p1 = px + (size_t)((u64)v1 >> 32) * st + (size_t)((u64)u1 >> 32);
+        const u32* p2 = px + (size_t)((u64)v2 >> 32) * st + (size_t)((u64)u2 >> 32);
+        const u32* p3 = px + (size_t)((u64)v3 >> 32) * st + (size_t)((u64)u3 >> 32);
+        uint32x2_t lo = bilerp_2px(p0, p0 + st, (u32)((u64)uf >> 24) & 255,
+                                   (u32)((u64)vf >> 24) & 255, p1, p1 + st,
+                                   (u32)((u64)u1 >> 24) & 255, (u32)((u64)v1 >> 24) & 255);
+        uint32x2_t hi = bilerp_2px(p2, p2 + st, (u32)((u64)u2 >> 24) & 255,
+                                   (u32)((u64)v2 >> 24) & 255, p3, p3 + st,
+                                   (u32)((u64)u3 >> 24) & 255, (u32)((u64)v3 >> 24) & 255);
+        vst1q_u32(o + i, vcombine_u32(lo, hi));
+        uf = u3 + duf;
+        vf = v3 + dvf;
+    }
+    for (; i < j1; i++, uf += duf, vf += dvf) {
+        const u32* p0 = px + (size_t)((u64)vf >> 32) * st + (size_t)((u64)uf >> 32);
+        o[i]          = bilerp_pair(p0, p0 + st, (u32)((u64)uf >> 24) & 255,
+                                    (u32)((u64)vf >> 24) & 255);
+    }
+#else
+    for (; i < j1; i++, uf += duf, vf += dvf) {
+        const u32* p0 = px + (size_t)((u64)vf >> 32) * st + (size_t)((u64)uf >> 32);
+        const u32* p1 = p0 + st;
+        o[i]          = bilerp(p0[0], p0[1], p1[0], p1[1], (u32)((u64)uf >> 24) & 255,
+                               (u32)((u64)vf >> 24) & 255);
+    }
+#endif
+}
+
+/**
  * Sample n pixels of an image through the inverse transform, nearest or bilinear.
  * @param s (Shader*)
  * @param x (int)
@@ -779,39 +935,52 @@ static void image_span(Shader* s, int x, int y, int n, u32* o) {
     int ylo = CLAMP((int)s->v0, 0, g->h - 1), yhi = CLAMP((int)ceil(s->v1) - 1, ylo, g->h - 1);
     f64 iw = 1 / W, ih = 1 / H, bias = s->smooth ? 0.5 : 0;
     const f64 u0 = s->inv.c * Y + s->inv.e - bias, v0 = s->inv.d * Y + s->inv.f - bias;
-    for (int i = i0; i < i1; i++) {
-        f64 a = du * (X + i) + u0, b = dv * (X + i) + v0;
-        if (s->tile_x)
-            a -= floor(a * iw) * W;
-        if (s->tile_y)
-            b -= floor(b * ih) * H;
-        a      = clampd(a, -1, W);
-        b      = clampd(b, -1, H);
-        int ax = (int)floor(a), ay = (int)floor(b), bx, by;
-        if (!s->smooth) {
-            ax   = s->tile_x ? wrap_i(ax, g->w) : CLAMP(ax, xlo, xhi);
-            ay   = s->tile_y ? wrap_i(ay, g->h) : CLAMP(ay, ylo, yhi);
-            o[i] = g->px[(size_t)ay * (size_t)g->stride + (size_t)ax];
-            continue;
+    int j0 = i1, j1 = i1;
+    if (s->smooth && !s->tile_x && !s->tile_y && xhi > xlo && yhi > ylo && fabs(du) < 1e6 &&
+        fabs(dv) < 1e6) {
+        j0 = i0;
+        j1 = i1;
+        cut_in(du * X + u0, du, xlo + 1e-4, xhi - 1e-4, &j0, &j1);
+        cut_in(dv * X + v0, dv, ylo + 1e-4, yhi - 1e-4, &j0, &j1);
+        if (j1 > j0)
+            image_bilerp_inner(g, du * X + u0, dv * X + v0, du, dv, j0, j1, o);
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        const int a0 = pass == 0 ? i0 : j1, a1 = pass == 0 ? j0 : i1;
+        for (int i = a0; i < a1; i++) {
+            f64 a = du * (X + i) + u0, b = dv * (X + i) + v0;
+            if (s->tile_x)
+                a -= floor(a * iw) * W;
+            if (s->tile_y)
+                b -= floor(b * ih) * H;
+            a      = clampd(a, -1, W);
+            b      = clampd(b, -1, H);
+            int ax = (int)floor(a), ay = (int)floor(b), bx, by;
+            if (!s->smooth) {
+                ax   = s->tile_x ? wrap_i(ax, g->w) : CLAMP(ax, xlo, xhi);
+                ay   = s->tile_y ? wrap_i(ay, g->h) : CLAMP(ay, ylo, yhi);
+                o[i] = g->px[(size_t)ay * (size_t)g->stride + (size_t)ax];
+                continue;
+            }
+            u32 fx = (u32)((a - ax) * 256), fy = (u32)((b - ay) * 256);
+            if (s->tile_x) {
+                ax = wrap_i(ax, g->w);
+                bx = wrap_i(ax + 1, g->w);
+            } else {
+                bx = CLAMP(ax + 1, xlo, xhi);
+                ax = CLAMP(ax, xlo, xhi);
+            }
+            if (s->tile_y) {
+                ay = wrap_i(ay, g->h);
+                by = wrap_i(ay + 1, g->h);
+            } else {
+                by = CLAMP(ay + 1, ylo, yhi);
+                ay = CLAMP(ay, ylo, yhi);
+            }
+            const u32 *r0 = g->px + (size_t)ay * (size_t)g->stride,
+                      *r1 = g->px + (size_t)by * (size_t)g->stride;
+            o[i]          = bilerp(r0[ax], r0[bx], r1[ax], r1[bx], fx, fy);
         }
-        u32 fx = (u32)((a - ax) * 256), fy = (u32)((b - ay) * 256);
-        if (s->tile_x) {
-            ax = wrap_i(ax, g->w);
-            bx = wrap_i(ax + 1, g->w);
-        } else {
-            bx = CLAMP(ax + 1, xlo, xhi);
-            ax = CLAMP(ax, xlo, xhi);
-        }
-        if (s->tile_y) {
-            ay = wrap_i(ay, g->h);
-            by = wrap_i(ay + 1, g->h);
-        } else {
-            by = CLAMP(ay + 1, ylo, yhi);
-            ay = CLAMP(ay, ylo, yhi);
-        }
-        const u32 *r0 = g->px + (size_t)ay * (size_t)g->stride,
-                  *r1 = g->px + (size_t)by * (size_t)g->stride;
-        o[i]          = bilerp(r0[ax], r0[bx], r1[ax], r1[bx], fx, fy);
     }
 }
 
