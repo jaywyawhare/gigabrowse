@@ -1,5 +1,7 @@
 #include "apart.h"
 #include "http_server.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <openssl/ech.h>
 #include <signal.h>
@@ -8,7 +10,8 @@
 
 enum { A = 1, AAAA = 28, HTTPS = 65, OPT = 41 };
 
-static atomic_int system_asked, port_443;
+static atomic_int system_asked, port_443, port_shut, stalls, shuts;
+static int stuck[2];
 static atomic_int asked[4];
 static atomic_int mode;
 static Buf ech_list;
@@ -29,8 +32,22 @@ int getaddrinfo(const char* host, const char* service, const struct addrinfo* hi
     return EAI_NONAME;
 }
 
+enum { SHUT_HOST = 8, STALL_HOST = 9 };
+
 /**
- * Connect, but to our own server when the port is that of HTTPS.
+ * Put a pipe that takes no more in the place of a socket, so that its connection never ends.
+ * @param fd (int)
+ * @return (int)
+ */
+static int never_connect(int fd) {
+    atomic_fetch_add(&stalls, 1);
+    dup2(stuck[1], fd);
+    errno = EINPROGRESS;
+    return -1;
+}
+
+/**
+ * Connect, but to our own servers when the port is that of HTTPS.
  * @param fd (int)
  * @param a (const struct sockaddr*)
  * @param n (socklen_t)
@@ -40,7 +57,13 @@ int connect(int fd, const struct sockaddr* a, socklen_t n) {
     struct sockaddr_in to = {0};
     if (a->sa_family == AF_INET) {
         memcpy(&to, a, sizeof to);
-        if (to.sin_port == htons(443))
+        u8 last = ((const u8*)&to.sin_addr)[3];
+        if (to.sin_port == htons(443) && last == STALL_HOST)
+            return never_connect(fd);
+        if (to.sin_port == htons(443) && last == SHUT_HOST) {
+            to.sin_port        = htons((u16)atomic_load(&port_shut));
+            to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        } else if (to.sin_port == htons(443))
             to.sin_port = htons((u16)atomic_load(&port_443));
         a = (const struct sockaddr*)&to;
     }
@@ -113,6 +136,18 @@ static void put_service(Str name, Buf* rr) {
         buf_put(rr, "\0\0\3svc\6target\7example\0", 22);
         return;
     }
+    if (str_eq(name, S("stall.hidden.example"))) {
+        buf_put(rr, "\0\0\5stall\6target\7example\0", 24);
+        return;
+    }
+    if (str_eq(name, S("shut.hidden.example"))) {
+        buf_put(rr, "\0\0\4shut\6target\7example\0", 23);
+        return;
+    }
+    if (str_eq(name, S("wrong.hidden.example"))) {
+        buf_put(rr, "\0\0\5wrong\6target\7example\0", 24);
+        return;
+    }
     buf_put(rr, "\0\1", 2);
     if (str_eq(name, S("moved.hidden.example")))
         buf_put(rr, "\3svc\6target\7example\0", 20);
@@ -144,7 +179,10 @@ static void answer(Str q, Buf* o) {
     bool moved = str_eq(buf_str(&name), S("moved.hidden.example"));
     bool dead  = str_eq(buf_str(&name), S("dead.target.example"));
     bool plain = str_eq(buf_str(&name), S("dead.plain.example"));
-    keys |= str_eq(buf_str(&name), S("svc.target.example"));
+    bool stall = str_eq(buf_str(&name), S("stall.target.example"));
+    bool shut  = str_eq(buf_str(&name), S("shut.target.example")) ||
+                 str_eq(buf_str(&name), S("wrong.target.example"));
+    keys |= stall || shut || str_eq(buf_str(&name), S("svc.target.example"));
     bool one = !none && ((type == A && !alias && !moved && !dead) || (type == AAAA && dead) ||
                          (type == HTTPS && (keys || plain)));
     put16(o, 0);
@@ -155,8 +193,9 @@ static void answer(Str q, Buf* o) {
     put16(o, 0);
     size_t end = 12 + name.n + 2 + 4;
     buf_puts(o, str_sub(q, 12, end));
+    u8 v4[4] = {127, 0, 0, stall ? STALL_HOST : shut ? SHUT_HOST : 1};
     if (one && type == A)
-        put_record(o, A, ttl, S("\x7f\0\0\1"));
+        put_record(o, A, ttl, str_n((const char*)v4, sizeof v4));
     else if (one && type == AAAA)
         put_record(o, AAAA, ttl, S("\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1"));
     else if (one) {
@@ -530,6 +569,80 @@ static void test_elsewhere(Net* n, const Cert* ca) {
     cert_free(&cert);
 }
 
+/**
+ * Take a hello, and answer with what is no TLS.
+ * @param p (Peer*)
+ * @return (void)
+ */
+static void serve_garbage(Peer* p) {
+    char hello[512];
+    atomic_fetch_add(&shuts, 1);
+    SCHECK(peer_read(p, hello, sizeof hello) > 0);
+    peer_write(p, S("this is not TLS\r\n"));
+}
+
+/**
+ * Count a handshake that reaches the endpoint (SSL_CTX_set_client_hello_cb).
+ * @param s (SSL*)
+ * @param alert (int*)
+ * @param arg (void*)
+ * @return (int)
+ */
+static int note_shut(SSL* s, int* alert, void* arg) {
+    atomic_fetch_add(&shuts, 1);
+    return SSL_CLIENT_HELLO_SUCCESS;
+}
+
+/**
+ * Check that a site loads from its own addresses when the endpoint of its alias never answers the
+ * connection, or fails the handshake with garbage or with a certificate for another name.
+ * @param n (Net*)
+ * @param ca (const Cert*)
+ * @return (void)
+ */
+static void test_alias_fails(Net* n, const Cert* ca) {
+    Cert cert                = make_cert("g",
+                                         "DNS:stall.hidden.example,DNS:shut.hidden.example,"
+                                         "DNS:wrong.hidden.example",
+                                         ca, -3600, 3600);
+    Cert wrong               = make_cert("w", "DNS:other.example", ca, -3600, 3600);
+    OSSL_ECHSTORE* keys      = make_keys();
+    SSL_CTX* ctx             = srv_ctx(&cert, NULL);
+    SSL_CTX* other           = srv_ctx(&wrong, NULL);
+    const char* const shut[] = {"https://shut.hidden.example/resp?body=hidden&h=Connection:close",
+                                "https://wrong.hidden.example/resp?body=hidden&h=Connection:close"};
+    Srv own, bad;
+    SSL_CTX_set1_echstore(ctx, keys);
+    SSL_CTX_set_client_hello_cb(other, note_shut, NULL);
+    srv_start(&own, serve_hidden, ctx);
+    atomic_store(&port_443, own.port);
+    CHECK(!pipe(stuck) && !fcntl(stuck[1], F_SETFL, O_NONBLOCK));
+    while (write(stuck[1], "full", 1) == 1)
+        continue;
+    net_clear_data(n, true, false);
+    f64 from = now_ms();
+    load_named(n, S("https://stall.hidden.example/resp?body=hidden&h=Connection:close"));
+    f64 took = now_ms() - from;
+    close(stuck[0]);
+    close(stuck[1]);
+    CHECK(atomic_load(&stalls) == 1 && took > ALT_TIMEOUT_MS - 1000 && took < CONNECT_TIMEOUT_MS);
+    for (int i = 0; i < 2; i++) {
+        srv_start(&bad, i ? serve_http : serve_garbage, i ? other : NULL);
+        atomic_store(&port_shut, bad.port);
+        atomic_store(&shuts, 0);
+        net_clear_data(n, true, false);
+        load_named(n, str_c(shut[i]));
+        CHECK(atomic_load(&shuts) == 1);
+        srv_stop(&bad);
+    }
+    srv_stop(&own);
+    SSL_CTX_free(ctx);
+    SSL_CTX_free(other);
+    OSSL_ECHSTORE_free(keys);
+    cert_free(&cert);
+    cert_free(&wrong);
+}
+
 static atomic_int readable;
 
 /**
@@ -677,6 +790,8 @@ int main(void) {
         test_elsewhere(n, &ca);
         buf_free(&ech_list);
         test_dead_endpoint(n, &ca);
+        buf_free(&ech_list);
+        test_alias_fails(n, &ca);
     }
     for (int i = 0; i < 4; i++)
         atomic_store(&asked[i], 0);
