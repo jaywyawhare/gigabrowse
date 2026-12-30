@@ -330,7 +330,7 @@ JSValue jstr_concat(JSContext* cx, JSString* a, JSString* b) {
     return vcell(s);
 }
 
-enum { JOIN_FLAT = 512, JOIN_RUN = 256 };
+enum { JOIN_FLAT = 512, JOIN_DIRECT = 4096 };
 
 /**
  * Put strings and integers with a known total length into one flat string.
@@ -374,24 +374,34 @@ static JSValue join_flat(JSRuntime* rt, const JSValue* v, const Piece* p, u32 n,
  */
 JSValue jstr_join_all(JSContext* cx, const JSValue* v, u32 n) {
     Piece p[JOIN_MAX];
-    u64 total = 0;
-    bool wide = false;
+    u64 total     = 0;
+    u32 max_piece = 0;
+    bool wide = false, has_rope = false;
     for (u32 i = 0; i < n; i++) {
         if (!piece_of(v[i], &p[i])) {
-            p[i].p = NULL;
-            p[i].n = jstr_len(as_str(v[i]));
-            wide |= jstr_wide(as_str(v[i]));
+            JSString* s = as_str(v[i]);
+            p[i].p      = NULL;
+            p[i].n      = jstr_len(s);
+            wide |= jstr_wide(s);
+            has_rope |= (s->h.flags & SF_ROPE) != 0;
         }
+        if (p[i].n > max_piece)
+            max_piece = p[i].n;
         total += p[i].n;
     }
-    if (total <= JOIN_FLAT)
+    if (total > JSTR_MAX)
+        return jerr_range(cx, "Invalid string length");
+    if (total <= JOIN_FLAT || (!has_rope && total <= JOIN_DIRECT && max_piece * 4 <= total * 3))
         return join_flat(cx->rt, v, p, n, (u32)total, wide);
     JSValue all = 0;
     for (u32 i = 0, k; i < n; i += k) {
         u32 run = p[i].n;
-        for (k = 1; i + k < n && run + p[i + k].n <= JOIN_RUN; k++)
+        bool rw = !p[i].p && jstr_wide(as_str(v[i]));
+        for (k = 1; i + k < n && run + p[i + k].n <= JOIN_FLAT; k++) {
             run += p[i + k].n;
-        JSValue part = k == 1 && v_str(v[i]) ? v[i] : jstr_join_all(cx, v + i, k);
+            rw |= !p[i + k].p && jstr_wide(as_str(v[i + k]));
+        }
+        JSValue part = k == 1 && v_str(v[i]) ? v[i] : join_flat(cx->rt, v + i, p + i, k, run, rw);
         all          = all ? TRY(jstr_concat(cx, as_str(all), as_str(part))) : part;
     }
     return all;

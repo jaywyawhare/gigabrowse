@@ -641,6 +641,144 @@ static JSValue match(JSCall* c) {
 }
 
 /**
+ * Tell whether a flat string contains a '$' substitution marker.
+ * @param s (JSString*)
+ * @return (bool)
+ */
+static bool has_dollar(JSString* s) {
+    u32 n = jstr_len(s);
+    if (!n)
+        return false;
+    if (!jstr_wide(s))
+        return memchr(jstr_l(s), '$', n) != NULL;
+    const u16* w = jstr_w(s);
+    for (u32 i = 0; i < n; i++)
+        if (w[i] == '$')
+            return true;
+    return false;
+}
+
+/**
+ * Find the next Latin-1 match of pat in s from cur, falling back to jstr_index_of on hostile input.
+ * @param rt (JSRuntime*)
+ * @param s (JSString*)
+ * @param pat (JSString*)
+ * @param cur (u32)
+ * @param scan_budget (u64*)
+ * @return (i64)
+ */
+static i64 find_latin1_next(JSRuntime* rt, JSString* s, JSString* pat, u32 cur, u64* scan_budget) {
+    u32 n = jstr_len(s), m = jstr_len(pat);
+    if (m > n - cur)
+        return -1;
+    const u8 *sp = jstr_l(s), *pp = jstr_l(pat);
+    u8 c0 = pp[0], cl = pp[m - 1];
+    u32 lim = n - m;
+    while (cur <= lim) {
+        const u8* hit = memchr(sp + cur, c0, lim - cur + 1);
+        if (!hit)
+            return -1;
+        u32 at = (u32)(hit - sp);
+        if (m == 1 || (hit[m - 1] == cl && (m <= 2 || !memcmp(hit + 1, pp + 1, m - 2))))
+            return at;
+        if (*scan_budget < m)
+            return jstr_index_of(rt, s, pat, at + 1);
+        *scan_budget -= m;
+        cur = at + 1;
+    }
+    return -1;
+}
+
+/**
+ * Replace one or all Latin-1 matches with a literal Latin-1 replacement containing no '$'.
+ * @param cx (JSContext*)
+ * @param s (JSString*)
+ * @param pat (JSString*)
+ * @param tpl (JSString*)
+ * @param all (bool)
+ * @param first_pos (u32)
+ * @return (JSValue)
+ */
+static JSValue replace_latin1_literal(JSContext* cx, JSString* s, JSString* pat, JSString* tpl,
+                                      bool all, u32 first_pos) {
+    JSRuntime* rt = cx->rt;
+    u32 n = jstr_len(s), m = jstr_len(pat), tl = jstr_len(tpl);
+    const u8 *sp = jstr_l(s), *tp = jstr_l(tpl);
+    if (!all) {
+        u64 out_len = (u64)n - m + tl;
+        if (out_len > JSTR_MAX)
+            return jerr_range(cx, "Invalid string length");
+        JSString* res = jstr_alloc(rt, (u32)out_len, false);
+        if (first_pos)
+            memcpy(res->l, sp, first_pos);
+        if (tl)
+            memcpy(res->l + first_pos, tp, tl);
+        u32 tail = n - (first_pos + m);
+        if (tail)
+            memcpy(res->l + first_pos + tl, sp + first_pos + m, tail);
+        return vcell(res);
+    }
+    size_t cap = tl > m ? MIN((size_t)n + (size_t)n / 2 + tl, (size_t)JSTR_MAX) : (size_t)n;
+    if (cap < 64)
+        cap = 64;
+    u8* buf         = xmalloc(cap);
+    u64 out_n       = 0;
+    u64 scan_budget = (u64)n * 8 + 4096;
+    u32 last = 0, pos = first_pos;
+    for (;;) {
+        u32 seg  = pos - last;
+        u64 need = out_n + seg + tl;
+        if (need > JSTR_MAX) {
+            free(buf);
+            return jerr_range(cx, "Invalid string length");
+        }
+        if (need > cap) {
+            while (cap < need)
+                cap = cap > (size_t)JSTR_MAX / 2 ? (size_t)JSTR_MAX : cap * 2;
+            buf = xrealloc(buf, cap);
+        }
+        if (seg)
+            memcpy(buf + out_n, sp + last, seg);
+        if (tl)
+            memcpy(buf + out_n + seg, tp, tl);
+        out_n = need;
+        last  = pos + m;
+        if (UNLIKELY(--rt->budget < 0) && !jerr_interrupt(cx)) {
+            free(buf);
+            return JS_EXCEPTION;
+        }
+        i64 next = find_latin1_next(rt, s, pat, last, &scan_budget);
+        if (next < 0)
+            break;
+        pos = (u32)next;
+    }
+    u32 tail = n - last;
+    if (out_n + tail > JSTR_MAX) {
+        free(buf);
+        return jerr_range(cx, "Invalid string length");
+    }
+    if (out_n + tail > cap)
+        buf = xrealloc(buf, (size_t)(out_n + tail));
+    if (tail)
+        memcpy(buf + out_n, sp + last, tail);
+    out_n += tail;
+    JSString* res = jstr_latin1(rt, buf, (u32)out_n);
+    free(buf);
+    return vcell(res);
+}
+
+/**
+ * Tell whether s, pat and tpl qualify for the Latin-1 literal replacement fast path.
+ * @param s (JSString*)
+ * @param pat (JSString*)
+ * @param tpl (JSString*)
+ * @return (bool)
+ */
+static bool can_replace_latin1_literal(JSString* s, JSString* pat, JSString* tpl) {
+    return jstr_len(pat) > 0 && !jstr_wide(s) && !jstr_wide(pat) && !jstr_wide(tpl);
+}
+
+/**
  * Implement replace and replaceAll; string patterns are handled here, others by the pattern.
  * @param c (JSCall*)
  * @return (JSValue)
@@ -666,6 +804,13 @@ static JSValue replace(JSCall* c) {
     i64 pos = jstr_index_of(rt, s, pat, 0);
     if (pos < 0)
         return vcell(s);
+    bool literal = false;
+    if (!fn) {
+        jstr_flat(rt, tpl);
+        literal = !has_dollar(tpl);
+        if (literal && can_replace_latin1_literal(s, pat, tpl))
+            return replace_latin1_literal(cx, s, pat, tpl, c->magic != 0, (u32)pos);
+    }
     StrBuild b = {0};
     while (pos >= 0) {
         sb_put_range(rt, &b, s, last, (u32)pos);
@@ -677,7 +822,9 @@ static JSValue replace(JSCall* c) {
                 x = jv_to_str(cx, x);
             if ((ok = x != JS_EXCEPTION))
                 sb_put_str(rt, &b, as_str(x));
-        } else
+        } else if (literal)
+            sb_put_str(rt, &b, tpl);
+        else
             ok = lib_substitute(cx, &b, s, (u32)pos, m, NULL, 0, JS_UNDEFINED, tpl, NULL);
         if (!ok || (UNLIKELY(--rt->budget < 0) && !jerr_interrupt(cx))) {
             sb_free(&b);

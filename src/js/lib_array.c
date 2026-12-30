@@ -1582,6 +1582,218 @@ static ValArray* sorted(JSContext* cx, JSObject* o, i64 n, JSValue cmp, bool ski
                              "The comparison function must be either a function or undefined");    \
     } while (0)
 
+typedef struct NumPair {
+    u64 key;
+    JSValue val;
+} NumPair;
+
+/**
+ * Scatter one radix pass over u32 keys; false when all keys share one bucket.
+ * @param src (const u32*)
+ * @param dst (u32*)
+ * @param n (size_t)
+ * @param cnt (u32*)
+ * @param buckets (int)
+ * @param shift (int)
+ * @param mask (u32)
+ * @return (bool)
+ */
+static bool radix_pass_u32(const u32* src, u32* dst, size_t n, u32* cnt, int buckets, int shift,
+                           u32 mask) {
+    if (cnt[(src[0] >> shift) & mask] == (u32)n)
+        return false;
+    u32 sum = 0;
+    for (int b = 0; b < buckets; b++) {
+        u32 c  = cnt[b];
+        cnt[b] = sum;
+        sum += c;
+    }
+    for (size_t i = 0; i < n; i++) {
+        u32 k                           = src[i];
+        dst[cnt[(k >> shift) & mask]++] = k;
+    }
+    return true;
+}
+
+/**
+ * Sort n u32 keys in ascending order with a 3-pass 11-bit LSD radix sort.
+ * @param a (u32*)
+ * @param tmp (u32*)
+ * @param n (size_t)
+ * @return (void)
+ */
+static void radix_sort_u32(u32* a, u32* tmp, size_t n) {
+    u32 c0[2048] = {0}, c1[2048] = {0}, c2[1024] = {0};
+    for (size_t i = 0; i < n; i++) {
+        u32 k = a[i];
+        c0[k & 0x7FFu]++;
+        c1[(k >> 11) & 0x7FFu]++;
+        c2[k >> 22]++;
+    }
+    u32 *src = a, *dst = tmp;
+    if (radix_pass_u32(src, dst, n, c0, 2048, 0, 0x7FFu)) {
+        u32* s = src;
+        src    = dst;
+        dst    = s;
+    }
+    if (radix_pass_u32(src, dst, n, c1, 2048, 11, 0x7FFu)) {
+        u32* s = src;
+        src    = dst;
+        dst    = s;
+    }
+    if (radix_pass_u32(src, dst, n, c2, 1024, 22, 0x3FFu)) {
+        u32* s = src;
+        src    = dst;
+        dst    = s;
+    }
+    if (src != a)
+        memcpy(a, src, n * sizeof(u32));
+}
+
+/**
+ * Map a non-NaN double to a monotonically ordered u64 key, unifying -0 and +0.
+ * @param d (f64)
+ * @param dir (int)
+ * @return (u64)
+ */
+static inline u64 double_sort_key(f64 d, int dir) {
+    d *= dir;
+    if (d == 0.0)
+        d = 0.0;
+    u64 bits;
+    memcpy(&bits, &d, 8);
+    return bits ^ (bits >> 63 ? ~0ull : 1ull << 63);
+}
+
+/**
+ * Scatter one 8-bit LSD radix pass over (key, value) pairs; false when one bucket holds all.
+ * @param src (const NumPair*)
+ * @param dst (NumPair*)
+ * @param n (size_t)
+ * @param cnt (u32*)
+ * @param shift (int)
+ * @return (bool)
+ */
+static bool radix_pass_pair(const NumPair* src, NumPair* dst, size_t n, u32* cnt, int shift) {
+    if (cnt[(src[0].key >> shift) & 0xFFu] == (u32)n)
+        return false;
+    u32 sum = 0;
+    for (int b = 0; b < 256; b++) {
+        u32 c  = cnt[b];
+        cnt[b] = sum;
+        sum += c;
+    }
+    for (size_t i = 0; i < n; i++)
+        dst[cnt[(src[i].key >> shift) & 0xFFu]++] = src[i];
+    return true;
+}
+
+/**
+ * Stably sort n (key, value) pairs by ascending u64 key.
+ * @param a (NumPair*)
+ * @param n (size_t)
+ * @return (void)
+ */
+static void sort_num_pairs(NumPair* a, size_t n) {
+    if (n <= 64) {
+        for (size_t i = 1; i < n; i++) {
+            NumPair x = a[i];
+            size_t j  = i;
+            for (; j > 0 && a[j - 1].key > x.key; j--)
+                a[j] = a[j - 1];
+            a[j] = x;
+        }
+        return;
+    }
+    u32 hist[8][256] = {0};
+    for (size_t i = 0; i < n; i++) {
+        u64 k = a[i].key;
+        for (int p = 0; p < 8; p++)
+            hist[p][(k >> (p * 8)) & 0xFFu]++;
+    }
+    NumPair* tmp = xmalloc(n * sizeof(NumPair));
+    NumPair *src = a, *dst = tmp;
+    for (int p = 0; p < 8; p++)
+        if (radix_pass_pair(src, dst, n, hist[p], p * 8)) {
+            NumPair* s = src;
+            src        = dst;
+            dst        = s;
+        }
+    if (src != a)
+        memcpy(a, src, n * sizeof(NumPair));
+    free(tmp);
+}
+
+/**
+ * Sort n dense JS integer elements in place using radix or insertion sort.
+ * @param v (JSValue*)
+ * @param n (size_t)
+ * @param dir (int)
+ * @return (void)
+ */
+static void sort_dense_ints(JSValue* v, size_t n, int dir) {
+    u32 mask = dir > 0 ? 0x80000000u : 0x7FFFFFFFu;
+    if (n <= 64) {
+        u32 keys[64];
+        for (size_t i = 0; i < n; i++)
+            keys[i] = (u32)js_as_int(v[i]) ^ mask;
+        for (size_t i = 1; i < n; i++) {
+            u32 x    = keys[i];
+            size_t j = i;
+            for (; j > 0 && keys[j - 1] > x; j--)
+                keys[j] = keys[j - 1];
+            keys[j] = x;
+        }
+        for (size_t i = 0; i < n; i++)
+            v[i] = JS_TAG_INT | (keys[i] ^ mask);
+        return;
+    }
+    u32* keys = xmalloc(n * 2 * sizeof(u32));
+    for (size_t i = 0; i < n; i++)
+        keys[i] = (u32)js_as_int(v[i]) ^ mask;
+    radix_sort_u32(keys, keys + n, n);
+    for (size_t i = 0; i < n; i++)
+        v[i] = JS_TAG_INT | (keys[i] ^ mask);
+    free(keys);
+}
+
+/**
+ * Stably sort n dense numeric elements in place; false on holes, non-numbers or NaN.
+ * @param v (JSValue*)
+ * @param n (size_t)
+ * @param dir (int)
+ * @return (bool)
+ */
+static bool sort_numeric_dense(JSValue* v, size_t n, int dir) {
+    bool all_int = true;
+    for (size_t i = 0; i < n; i++) {
+        JSValue x = v[i];
+        if (!x || !js_is_number(x))
+            return false;
+        if (!js_is_int(x))
+            all_int = false;
+    }
+    if (all_int) {
+        sort_dense_ints(v, n, dir);
+        return true;
+    }
+    NumPair* pairs = xmalloc(n * sizeof(NumPair));
+    for (size_t i = 0; i < n; i++) {
+        f64 d = js_as_number(v[i]);
+        if (d != d) {
+            free(pairs);
+            return false;
+        }
+        pairs[i].key = double_sort_key(d, dir);
+        pairs[i].val = v[i];
+    }
+    sort_num_pairs(pairs, n);
+    for (size_t i = 0; i < n; i++)
+        v[i] = pairs[i].val;
+    free(pairs);
+    return true;
+}
+
 /**
  * Implement Array.prototype.sort: values, then undefined, then holes.
  * @param c (JSCall*)
@@ -1594,6 +1806,13 @@ static JSValue sort(JSCall* c) {
     i64 n = LENGTH(o), k = 0;
     if (n < 2)
         return vcell(o);
+    int dir = vm_is_difference(cx, ARG(0));
+    if (dir && !(o->h.flags & (OF_EXOTIC | OF_SPARSE)) && !o->h.flags2 && n <= (i64)o->nelems &&
+        sort_numeric_dense(o->elems, (size_t)n, dir)) {
+        if (UNLIKELY((cx->rt->budget -= n) < 0) && !jerr_interrupt(cx))
+            return JS_EXCEPTION;
+        return vcell(o);
+    }
     size_t m, u;
     ValArray* a = sorted(cx, o, n, ARG(0), true, &m, &u);
     if (!a)
