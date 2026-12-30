@@ -111,7 +111,8 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 | Video small window | none | `pip_none.c` |
 | Camera, microphone, location, notifications | refused | `services.c` |
 | Spelling, printers | none (PDF saving works) | `printer_none.c` |
-| Calls, recording | not offered | `names_none.c`, `sock_none.c` |
+| Media keys | none | `nowplaying_none.c` |
+| Calls, recording | not offered (macOS only) | `names_none.c`, `sock_none.c` |
 | Security keys (USB) | Linux: `hidraw`, untried with a real key. Windows: none | `hid_linux.c`, `hid_none.c` |
 | Own passkeys, space locks | Windows: sealed file, Windows Hello. Linux: none | `secret_proves()` |
 | Script compiler | interpreted | `os_code_reserve` |

@@ -48,7 +48,7 @@ What the browser does, mostly on macOS. Keys: [SHORTCUTS.md](SHORTCUTS.md). Gaps
 - PDF reader of our own, with search, forms and passwords. Scripts in PDF files never run.
 - Reader view, print preview with PDF output, "Take Picture of Page", "Save Page as Markdown".
 - Kept pages (⌘D) store a text copy, note and highlights, searchable and readable when the page is gone. Collections can fill themselves by a saved search; export as a bookmarks file or Markdown.
-- Video and audio including Media Source and HLS, AVIF, WebGL 1 and 2, Web Audio, WebRTC calls and recording.
+- AVIF and Web Audio (sound comes out on macOS only). On macOS only: video and audio including Media Source and HLS, WebGL 1 and 2, WebRTC calls and recording.
 - Game controllers, Pointer Lock and full screen; Esc always gets out.
 
 ## Other

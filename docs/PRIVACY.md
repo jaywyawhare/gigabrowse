@@ -31,14 +31,14 @@ Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_shor
 
 - A site's name is hidden in the handshake only if its DNS publishes Encrypted Client Hello keys (RFC 9849). Few sites do. Without keys a random stand-in is sent, so real ones do not stand out.
   - With encrypted DNS the keys are there for the first connection, unless their answer fails or comes more than 2 seconds after the addresses. A later lookup that gets no answer about them keeps the known ones.
-  - With the system's name server the lookup shows the name, and the first connection may show it too.
+  - With the system's name server the lookup shows the name, and the first connection may show it too. On Windows the system is never asked for HTTPS records, so without encrypted DNS there are no keys, aliases or other ports from them, and site names stay readable.
   - A server with other keys sends new ones. A server that does not take part at all is refused, unless its certificate also covers the public name that the keys give: then it has turned the feature off, and the name is sent readable for up to an hour, as the standard says.
 - Still readable with keys: the server's address, the public name, times and amounts. A server limited to TLS 1.2 is one that does not take part.
 - HTTPS records are followed as RFC 9460 says: for another port than 443 the one at `_port._https.name` is asked for, an alias leads on (eight at most), and a record with keys or HTTP/3 that names another endpoint leads the connection there. The certificate is still checked for the site's name. A named endpoint with neither keys nor HTTP/3 is ignored.
 - Where the named endpoint has no address, only a local name, or does not come to a working connection (within 8 seconds), the site's own addresses are used on the same port, for five minutes. Keys from the record are offered there too: a site that cannot use them does not open, as above.
 - A readable name still shows:
   - behind a proxy (it is told the name) and in calls;
-  - where the DNS publishes no keys, or the record with them asks for another port;
+  - where the DNS publishes no keys, or the record with them asks for a port that browsers block;
   - with the system's name server, when the record comes after the addresses: the first connection then goes to the site's own addresses without keys;
   - to the encrypted name server: its own name;
   - in lookups at the system's name server, which now include the endpoint's name and `_port._https` names.
@@ -46,7 +46,7 @@ Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_shor
   - Questions carry only the name, padded to 128 bytes.
   - If the server does not answer, sites do not open. The browser does not fall back to the system.
   - Answers are kept in memory, per site in the address bar, one hour at most.
-  - Local names (`.local`, `.lan`, `.internal`, `.home.arpa`, `printer`) and the chosen server's own name still go to the system.
+  - Local names (ending in `.local`, `.lan`, `.internal`, `.home.arpa` or `.localdomain`, or without a dot, like `printer`) and the chosen server's own name still go to the system.
   - STUN and TURN servers that a page names are left out while it is on.
 
 ## Coming back
@@ -74,12 +74,12 @@ A proxy set in the system (HTTP or SOCKS 5; a script may also name an HTTPS prox
 - **Linux:** environment variables count first, then KDE's settings, then the desktop portal, which hears scheme and host. No desktop or no portal means no proxy.
 - **Windows:** automatic detection searches the network for a script for up to 10 seconds, again every 5 minutes. Finding none means no proxy.
 - **HTTPS proxies** are used when a script says `HTTPS host:port`, or `--proxy-server` or the settings name `https://host:port`. One that cannot be reached is passed over for the script's next way; one with a bad certificate stops the request.
-- **With a script, what it sends to a proxy goes only there**, and what it answers `DIRECT` goes direct. Calls are blocked while any script is set: their packets are UDP, to peers the script is never asked about, so they would pass by the proxy, whatever it answers. Calls over a relay through the proxy are not done. A page that tries gets `icecandidateerror` (701) for each of its servers, and a line in the console.
+- **With a script, what it sends to a proxy goes only there**, and what it answers `DIRECT` goes direct. Calls are blocked while any script is set: their packets are UDP, to peers the script is never asked about, so they would pass by the proxy, whatever it answers. Calls over a relay through the proxy are not done. Where calls exist (macOS only), a page that tries gets `icecandidateerror` (701) for each of its servers, and a line in the console.
 - Not supported: SOCKS 4 and other ways a script may name (the request then stops, also before a `DIRECT`), Digest, NTLM, Kerberos.
 
 ## Certificates
 
-When a server leaves out an intermediate certificate, the browser fetches it from the address in the server's certificate (`src/net/issuer.c`). Its issuer sees your IP address and that somebody visits a site with that certificate.
+When a server leaves out an intermediate certificate, the browser fetches it from the address in the server's certificate (`src/net/issuer.c`). Its issuer sees your IP address (behind a proxy, the proxy's) and that somebody visits a site with that certificate.
 
 ## Phones in your network
 
