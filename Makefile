@@ -98,6 +98,7 @@ $(OUT)/fuzz_%: LDFLAGS += -fsanitize=fuzzer
 endif
 else
 CFLAGS += -O2 $(SAFER) $(if $(filter-out windows,$(OS)),-fstack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3)
+HOT_MODULES := regexp js gfx image text css layout paint
 endif
 # The program that people get: all modules are optimised as one when they are linked, by what the training (tools/train.c with CFG=train) has counted.
 # Functions that it did not reach have no counts and are compiled as in a release. Everyday builds do without, as each link takes long.
@@ -205,13 +206,14 @@ langcheck:
 
 # Everything is made again when the flags change.
 $(OUT)/flags: FORCE
-	$(call keep,$(CC) $(CFLAGS))
+	$(call keep,$(CC) $(CFLAGS) $(HOT_MODULES))
 $(OUT)/tests.list: FORCE
 	$(call keep,$(TESTLIBS) $(LDFLAGS) $(LDLIBS))
 # The .d files name their target as $(OUT)/...: a copied build tree still tracks headers.
 $(OUT)/%.o: %.c $(OUT)/flags | langcheck $(SSL_LIB)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MT '$$(OUT)/$*.o' -c $< -o $@
+$(foreach m,$(HOT_MODULES),$(call objs,$(m))): CFLAGS += -O3
 ifeq ($(CFG),app)
 $(foreach m,$(MODULES),$(call objs,$(m))): $(PROFILE)
 endif
