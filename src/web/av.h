@@ -88,6 +88,7 @@ void av_update(Media* m);
 f64 av_time(Media* m);
 void av_hold(Media* m);
 JSValue av_ranges(Web* w, const MediaSpans* s);
+bool av_lost(const Media* m);
 void av_play(Media* m);
 void av_pause(Media* m);
 void av_start(Media* m);

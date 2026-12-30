@@ -15,10 +15,10 @@ typedef struct Lane {
     MediaAppend how;
     NetRequest* req;
     Buf body;
-    int status, tries;
+    int status, tries, missed;
     HlsSegment seg;
     bool is_map;
-    f64 shift, reload_at, t0;
+    f64 shift, reload_at, retry_at, t0;
     Str map;
     f64 end;
 } Lane;
@@ -114,6 +114,7 @@ static void fetch_list(Lane* l) {
  * @return (void)
  */
 static void give_up(AvHls* h) {
+    h->m->unreached = true;
     if (h->m->p)
         av_fail(h->m, ERR_NETWORK, "MEDIA_ELEMENT_ERROR: The stream could not be loaded.");
     else
@@ -254,6 +255,36 @@ static void on_data(void* ud, Str s) {
 }
 
 /**
+ * Task: ask again for what did not come.
+ * @param w (Web*)
+ * @param el (JSValue)
+ * @param ud (void*) load id
+ * @return (void)
+ */
+static void again(Web* w, JSValue el, void* ud) {
+    Element* e = (Element*)web_unwrap_node(el);
+    Media* m   = e ? av_peek(e) : NULL;
+    if (m && m->w == w && m->load_id == (u32)(uintptr_t)ud && m->hls)
+        av_hls_steer(m->hls);
+}
+
+/**
+ * Note a failed playlist or segment, and come back for it later each time.
+ * @param l (Lane*)
+ * @param listing (bool) it was the playlist
+ * @return (bool) true: it was tried often enough
+ */
+static bool miss(Lane* l, bool listing) {
+    int* n         = listing ? &l->missed : &l->tries;
+    const f64 wait = 500 * (1 << MIN(*n, TRIES));
+    l->retry_at    = now_ms() + wait;
+    if (++*n > TRIES)
+        return true;
+    web_post_task(l->h->m->w, again, l->h->m->el, (void*)(uintptr_t)l->h->m->load_id, wait + 20);
+    return false;
+}
+
+/**
  * NetCallbacks.done: use what has come and ask for the next.
  * @param ud (void*)
  * @param error (const char*)
@@ -271,15 +302,13 @@ static void on_done(void* ud, const char* error) {
     if (ok)
         ok = listing ? take_list(l, buf_str(&l->body)) : take_segment(l);
     l->body.n = 0;
-    if (!ok) {
-        l->reload_at = now_ms() + 500 * (1 << l->tries);
-        if (++l->tries > TRIES) {
-            give_up(h);
-            HOLD(hold);
-            return;
-        }
-    } else
-        l->tries = 0;
+    if (!ok && miss(l, listing)) {
+        give_up(h);
+        HOLD(hold);
+        return;
+    }
+    if (ok)
+        *(listing ? &l->missed : &l->tries) = 0;
     if (ok && !listing && !l->is_map) {
         av_soon(m, "progress");
         if (!h->started)
@@ -289,7 +318,7 @@ static void on_done(void* ud, const char* error) {
     }
     if (m->hls)
         av_hls_steer(m->hls);
-    av_poke(m, ok ? 0 : 300);
+    av_poke(m, 0);
     HOLD(hold);
 }
 
@@ -324,9 +353,8 @@ static void fetch(Lane* l, Str url, u64 at, u64 n) {
     l->req           = web_fetch(m->w, &f, &(NetCallbacks){l, on_headers, on_data, on_done, NULL});
     headers_free(&h);
     if (!l->req) {
-        l->listing   = false;
-        l->reload_at = now_ms() + 1000;
-        l->failed    = ++l->tries > TRIES;
+        l->failed  = miss(l, l->listing);
+        l->listing = false;
     }
     av_hold(m);
 }
@@ -371,7 +399,7 @@ static bool adapt(AvHls* h) {
  */
 static void steer(Lane* l, f64 t) {
     AvHls* h = l->h;
-    if (l->req || l->failed || (l->tries && now_ms() < l->reload_at))
+    if (l->req || l->failed || ((l->tries || l->missed) && now_ms() < l->retry_at))
         return;
     if (!l->listed || (now_ms() >= l->reload_at && !l->list.ended)) {
         fetch_list(l);
@@ -386,7 +414,7 @@ static void steer(Lane* l, f64 t) {
         end = l->end;
     if (end - t > AHEAD_S)
         return;
-    if (l == &h->lane[0] && h->started && !l->tries && adapt(h))
+    if (l == &h->lane[0] && h->started && !l->tries && !l->missed && adapt(h))
         return;
     const HlsSegment* g = segment_at(l, end);
     if (!g) {

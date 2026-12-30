@@ -454,7 +454,7 @@ bool web_av_info(Element* e, AvInfo* out) {
                                .waiting  = !m->paused && m->ready < HAVE_FUTURE && !broken,
                                .muted    = m->muted,
                                .failed   = broken || sourceless,
-                               .again    = broken && (!isnan(m->stopped) || m->unreached),
+                               .again    = (broken && !isnan(m->stopped)) || av_lost(m),
                                .locked   = m->locked,
                                .started  = m->started,
                                .audible  = playing && m->sounds && !m->muted && m->volume > 0,
@@ -489,8 +489,8 @@ bool web_av_info(Element* e, AvInfo* out) {
  * @return (void)
  */
 static void play_or_pause(Media* m, AvDo what) {
-    if (what == AV_PAUSE ||
-        (what == AV_TOGGLE && !m->paused && isnan(m->stopped) && js_is_null(m->error)))
+    if (what == AV_PAUSE || (what == AV_TOGGLE && !m->paused && isnan(m->stopped) &&
+                             js_is_null(m->error) && !av_lost(m)))
         av_pause(m);
     else
         av_start(m);

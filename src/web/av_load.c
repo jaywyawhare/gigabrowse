@@ -307,7 +307,7 @@ static void on_done(void* ud, const char* error) {
         HOLD(hold);
         return;
     }
-    m->unreached = !ok;
+    m->unreached |= !ok;
     if (ok)
         arrived(m);
     else
@@ -381,9 +381,9 @@ void av_open(Media* m, Str url) {
     m->file  = media_file_new(av_link_news, m->link);
     m->demux = media_demux_new(media_file_reader(m->file));
     m->size  = UINT64_MAX;
-    m->far = m->whole = m->cross = m->unsaid = m->unreached = false;
-    m->tries                                                = 0;
-    m->progress                                             = now_ms();
+    m->far = m->whole = m->cross = m->unsaid = false;
+    m->tries                                 = 0;
+    m->progress                              = now_ms();
     request(m, 0);
     if (!m->req)
         av_no_source(m);

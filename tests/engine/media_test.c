@@ -22,10 +22,16 @@ static Route routes[] = {
      0, 0, NULL, 0},
     {"/v.mp4", "video/mp4", "@binary", 0, 0, NULL, 0},
     {"/down.mp4", "video/mp4", "no", 0, 503, NULL, 0},
-    {"/text.mp4", "video/mp4", "not a film", 0, 0, NULL, 0},
+    {"/two.m3u8", "application/vnd.apple.mpegurl",
+     "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\na.ts\n#EXTINF:2,\nb.ts\n#EXT-X-ENDLIST\n", 0, 0,
+     NULL, 0},
+    {"/one.m3u8", "application/vnd.apple.mpegurl",
+     "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nb.ts\n#EXT-X-ENDLIST\n", 0, 0, NULL, 0},
     {"/live.m3u8", "application/vnd.apple.mpegurl",
      "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nb.ts\n", 0, 0, NULL, 0},
+    {"/a.ts", "video/mp2t", "@binary", 0, 0, NULL, 0},
     {"/b.ts", "video/mp2t", "@binary", 0, 0, NULL, 0},
+    {"/text.mp4", "video/mp4", "not a film", 0, 0, NULL, 0},
     {"/pieces.mp4", "video/mp4", "@binary", 0, 0, NULL, 0},
     {"/seg", "video/mp4", "@binary", 0, 0, "Access-Control-Allow-Origin: *\r\n", 0},
     {"/t.vtt", "text/vtt",
@@ -198,6 +204,100 @@ static void test_retry(void) {
     page_free(p);
     srv_binary = whole;
     buf_free(&longer);
+}
+
+/**
+ * Click the player of the page.
+ * @param p (Page*)
+ * @return (void)
+ */
+static void click(Page* p) {
+    MouseInfo at = {.x = 200, .y = 100, .detail = 1};
+    page_mouse_button(p, &at, true);
+    page_mouse_button(p, &at, false);
+}
+
+/**
+ * Answer a path of the test server with a status from now on.
+ * @param path (const char*)
+ * @param status (int) 0: as usual
+ * @return (void)
+ */
+static void answer_with(const char* path, int status) {
+    for (Route* r = routes; r->path; r++)
+        if (!strcmp(r->path, path))
+            __atomic_store_n(&r->status, status, __ATOMIC_SEQ_CST);
+}
+
+/**
+ * A video whose <source> children could not be fetched is offered again.
+ * @return (void)
+ */
+static void test_retry_sources(void) {
+    Page* p = fresh();
+    AvInfo in;
+    CHECK(
+        is(later(p, "v.muted = true; v.innerHTML = '<source src=/text.mp4><source src=/text.mp4>';"
+                    "await new Promise(r => v.lastChild.onerror = r); return v.networkState"),
+           "3"));
+    Element* e = doc_by_id(page_document(p), ATOM("v"));
+    CHECK(web_av_info(e, &in) && in.failed && !in.again);
+    page_free(p);
+    p = fresh();
+    answer_with("/v.mp4", 503);
+    CHECK(is(later(p, "v.muted = true; v.innerHTML = '<source src=/v.mp4><source src=/text.mp4>';"
+                      "v.play(); await new Promise(r => v.lastChild.onerror = r); return "
+                      "v.networkState"),
+             "3"));
+    e = doc_by_id(page_document(p), ATOM("v"));
+    CHECK(web_av_info(e, &in) && in.failed && in.again);
+    answer_with("/v.mp4", 0);
+    click(p);
+    CHECK(is(later(p, "await on('playing'); return v.currentSrc.endsWith('/v.mp4')"), "true"));
+    page_free(p);
+}
+
+/**
+ * A stream whose segment does not come is asked for again, then fails and is offered again.
+ * @return (void)
+ */
+static void test_retry_stream(void) {
+    Buf part        = {0};
+    const Str whole = srv_binary;
+    AvInfo in;
+    make_file(&part, MAKE_TS, 50);
+    srv_binary = buf_str(&part);
+    answer_with("/b.ts", 503);
+    static const char* const cases[][3] = {
+        {"v.src = '/one.m3u8'; await on('error')", "4", "playing"},
+        {"v.innerHTML = '<source src=/one.m3u8>'; await new Promise(r => v.firstChild.onerror = r)",
+         "none", "playing"},
+        {"v.src = '/live.m3u8'; await on('error')", "4", "loadedmetadata"},
+        {"v.src = '/two.m3u8'; await on('error')", "2", "playing"},
+    };
+    for (size_t i = 0; i < 4; i++) {
+        Page* p = fresh();
+        Buf js  = {0};
+        buf_printf(&js, "v.muted = true; %s; return v.error ? v.error.code : 'none'", cases[i][0]);
+        buf_putc(&js, 0);
+        const int before = __atomic_load_n(&srv_hits, __ATOMIC_SEQ_CST);
+        CHECK(is(later(p, js.p), cases[i][1]));
+        CHECK(__atomic_load_n(&srv_hits, __ATOMIC_SEQ_CST) - before >= 6);
+        Element* e = doc_by_id(page_document(p), ATOM("v"));
+        CHECK(web_av_info(e, &in) && in.failed && in.again);
+        answer_with("/b.ts", 0);
+        click(p);
+        js.n = 0;
+        buf_printf(&js, "await on('%s'); return !v.error", cases[i][2]);
+        buf_putc(&js, 0);
+        CHECK(is(later(p, js.p), "true"));
+        answer_with("/b.ts", 503);
+        buf_free(&js);
+        page_free(p);
+    }
+    answer_with("/b.ts", 0);
+    srv_binary = whole;
+    buf_free(&part);
 }
 
 /**
@@ -644,6 +744,8 @@ int main(void) {
     test_answers();
     test_retry();
     test_live_stream();
+    test_retry_sources();
+    test_retry_stream();
     test_silent_and_pieces();
     browser_free(B);
     buf_free(&b);

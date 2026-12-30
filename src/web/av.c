@@ -939,6 +939,16 @@ static Element* next_source(Element* e, Node* after) {
 }
 
 /**
+ * Tell whether nothing is left to load because an address could not be fetched.
+ * @param m (const Media*)
+ * @return (bool)
+ */
+bool av_lost(const Media* m) {
+    return m->unreached && m->network == NET_NO_SOURCE && !m->picking && !m->req && !m->hls &&
+           !js_is_object(m->source);
+}
+
+/**
  * Start to load the resource at url.
  * @param m (Media*)
  * @param url (Str) absolute
@@ -1355,10 +1365,11 @@ WEB_OP(HTMLMediaElement, play) {
  * @return (void)
  */
 void av_start(Media* m) {
-    const f64 at = m->stopped;
-    Element* e   = av_el(m);
-    if (!js_is_null(m->error)) {
-        if ((isnan(at) && !m->unreached) || !e)
+    const f64 at    = m->stopped;
+    const bool lost = av_lost(m);
+    Element* e      = av_el(m);
+    if (!js_is_null(m->error) || lost) {
+        if ((isnan(at) && !lost) || !e)
             return;
         media_load(m->w, e);
         if (!isnan(at))
