@@ -483,11 +483,7 @@ static void conclude(Net* n, struct DohAsk* a) {
     bool h3 = a->pick.h3;
     if (a->moved) {
         m = addresses(a, 3, alt, &alt_heard);
-        if (!m) {
-            ech     = S("");
-            h3      = false;
-            pending = !alt_heard;
-        }
+        h3 &= m > 0;
     }
     dns_answered(n, a->key,
                  &(DnsAnswer){.a          = all,

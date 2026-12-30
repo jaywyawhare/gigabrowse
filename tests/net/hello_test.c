@@ -1202,8 +1202,12 @@ static void test_pick(void) {
     CHECK(https_pick_follow(&p) && !p.ech.n);
     CHECK_STR(str_c(p.name), S("b.test"));
     CHECK(!https_pick_follow(&p));
+    CHECK(!https_pick_elsewhere(&p, S("a.test"), at));
+    https_pick_add(&p, S("\0\1\0\0\5\0\3six"));
     CHECK(https_pick_elsewhere(&p, S("a.test"), at));
     CHECK_STR(str_c(at), S("b.test"));
+    p.ech.n = 0;
+    p.got   = false;
     https_pick_add(&p, S("\0\2\1c\4test\0\0\5\0\3two"));
     https_pick_add(&p, S("\0\1\1d\4test\0\0\5\0\3one"));
     CHECK_STR(buf_str(&p.ech), S("one"));

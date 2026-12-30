@@ -246,7 +246,9 @@ static void dns_drop(Job* j) {
  */
 static void deliver(Conn* c, const DnsEnt* e) {
     OsAddr a[MAX_ADDRS];
-    c->moved           = e->nalt && c->tls && !c->g->proxy;
+    bool named         = e->nalt && c->tls && !c->g->proxy;
+    c->moved           = named && now_ms() >= c->g->alt_off_until;
+    c->fallback        = named && !c->moved;
     const OsAddr* from = c->moved ? e->alt : e->a;
     size_t n           = c->moved ? e->nalt : e->n;
     for (size_t i = 0; i < n; i++) {
@@ -281,10 +283,8 @@ static void rr_work(Job* j) {
         return;
     if (!dns_local_name(str_c(at)))
         look_up(at, d->alt, &d->nalt);
-    if (!d->nalt) {
-        d->pick.ech.n = 0;
-        d->pick.h3    = false;
-    }
+    if (!d->nalt)
+        d->pick.h3 = false;
 }
 
 /**
@@ -371,7 +371,7 @@ static DnsEnt* ent_of(Net* n, const Group* g) {
  */
 Str dns_ech(Net* n, const Conn* c) {
     const DnsEnt* e = ent_of(n, c->g);
-    return e && !c->g->proxy && (!e->nalt || c->moved) ? buf_str(&e->ech) : S("");
+    return e && !c->g->proxy && (!e->nalt || c->moved || c->fallback) ? buf_str(&e->ech) : S("");
 }
 
 /**
@@ -382,7 +382,7 @@ Str dns_ech(Net* n, const Conn* c) {
  */
 bool dns_h3(Net* n, const Group* g) {
     const DnsEnt* e = ent_of(n, g);
-    return e && e->h3;
+    return e && e->h3 && !(e->nalt && now_ms() < g->alt_off_until);
 }
 
 /**

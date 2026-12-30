@@ -34,12 +34,12 @@ Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_shor
   - With the system's name server the lookup shows the name, and the first connection may show it too.
   - A server with other keys sends new ones. A server that does not take part at all is refused, unless its certificate also covers the public name that the keys give: then it has turned the feature off, and the name is sent readable for up to an hour, as the standard says.
 - Still readable with keys: the server's address, the public name, times and amounts. A server limited to TLS 1.2 is one that does not take part.
-- HTTPS records are followed as RFC 9460 says: for another port than 443 the one at `_port._https.name` is asked for, an alias leads on (eight at most), and a record with keys or HTTP/3 that names another endpoint leads the connection there. The certificate is still checked for the site's name.
+- HTTPS records are followed as RFC 9460 says: for another port than 443 the one at `_port._https.name` is asked for, an alias leads on (eight at most), and a record with keys or HTTP/3 that names another endpoint leads the connection there. The certificate is still checked for the site's name. A named endpoint with neither keys nor HTTP/3 is ignored.
+- Where the named endpoint has no address, only a local name, or does not come to a working connection (within 8 seconds), the site's own addresses are used on the same port, for five minutes. Keys from the record are offered there too: a site that cannot use them does not open, as above.
 - A readable name still shows:
   - behind a proxy (it is told the name) and in calls;
   - where the DNS publishes no keys, or the record with them asks for another port;
   - with the system's name server, when the record comes after the addresses: the first connection then goes to the site's own addresses without keys;
-  - where the endpoint the record names has no address or only a local name: the site's own addresses are used, without keys;
   - to the encrypted name server: its own name;
   - in lookups at the system's name server, which now include the endpoint's name and `_port._https` names.
 - **Encrypted DNS** is off until you choose a server: Quad9, Cloudflare, Google or your own. That server then learns your sites and IP address.

@@ -179,6 +179,7 @@ typedef enum { P_H1, P_H2, P_WS, P_H3 } Proto;
 struct Conn {
     bool small_hello;
     bool moved;
+    bool fallback;
     bool ech;
     bool ech_refused;
     u32 ech_round;
@@ -286,6 +287,7 @@ struct Group {
     OSSL_ECHSTORE* ech;
     f64 ech_until;
     f64 ech_off_until;
+    f64 alt_off_until;
     int nconns, nconnecting;
 
     enum { ALPN_UNKNOWN, ALPN_H1, ALPN_H2 } alpn;

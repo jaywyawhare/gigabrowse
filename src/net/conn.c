@@ -7,6 +7,8 @@
 #define HOLD_MS 1000.0
 #define H3_HEAD_START_MS 300.0
 #define QUIC_TIMEOUT_MS 8000.0
+#define ALT_TIMEOUT_MS 8000.0
+#define ALT_OFF_MS 300e3
 
 enum { MAX_ROUNDS = 5, SILENT_MOST = 3, KINDS_MOST = 4096 };
 
@@ -432,6 +434,8 @@ void conn_dns_ready(Conn* c, const OsAddr* a, size_t n, const char* err) {
         return;
     }
     kind_first(c);
+    if (c->moved)
+        c->deadline = MIN(c->deadline, now_ms() + ALT_TIMEOUT_MS);
     if (c->quic)
         quic_connect(c);
     else if (try_h3(c->net, c->g))
@@ -871,6 +875,20 @@ static void tcp_instead(Net* n, Group* g) {
 }
 
 /**
+ * Leave the endpoint that the HTTPS record names for the site's own addresses; what the endpoint
+ * taught about the handshake does not count there.
+ * @param g (Group*)
+ * @return (void)
+ */
+static void endpoint_failed(Group* g) {
+    if (now_ms() >= g->alt_off_until) {
+        offer_forget(g);
+        g->ech_retried = g->small_hello = false;
+    }
+    g->alt_off_until = now_ms() + ALT_OFF_MS;
+}
+
+/**
  * Mark a connection dead and fail what it carries, or retry it when a reused one got no answer.
  * @param c (Conn*)
  * @param err (const char*)
@@ -892,6 +910,10 @@ void conn_fail(Conn* c, const char* err) {
     }
     if (c->st != CS_OPEN) {
         g->nconnecting--;
+        if (c->moved) {
+            endpoint_failed(g);
+            return;
+        }
         if (others_serve(n, g))
             return;
         u64 last = n->seq;
@@ -905,7 +927,8 @@ void conn_fail(Conn* c, const char* err) {
             *p = x->next;
             xfer_finish(x, err);
         }
-        g->ech_retried = false;
+        g->ech_retried   = false;
+        g->alt_off_until = 0;
         g->hold = g->rounds = 0;
         return;
     }

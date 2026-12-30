@@ -99,9 +99,36 @@ static int read_question(Str q, Buf* name) {
 }
 
 /**
- * Write the answer to a question: names below missing.example do not exist, hidden.example has keys
- * that hide it, all others are on this machine. alias.hidden.example is an alias and
- * moved.hidden.example has its endpoint at another name; neither has addresses of its own.
+ * Write the data of the HTTPS record of a name that has one.
+ * @param name (Str)
+ * @param rr (Buf*)
+ * @return (void)
+ */
+static void put_service(Str name, Buf* rr) {
+    if (str_eq(name, S("dead.plain.example"))) {
+        buf_put(rr, "\0\1\4dead\6target\7example\0\0\1\0\3\2h3", 30);
+        return;
+    }
+    if (str_eq(name, S("alias.hidden.example"))) {
+        buf_put(rr, "\0\0\3svc\6target\7example\0", 22);
+        return;
+    }
+    buf_put(rr, "\0\1", 2);
+    if (str_eq(name, S("moved.hidden.example")))
+        buf_put(rr, "\3svc\6target\7example\0", 20);
+    else if (str_eq(name, S("dead.hidden.example")))
+        buf_put(rr, "\4dead\6target\7example\0", 21);
+    else if (str_eq(name, S("void.hidden.example")))
+        buf_put(rr, "\4void\7missing\7example\0", 22);
+    else
+        buf_putc(rr, 0);
+    buf_put(rr, "\0\1\0\3\2h2\0\5", 9);
+    put16(rr, ech_list.n);
+    buf_puts(rr, buf_str(&ech_list));
+}
+
+/**
+ * Write the answer to a question of the stand-in name server.
  * @param q (Str)
  * @param o (Buf*)
  * @return (void)
@@ -115,8 +142,11 @@ static void answer(Str q, Buf* o) {
     atomic_fetch_add(&asked[type == A ? 0 : type == AAAA ? 1 : type == HTTPS ? 2 : 3], 1);
     bool alias = str_eq(buf_str(&name), S("alias.hidden.example"));
     bool moved = str_eq(buf_str(&name), S("moved.hidden.example"));
+    bool dead  = str_eq(buf_str(&name), S("dead.target.example"));
+    bool plain = str_eq(buf_str(&name), S("dead.plain.example"));
     keys |= str_eq(buf_str(&name), S("svc.target.example"));
-    bool one = !none && ((type == A && !alias && !moved) || (type == HTTPS && keys));
+    bool one = !none && ((type == A && !alias && !moved && !dead) || (type == AAAA && dead) ||
+                         (type == HTTPS && (keys || plain)));
     put16(o, 0);
     put16(o, none ? 0x8183 : 0x8180);
     put16(o, 1);
@@ -127,18 +157,10 @@ static void answer(Str q, Buf* o) {
     buf_puts(o, str_sub(q, 12, end));
     if (one && type == A)
         put_record(o, A, ttl, S("\x7f\0\0\1"));
-    else if (one && alias) {
-        buf_put(&rr, "\0\0\3svc\6target\7example\0", 22);
-        put_record(o, HTTPS, ttl, buf_str(&rr));
-    } else if (one) {
-        buf_put(&rr, "\0\1", 2);
-        if (moved)
-            buf_put(&rr, "\3svc\6target\7example\0", 20);
-        else
-            buf_putc(&rr, 0);
-        buf_put(&rr, "\0\1\0\3\2h2\0\5", 9);
-        put16(&rr, ech_list.n);
-        buf_puts(&rr, buf_str(&ech_list));
+    else if (one && type == AAAA)
+        put_record(o, AAAA, ttl, S("\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1"));
+    else if (one) {
+        put_service(buf_str(&name), &rr);
         put_record(o, HTTPS, ttl, buf_str(&rr));
     }
     buf_free(&rr);
@@ -508,6 +530,76 @@ static void test_elsewhere(Net* n, const Cert* ca) {
     cert_free(&cert);
 }
 
+static atomic_int readable;
+
+/**
+ * Count the hellos that show the name of a site (SSL_CTX_set_client_hello_cb).
+ * @param s (SSL*)
+ * @param alert (int*)
+ * @param arg (void*)
+ * @return (int)
+ */
+static int note_name(SSL* s, int* alert, void* arg) {
+    const u8* b = NULL;
+    size_t n    = 0;
+    if (SSL_client_hello_get0_ext(s, 0, &b, &n) &&
+        str_find(str_n((const char*)b, n), S("dead")) >= 0)
+        atomic_fetch_add(&readable, 1);
+    return SSL_CLIENT_HELLO_SUCCESS;
+}
+
+/**
+ * Check that a site whose record names a dead endpoint loads from its own addresses.
+ * @param n (Net*)
+ * @param ca (const Cert*)
+ * @return (void)
+ */
+static void test_dead_endpoint(Net* n, const Cert* ca) {
+    Cert cert          = make_cert("f",
+                                   "DNS:dead.hidden.example,DNS:void.hidden.example,"
+                                   "DNS:dead.plain.example,DNS:cover.test",
+                                   ca, -3600, 3600);
+    Cert own           = make_cert("o", "DNS:dead.hidden.example", ca, -3600, 3600);
+    OSSL_ECHSTORE* old = make_keys();
+    buf_free(&ech_list);
+    OSSL_ECHSTORE* keys = make_keys();
+    Str hidden          = S("https://dead.hidden.example/resp?body=hidden&h=Connection:close");
+    for (int i = 0; i < 2; i++) {
+        SSL_CTX* ctx = srv_ctx(&cert, NULL);
+        Srv s;
+        SSL_CTX_set1_echstore(ctx, i ? old : keys);
+        srv_start(&s, serve_hidden, ctx);
+        atomic_store(&port_443, s.port);
+        net_clear_data(n, true, false);
+        load_named(n, hidden);
+        load_named(n, S("https://void.hidden.example/resp?body=hidden&h=Connection:close"));
+        srv_stop(&s);
+        SSL_CTX_free(ctx);
+    }
+    SSL_CTX* plain = srv_ctx(&cert, NULL);
+    Srv s;
+    srv_start(&s, serve_http, plain);
+    atomic_store(&port_443, s.port);
+    net_clear_data(n, true, false);
+    load_named(n, S("https://dead.plain.example/resp?body=hidden&h=Connection:close"));
+    srv_stop(&s);
+    SSL_CTX_free(plain);
+    SSL_CTX* without = srv_ctx(&own, NULL);
+    SSL_CTX_set_client_hello_cb(without, note_name, NULL);
+    srv_start(&s, serve_http, without);
+    atomic_store(&port_443, s.port);
+    net_clear_data(n, true, false);
+    Res r = load(n, hidden, S(""));
+    CHECK(r.err[0] && !r.body.n && !atomic_load(&readable));
+    res_free(&r);
+    srv_stop(&s);
+    SSL_CTX_free(without);
+    OSSL_ECHSTORE_free(keys);
+    OSSL_ECHSTORE_free(old);
+    cert_free(&cert);
+    cert_free(&own);
+}
+
 /**
  * Take a record of a message (HttpsRrFn).
  * @param ud (void*) counts bytes
@@ -583,6 +675,8 @@ int main(void) {
         test_hidden(n, &ca);
         buf_free(&ech_list);
         test_elsewhere(n, &ca);
+        buf_free(&ech_list);
+        test_dead_endpoint(n, &ca);
     }
     for (int i = 0; i < 4; i++)
         atomic_store(&asked[i], 0);

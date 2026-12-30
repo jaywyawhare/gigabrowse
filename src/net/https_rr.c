@@ -202,7 +202,7 @@ bool https_pick_follow(HttpsPick* p) {
  */
 bool https_pick_elsewhere(const HttpsPick* p, Str host, char* out) {
     const char* at = p->target[0] ? p->target : p->hops ? p->name : "";
-    if (p->alias[0] || !at[0] || str_ieq(str_c(at), host))
+    if (!p->got || p->alias[0] || !at[0] || str_ieq(str_c(at), host))
         return false;
     snprintf(out, HTTPS_NAME_MAX + 1, "%s", at);
     return true;
