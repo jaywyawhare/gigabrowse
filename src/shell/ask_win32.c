@@ -286,7 +286,8 @@ int plat_dialog(Win* w, int kind, const char* heading, Str msg, Str deflt, Buf* 
     struct {
         DLGTEMPLATE t;
         WORD menu, cls, title;
-    } blank = {.t = {.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_NOIDLEMSG}};
+    } blank = {.t = {.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME | DS_NOIDLEMSG,
+                     .dwExtendedStyle = mirrored() ? WS_EX_LAYOUTRTL : 0}};
 
     PWin* p = w ? w->plat : NULL;
     Ask a   = {.kind     = kind,
