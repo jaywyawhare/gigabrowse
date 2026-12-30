@@ -538,6 +538,31 @@ static void change(struct Server* v, Served* s, const IpcIncoming* in) {
 }
 
 /**
+ * Tell the Net that the proxy to the name server cannot be reached.
+ * @param n (Net*)
+ * @param p (const Proxy*)
+ * @return (void)
+ */
+void serve_dns_gone(Net* n, const Proxy* p) {
+    say(n->server, WM_DNS_GONE, &(WmProxy){p->kind, (u32)p->port, p->host});
+}
+
+/**
+ * Ask the Net which way leads to a host over http.
+ * @param n (Net*)
+ * @param id (u64) comes back with the answer
+ * @param gone (const Proxy*) one that was tried and cannot be reached, or NULL
+ * @param host (Str)
+ * @param port (int)
+ * @return (void)
+ */
+void serve_way_ask(Net* n, u64 id, const Proxy* gone, Str host, int port) {
+    say(n->server, WM_WAY_ASK,
+        &(WmWay){id, gone ? gone->kind : OS_PROXY_NONE, gone ? (u32)gone->port : 0,
+                 gone ? gone->host : S(""), (u32)port, host});
+}
+
+/**
  * Take a message of the Net.
  * @param v (struct Server*)
  * @param in (const IpcIncoming*)
@@ -562,6 +587,9 @@ static void take(struct Server* v, const IpcIncoming* in) {
         const WmProxy* m = in->body;
         v->n->doh_proxy  = netwire_proxy(v->n, m->kind, m->host, m->port);
         doh_proxy_changed(v->n);
+    } else if (in->id == WM_WAY) {
+        const WmWay* m = in->body;
+        issuer_way(v->n, m->id, netwire_proxy(v->n, m->kind, m->host, m->port));
     } else if (in->id == WM_PROXY_LOGIN) {
         const WmProxyLogin* m = in->body;
         proxy_login(

@@ -61,6 +61,7 @@ enum {
 #define MAX_BODY_BUFFER ((size_t)512 << 20)
 #define CONNECT_TIMEOUT_MS 30000.0
 #define ALT_TIMEOUT_MS 8000.0
+#define ISSUER_ASK_MS 8000.0
 #define IDLE_READ_TIMEOUT_MS 300000.0
 #define KEEPALIVE_MS 90000.0
 #define H2_IDLE_MS 240000.0
@@ -145,6 +146,7 @@ struct Xfer {
     u8 outside;
     u8 decode;
     const Proxy* proxy;
+    bool kept;
     int priority;
     int urgency;
     bool incremental;
@@ -251,7 +253,11 @@ void proxy_address(const Proxy* p, Buf* out);
 bool basic_wanted(const Headers* h, Str name);
 const Proxy* proxy_for(Net* n, bool tls, Str host, int port);
 bool proxy_waits(Net* n, bool tls, Str host, int port);
+bool proxy_scripted(Net* n, bool tls, Str host);
 bool proxy_next(Xfer* x, const char* err);
+bool proxy_gone(const Xfer* x, const char* err);
+void proxy_bad(Net* n, const Proxy* p);
+const Proxy* proxy_after(Net* n, const Proxy* gone, bool tls, Str host, int port);
 bool proxy_parse(Str text, Proxy* p);
 void proxy_go_on(Net* n);
 bool proxy_has_names(Net* n, Str host);
@@ -726,6 +732,10 @@ void netwire_socket_send(Xfer* x, Buf data, bool binary);
 void netwire_socket_close(Xfer* x, int code, Str reason, bool orphan);
 void serve_turn(Net* n, f64 now, f64* wake);
 void serve_event(Net* n);
+void serve_dns_gone(Net* n, const Proxy* p);
+void serve_way_ask(Net* n, u64 id, const Proxy* gone, Str host, int port);
+void issuer_way(Net* n, u64 id, const Proxy* way);
+bool issuer_named(const Str* chain, size_t n, const char* host, Buf* url);
 Str serve_roots(const Net* n);
 
 void ws_cmd(Net* n, Cmd* c);

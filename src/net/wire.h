@@ -33,6 +33,7 @@ typedef enum WireMessage {
     WM_OWN_CERTS,
     WM_DNS_PROXY,
     WM_PROXY_LOGIN,
+    WM_WAY,
     WM_PONG,
     WM_REACHED,
     WM_HEAD,
@@ -44,6 +45,8 @@ typedef enum WireMessage {
     WM_SOCKET_SENT,
     WM_SOCKET_END,
     WM_TRUST,
+    WM_DNS_GONE,
+    WM_WAY_ASK,
     WM_COUNT
 } WireMessage;
 
@@ -61,6 +64,14 @@ typedef struct WmProxy {
     u32 kind, port;
     Str host;
 } WmProxy;
+
+typedef struct WmWay {
+    u64 id;
+    u32 kind, port;
+    Str host;
+    u32 to_port;
+    Str to;
+} WmWay;
 
 typedef struct WmProxyLogin {
     u32 kind, port;

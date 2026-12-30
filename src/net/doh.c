@@ -45,6 +45,7 @@ typedef struct DohPart {
     Buf query, body;
     int status;
     bool over, ok;
+    bool gone;
 } DohPart;
 
 struct DohAsk {
@@ -295,32 +296,34 @@ static void on_data(Xfer* x, Str d) {
  * @return (void)
  */
 static void on_done(Xfer* x, const char* err) {
-    DohPart* p   = x->owner;
+    DohPart* p = x->owner;
+    if (x->net->server && proxy_gone(x, err)) {
+        p->gone = true;
+        proxy_bad(x->net, x->proxy);
+        serve_dns_gone(x->net, x->proxy);
+        return;
+    }
     p->over      = true;
     p->ok        = !err && p->status == 200;
     x->net->pump = true;
 }
 
 /**
- * Send one question, in place of the one that part has asked before.
+ * Send the question of a part, in place of what that part has sent before.
  * @param n (Net*)
  * @param p (DohPart*) not under way
- * @param host (Str)
- * @param type (u32)
  * @return (void)
  */
-static void part_ask(Net* n, DohPart* p, Str host, u32 type) {
+static void part_send(Net* n, DohPart* p) {
     static const XferOps ops  = {.headers = on_head, .data = on_data, .done = on_done};
     const struct DohServer* s = n->doh;
     if (p->x.net)
         xfer_free(&p->x);
-    p->x       = (Xfer){0};
-    p->query.n = p->body.n = 0;
-    p->status              = 0;
-    p->ok                  = false;
-    p->type                = type;
-    p->over                = !s->host.n || !doh_question(host, type, &p->query);
-    n->pump                = true;
+    p->x      = (Xfer){0};
+    p->body.n = 0;
+    p->status = 0;
+    p->ok = p->gone = false;
+    n->pump         = true;
     if (p->over)
         return;
     p->x = (Xfer){.ops       = &ops,
@@ -342,6 +345,21 @@ static void part_ask(Net* n, DohPart* p, Str host, u32 type) {
     headers_add(&p->x.h, S("Accept"), S("application/dns-message"));
     headers_add(&p->x.h, S("Content-Type"), S("application/dns-message"));
     xfer_start(n, &p->x);
+}
+
+/**
+ * Ask one question, in place of the one that part has asked before.
+ * @param n (Net*)
+ * @param p (DohPart*) not under way
+ * @param host (Str)
+ * @param type (u32)
+ * @return (void)
+ */
+static void part_ask(Net* n, DohPart* p, Str host, u32 type) {
+    p->query.n = 0;
+    p->type    = type;
+    p->over    = !n->doh->host.n || !doh_question(host, type, &p->query);
+    part_send(n, p);
 }
 
 /**
@@ -379,10 +397,19 @@ void doh_proxy_changed(Net* n) {
     for (struct DohAsk* a = n->doh_asks; a; a = a->next)
         for (size_t i = 0; i < ARRAY_LEN(a->part); i++) {
             DohPart* p = &a->part[i];
-            if (p->over || p->x.waits ||
-                p->x.proxy == (n->server ? n->doh_proxy : proxy_for(n, true, p->x.host, p->x.port)))
+            if (p->over || p->x.waits)
                 continue;
+            const Proxy* way = n->server ? n->doh_proxy : proxy_for(n, true, p->x.host, p->x.port);
+            if (p->x.proxy == way && !p->gone)
+                continue;
+            const bool again =
+                p->x.proxy != way &&
+                (p->gone || (n->server && p->x.proxy && p->x.proxy->bad_until > now_ms()));
             xfer_cancel(&p->x);
+            if (again) {
+                part_send(n, p);
+                continue;
+            }
             p->over = true;
             n->pump = true;
         }

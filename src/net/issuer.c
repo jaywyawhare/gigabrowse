@@ -4,14 +4,13 @@
 
 enum { LINKS_MOST = 3, BODY_MOST = 65536, URL_MOST = 1024, WALK_MOST = 10 };
 
-#define ASK_MS 8000.0
-
 struct Issuer {
     struct Issuer* next;
     struct Issuer* open;
     Net* net;
     Str url, target, authority, host, partition;
     X509* cert;
+    u64 id;
     bool over, ok;
     f64 until;
     Xfer x;
@@ -77,6 +76,64 @@ static bool address_in(X509* x, Buf* out) {
 }
 
 /**
+ * Parse a chain of certificates, up to the first that cannot be read.
+ * @param chain (const Str*) in DER
+ * @param n (size_t)
+ * @param out (STACK_OF(X509)*)
+ * @return (void)
+ */
+static void parse_chain(const Str* chain, size_t n, STACK_OF(X509) * out) {
+    for (size_t i = 0; i < n; i++) {
+        const u8* p = (const u8*)chain[i].p;
+        X509* x     = d2i_X509(NULL, &p, (long)chain[i].n);
+        if (!x || !sk_X509_push(out, x)) {
+            X509_free(x);
+            break;
+        }
+    }
+}
+
+/**
+ * Find where the signed chain of a server's certificate stops for want of an issuer.
+ * @param sent (STACK_OF(X509)*) that of the server first
+ * @param host (const char*)
+ * @return (X509*) borrowed; NULL unless it is for the host, every link holds and the last has a gap
+ */
+static X509* at_gap(STACK_OF(X509) * sent, const char* host) {
+    X509* at = sk_X509_num(sent) ? sk_X509_value(sent, 0) : NULL;
+    if (at && X509_check_host(at, host, 0, X509_CHECK_FLAG_NEVER_CHECK_SUBJECT, NULL) != 1 &&
+        X509_check_ip_asc(at, host, 0) != 1)
+        return NULL;
+    for (int i = 0; at && i < WALK_MOST; i++) {
+        if (!X509_NAME_cmp(X509_get_subject_name(at), X509_get_issuer_name(at)))
+            return NULL;
+        X509* up = parent_of(at, sent, NULL);
+        if (!up)
+            return at;
+        at = X509_check_ca(up) > 0 && X509_verify(at, X509_get0_pubkey(up)) == 1 ? up : NULL;
+    }
+    return NULL;
+}
+
+/**
+ * Append the address of the one issuer that a chain for a host lacks.
+ * @param chain (const Str*) in DER, that of the server first
+ * @param n (size_t)
+ * @param host (const char*)
+ * @param url (Buf*)
+ * @return (bool)
+ */
+bool issuer_named(const Str* chain, size_t n, const char* host, Buf* url) {
+    STACK_OF(X509)* sent = sk_X509_new_null();
+    parse_chain(chain, n, sent);
+    X509* last       = at_gap(sent, host);
+    const bool found = last && address_in(last, url);
+    sk_X509_pop_free(sent, X509_free);
+    ERR_clear_error();
+    return found;
+}
+
+/**
  * Look at the status of an answer (XferOps).
  * @param x (Xfer*)
  * @param status (int)
@@ -111,6 +168,10 @@ static void on_data(Xfer* x, Str d) {
 static void on_done(Xfer* x, const char* err) {
     struct Issuer* i = x->owner;
     const u8* p      = (const u8*)i->body.p;
+    if (x->net->server && !x->kept && proxy_gone(x, err)) {
+        serve_way_ask(x->net, i->id, x->proxy, x->host, x->port);
+        return;
+    }
     if (!err && i->ok && i->body.n)
         i->cert = d2i_X509(NULL, &p, (long)i->body.n);
     if (i->cert && X509_check_ca(i->cert) < 1) {
@@ -149,7 +210,7 @@ static bool ask(const Conn* c, Str url) {
     i->target    = str_own(buf_str(&target));
     i->authority = str_own(buf_str(&authority));
     i->partition = str_own(c->g->q->partition);
-    i->until     = now_ms() + ASK_MS;
+    i->until     = now_ms() + ISSUER_ASK_MS;
     i->x         = (Xfer){.ops       = &ops,
                           .owner     = i,
                           .method    = S("GET"),
@@ -161,17 +222,45 @@ static bool ask(const Conn* c, Str url) {
                           .partition = i->partition,
                           .outside   = (u8)(NEAR_ALL & ~conn_near(c)),
                           .proxy     = c->g->proxy,
+                          .kept      = c->g->proxy != NULL,
                           .priority  = 1 << 20,
                           .urgency   = 1};
     headers_add(&i->x.h, S("Accept"), S("*/*"));
     c->g->issuers   = i;
     i->open         = c->net->issuing;
     c->net->issuing = i;
-    xfer_start(c->net, &i->x);
+    if (c->net->server && !i->x.kept) {
+        i->id = ++c->net->seq;
+        serve_way_ask(c->net, i->id, NULL, i->host, i->x.port);
+    } else
+        xfer_start(c->net, &i->x);
     buf_free(&target);
     buf_free(&authority);
     url_free(&u);
     return true;
+}
+
+/**
+ * Take the way that the Net has named to where a certificate is.
+ * @param n (Net*) of the process that only connects
+ * @param id (u64) as asked
+ * @param way (const Proxy*) NULL: to the server itself; that of the last try: there is no other
+ * @return (void)
+ */
+void issuer_way(Net* n, u64 id, const Proxy* way) {
+    struct Issuer* i = n->issuing;
+    while (i && (i->id != id || i->over || i->x.active))
+        i = i->open;
+    if (!i)
+        return;
+    if (i->x.net && way == i->x.proxy) {
+        i->over = n->pump = true;
+        return;
+    }
+    i->x.proxy = way;
+    i->body.n  = 0;
+    i->ok      = false;
+    xfer_start(n, &i->x);
 }
 
 /**

@@ -455,6 +455,97 @@ static void serve_link(Peer* p) {
     buf_free(&carry);
 }
 
+static _Atomic(const char*) script_says;
+static _Atomic(const char*) script_says_other;
+static const char* script_other = "names.";
+static atomic_int script_asked, script_ended, script_slow;
+static char script_heard[300], script_text[100];
+
+/**
+ * NetScripts.start.
+ * @param script (Str)
+ * @return (void*)
+ */
+static void* script_start(Str script) {
+    snprintf(script_text, sizeof script_text, STR_FMT, STR_ARG(script));
+    return script_text;
+}
+
+/**
+ * NetScripts.ask.
+ * @param s (void*)
+ * @param url (Str)
+ * @param host (Str)
+ * @param look (void (*)(void* ud, Str host, bool all, Buf* out))
+ * @param ud (void*)
+ * @param out (Buf*)
+ * @return (int)
+ */
+static int script_ask(void* s, Str url, Str host,
+                      void (*look)(void* ud, Str host, bool all, Buf* out), void* ud, Buf* out) {
+    const char* names_way = atomic_load(&script_says_other);
+    const char* says =
+        names_way && str_starts(host, S("names.")) ? names_way : atomic_load(&script_says);
+    snprintf(script_heard, sizeof script_heard, STR_FMT " " STR_FMT, STR_ARG(url), STR_ARG(host));
+    atomic_fetch_add(&script_asked, 1);
+    os_sleep(atomic_load(&script_slow));
+    buf_puts(out, str_c(says));
+    return says ? 1 : -1;
+}
+
+/**
+ * NetScripts.end.
+ * @param s (void*)
+ * @return (void)
+ */
+static void script_end(void* s) { atomic_fetch_add(&script_ended, 1); }
+
+typedef struct Chain {
+    Srv links, site;
+    Cert link, leaf;
+    SSL_CTX* ctx;
+} Chain;
+
+/**
+ * Start a server that leaves out a certificate, and the one that gives it.
+ * @param k (Chain*)
+ * @param ca (const Cert*)
+ * @return (void)
+ */
+static void chain_start(Chain* k, const Cert* ca) {
+    *k = (Chain){0};
+    srv_start(&k->links, serve_link, NULL);
+    k->link = make_cert("link", NULL, NULL, -3600, 3600);
+    X509_set_issuer_name(k->link.x, X509_get_subject_name(ca->x));
+    X509_sign(k->link.x, ca->key, EVP_sha256());
+    k->leaf = make_cert("leaf", "DNS:*.t.example,DNS:localhost", &k->link, -3600, 3600);
+    char where[100];
+    snprintf(where, sizeof where, "caIssuers;URI:http://link.t.example:%d/link.cer", k->links.port);
+    add_ext(k->leaf.x, k->link.x, NID_info_access, where);
+    X509_sign(k->leaf.x, k->link.key, EVP_sha256());
+    u8* der     = NULL;
+    const int n = i2d_X509(k->link.x, &der);
+    g_link.n    = 0;
+    buf_put(&g_link, der, (size_t)n);
+    OPENSSL_free(der);
+    k->ctx = srv_ctx(&k->leaf, NULL);
+    srv_start(&k->site, serve_http, k->ctx);
+}
+
+/**
+ * Stop them.
+ * @param k (Chain*)
+ * @return (void)
+ */
+static void chain_stop(Chain* k) {
+    srv_stop(&k->site);
+    srv_stop(&k->links);
+    SSL_CTX_free(k->ctx);
+    buf_free(&g_link);
+    cert_free(&k->leaf);
+    cert_free(&k->link);
+}
+
 /**
  * Check that a certificate left out by a server is asked for through the proxy of its connection.
  * @param how (Str)
@@ -462,37 +553,112 @@ static void serve_link(Peer* p) {
  * @return (void)
  */
 static void test_issuer(Str how, const Cert* ca) {
-    Srv links = {0}, site = {0};
-    srv_start(&links, serve_link, NULL);
-    Cert link = make_cert("link", NULL, NULL, -3600, 3600);
-    X509_set_issuer_name(link.x, X509_get_subject_name(ca->x));
-    X509_sign(link.x, ca->key, EVP_sha256());
-    Cert leaf = make_cert("leaf", "DNS:*.t.example", &link, -3600, 3600);
-    char where[100];
-    snprintf(where, sizeof where, "caIssuers;URI:http://link.t.example:%d/link.cer", links.port);
-    add_ext(leaf.x, link.x, NID_info_access, where);
-    X509_sign(leaf.x, link.key, EVP_sha256());
-    u8* der     = NULL;
-    const int n = i2d_X509(link.x, &der);
-    g_link.n    = 0;
-    buf_put(&g_link, der, (size_t)n);
-    SSL_CTX* ctx = srv_ctx(&leaf, NULL);
-    srv_start(&site, serve_http, ctx);
+    Chain k;
+    chain_start(&k, ca);
     Net* net = net_new(&(NetConfig){0});
     net_set_proxy(net, how);
     const int asks = atomic_load(&g_proxy.asks);
-    check_load(net, U("https://chain.t.example:%d/resp?body=x", site.port), "");
-    CHECK(atomic_load(&g_proxy.asks) == asks + 1 && atomic_load(&links.conns) == 1);
-    CHECK_STR(proxy_last(), U("chain.t.example:%d", site.port));
+    check_load(net, U("https://chain.t.example:%d/resp?body=x", k.site.port), "");
+    CHECK(atomic_load(&g_proxy.asks) == asks + 1 && atomic_load(&k.links.conns) == 1);
+    CHECK_STR(proxy_last(), U("chain.t.example:%d", k.site.port));
     net_free(net);
-    srv_stop(&site);
-    srv_stop(&links);
-    SSL_CTX_free(ctx);
-    OPENSSL_free(der);
-    buf_free(&g_link);
-    cert_free(&leaf);
-    cert_free(&link);
+    chain_stop(&k);
 }
+
+#ifdef __APPLE__
+/**
+ * Check that for a server that is reached directly, the certificate is asked for the way that
+ * the settings name for its own host.
+ * @param ca (const Cert*)
+ * @return (void)
+ */
+static void test_issuer_direct(const Cert* ca) {
+    static const NetScripts how = {script_start, script_ask, script_end};
+    char pac[100], says[100];
+    snprintf(pac, sizeof pac, "http://127.0.0.1:%d/resp?body=the-script", web.port);
+    snprintf(says, sizeof says, "PROXY 127.0.0.1:1; PROXY 127.0.0.1:%d", g_proxy.s.port);
+    atomic_store(&script_says, says);
+    net_use_scripts(&how);
+    const Setting all[] = {{.web = g_proxy.s.port}, {.script = true, .pac = pac}};
+    for (size_t i = 0; i < ARRAY_LEN(all); i++) {
+        Chain k;
+        chain_start(&k, ca);
+        set_system(all[i]);
+        Net* n      = net_new(&(NetConfig){0});
+        const int c = atomic_load(&g_proxy.out);
+        check_load(n, U("https://localhost:%d/resp?body=x", k.site.port), "");
+        CHECK(atomic_load(&g_proxy.out) == c + 1 && atomic_load(&k.links.conns) == 1);
+        net_free(n);
+        chain_stop(&k);
+    }
+    set_system((Setting){0});
+}
+
+/**
+ * Check that the certificate of a server behind a proxy is fetched through it, whatever the
+ * settings say about the host that the certificate is on.
+ * @param ca (const Cert*)
+ * @return (void)
+ */
+static void test_issuer_kept(const Cert* ca) {
+    static const NetScripts how = {script_start, script_ask, script_end};
+    const int port              = g_proxy.s.port;
+    char pac[100], says[100];
+    snprintf(pac, sizeof pac, "http://127.0.0.1:%d/resp?body=the-script", web.port);
+    snprintf(says, sizeof says, "PROXY 127.0.0.1:%d", port);
+    atomic_store(&script_says, says);
+    script_other = "link.";
+    atomic_store(&script_says_other, "DIRECT");
+    net_use_scripts(&how);
+    const Setting all[] = {{.web = port, .tls = port, .except = "link.t.example"},
+                           {.script = true, .pac = pac}};
+    for (size_t i = 0; i < ARRAY_LEN(all); i++) {
+        Chain k;
+        chain_start(&k, ca);
+        set_system(all[i]);
+        script_heard[0] = 0;
+        Net* n          = net_new(&(NetConfig){0});
+        const Count c   = count();
+        check_load(n, U("https://kept%zu.t.example:%d/resp?body=x", i, k.site.port), "");
+        CHECK(atomic_load(&g_proxy.out) == c.out + 3 && atomic_load(&k.links.conns) == 1);
+        CHECK(count().asked == c.asked && !strstr(script_heard, "link."));
+        net_free(n);
+        chain_stop(&k);
+    }
+    atomic_store(&script_says_other, NULL);
+    script_other = "names.";
+    set_system((Setting){0});
+}
+
+/**
+ * Check that encrypted DNS goes the ways that a script names for its server, in their order.
+ * @return (void)
+ */
+static void test_dns_ways(void) {
+    static const NetScripts how = {script_start, script_ask, script_end};
+    char pac[100], says[100];
+    snprintf(pac, sizeof pac, "http://127.0.0.1:%d/resp?body=the-script", web.port);
+    snprintf(says, sizeof says, "PROXY 127.0.0.1:1; PROXY 127.0.0.1:%d; DIRECT", g_proxy.s.port);
+    atomic_store(&script_says, "DIRECT");
+    net_use_scripts(&how);
+    set_system((Setting){.script = true, .pac = pac});
+    const char* const ways[] = {says, "PROXY 127.0.0.1:1; PROXY 127.0.0.1:2"};
+    for (size_t i = 0; i < ARRAY_LEN(ways); i++) {
+        atomic_store(&script_says_other, ways[i]);
+        Net* n = net_new(&(NetConfig){0});
+        net_set_dns(n, U("https://names.t.example:%d/dns-query", names.port));
+        const Count c = count();
+        check_load(n, U("http://doh%zu.t.example:%d/resp?body=x", i, web.port),
+                   i ? "dns: the encrypted name server did not answer" : "");
+        const Count d = count();
+        CHECK(i ? d.out == c.out : d.out > c.out);
+        CHECK(d.asked == c.asked);
+        net_free(n);
+    }
+    atomic_store(&script_says_other, NULL);
+    set_system((Setting){0});
+}
+#endif
 
 /**
  * Check proxies that are not there, and addresses that are none.
@@ -805,47 +971,6 @@ static void test_unknown(Net* n) {
     CHECK(atomic_load(&datagrams) == before);
     check_load(n, U("http://127.0.0.1:%d/resp?body=x", web.port), "");
 }
-
-static _Atomic(const char*) script_says;
-static atomic_int script_asked, script_ended, script_slow;
-static char script_heard[300], script_text[100];
-
-/**
- * NetScripts.start.
- * @param script (Str)
- * @return (void*)
- */
-static void* script_start(Str script) {
-    snprintf(script_text, sizeof script_text, STR_FMT, STR_ARG(script));
-    return script_text;
-}
-
-/**
- * NetScripts.ask.
- * @param s (void*)
- * @param url (Str)
- * @param host (Str)
- * @param look (void (*)(void* ud, Str host, bool all, Buf* out))
- * @param ud (void*)
- * @param out (Buf*)
- * @return (int)
- */
-static int script_ask(void* s, Str url, Str host,
-                      void (*look)(void* ud, Str host, bool all, Buf* out), void* ud, Buf* out) {
-    const char* says = atomic_load(&script_says);
-    snprintf(script_heard, sizeof script_heard, STR_FMT " " STR_FMT, STR_ARG(url), STR_ARG(host));
-    atomic_fetch_add(&script_asked, 1);
-    os_sleep(atomic_load(&script_slow));
-    buf_puts(out, str_c(says));
-    return says ? 1 : -1;
-}
-
-/**
- * NetScripts.end.
- * @param s (void*)
- * @return (void)
- */
-static void script_end(void* s) { atomic_fetch_add(&script_ended, 1); }
 
 /**
  * Check that what a script says is kept to: one way, several in their order, none that is known
@@ -1211,6 +1336,9 @@ int main(void) {
     test_system(n);
     test_script();
     test_script_slow();
+    test_issuer_direct(&ca);
+    test_issuer_kept(&ca);
+    test_dns_ways();
 #endif
     net_free(n);
     shutdown(udp, SHUT_RDWR);

@@ -62,7 +62,7 @@ Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_shor
 A proxy set in the system (HTTP or SOCKS 5; a script may also name an HTTPS proxy) is used for everything. Settings > Proxy or `--proxy-server` changes it.
 
 - Nothing goes past it. If it fails, sites do not open. That covers pages, WebSockets, downloads, extensions, feeds, lists, updates and encrypted DNS.
-- A certificate that a server left out is fetched the way of that server's connection: through its proxy, or direct if it is direct. A script is not asked about the host of the certificate.
+- A certificate that a server left out is fetched through the proxy of that server's connection, without asking a script again. For a server that is reached directly, the settings decide by the host of the certificate, and a script is asked about it. Encrypted DNS takes the ways a script names for its server, in their order.
 - The proxy looks up site names; only its own name is asked of the system.
 - HTTP/3 and calls do not work behind a proxy. With a script, HTTP/3 is used only for what it answers `DIRECT`.
 - `localhost`, `127.0.0.0/8` and `[::1]` are reached without it, as are the exceptions set beside it.

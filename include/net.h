@@ -529,6 +529,7 @@ typedef struct NetProcess {
 
 void net_use_process(const NetProcess* p);
 i64 net_restarts(const Net* n);
+i64 net_ways_refused(const Net* n);
 i64 net_process_number(const Net* n);
 extern const struct IpcProtocol netwire_protocol;
 void net_serve(struct IpcChannel* c);

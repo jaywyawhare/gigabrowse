@@ -148,7 +148,7 @@ libs = $(foreach m,$(1),$(if $(call srcs,$(m)),$(OUT)/lib$(m).a))
 # make test-css TESTLIBS="base unicode dom css"
 # Only on macOS: other systems link all archives into each program.
 # Tests in ALONE replace functions below TOP or of the system, or run confined, so they get all archives.
-ALONE   := $(basename $(call here,tests/shell/test_quiet.c tests/shell/test_first.c tests/shell/test_motion_mac.c tests/shell/test_trouble.c tests/engine/rest_ui.c tests/engine/apart_test.c tests/net/lookup_test.c tests/net/doh_test.c tests/net/proxy_test.c tests/net/quic_fuzz_test.c tests/net/quic_test.c $(wildcard tests/sandbox/*.c)))
+ALONE   := $(basename $(call here,tests/shell/test_quiet.c tests/shell/test_first.c tests/shell/test_motion_mac.c tests/shell/test_trouble.c tests/engine/rest_ui.c tests/engine/apart_test.c tests/net/lookup_test.c tests/net/doh_test.c tests/net/proxy_test.c tests/net/way_test.c tests/net/quic_fuzz_test.c tests/net/quic_test.c $(wildcard tests/sandbox/*.c)))
 TOP     := web engine shell
 CORE    := $(if $(filter mac,$(OS)),$(OUT)/libcore.dylib)
 MAINLIBS := $(if $(CORE),$(TOP),$(MODULES))

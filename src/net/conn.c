@@ -93,7 +93,7 @@ static void enqueue(Xfer* x) {
  */
 static bool choose_proxy(Net* n, Xfer* x) {
     const bool tls = str_eq(x->scheme, S("https"));
-    if (n->server)
+    if (n->server || x->kept)
         return true;
     if (proxy_waits(n, tls, x->host, x->port))
         return false;

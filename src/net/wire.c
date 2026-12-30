@@ -20,7 +20,13 @@ enum {
     PAUSED_MOST    = 32 << 20,
     CERTIFICATES   = 10,
     STATUS_LEAST   = 200,
-    STATUS_UPGRADE = 101
+    STATUS_UPGRADE = 101,
+    WAYS_ASKED     = 8,
+    WAYS_POLL_MS   = 20,
+    WAYS_NAMED     = 16,
+    WAYS_BURST     = 16,
+    WAYS_A_SECOND  = 4,
+    URL_NAMED      = 1024
 };
 
 #define LOST "http: the process that has the connections has ended"
@@ -50,6 +56,19 @@ struct WireEnd {
     Buf text;
 };
 
+typedef struct Asked {
+    u64 id;
+    u32 kind, port, to_port;
+    Str host, to;
+    f64 until;
+} Asked;
+
+typedef struct Named {
+    Str host;
+    int port;
+    f64 until;
+} Named;
+
 struct Wire {
     const NetProcess* how;
     void* process;
@@ -68,6 +87,13 @@ struct Wire {
     Buf dns, dns_host;
     int dns_port;
     const Proxy* dns_proxy;
+    const Proxy* dns_gone;
+    Asked ways[WAYS_ASKED];
+    size_t nways;
+    Named named[WAYS_NAMED];
+    size_t next_named;
+    f64 ways_may, ways_at;
+    _Atomic i64 ways_refused;
     u64 settings;
     f64 looked, outdated;
     Map nearby;
@@ -97,6 +123,25 @@ i64 net_restarts(const Net* n) { return n->wire ? atomic_load(&n->wire->lost) : 
  * @return (i64) 0 when there is none
  */
 i64 net_process_number(const Net* n) { return n->wire ? atomic_load(&n->wire->number) : 0; }
+
+/**
+ * Return how many questions about ways were not taken from the process.
+ * @param n (const Net*)
+ * @return (i64) -1 when there is none
+ */
+i64 net_ways_refused(const Net* n) { return n->wire ? atomic_load(&n->wire->ways_refused) : -1; }
+
+/**
+ * Forget a question about a way.
+ * @param w (struct Wire*)
+ * @param i (size_t)
+ * @return (void)
+ */
+static void way_drop(struct Wire* w, size_t i) {
+    str_free(&w->ways[i].host);
+    str_free(&w->ways[i].to);
+    memmove(w->ways + i, w->ways + i + 1, (--w->nways - i) * sizeof *w->ways);
+}
 
 /**
  * Take an exchange off the list, and let go of its Xfer.
@@ -173,6 +218,12 @@ static void close_process(Net* n) {
     w->process = NULL;
     w->c       = NULL;
     w->ready   = false;
+    while (w->nways)
+        way_drop(w, 0);
+    for (size_t i = 0; i < WAYS_NAMED; i++) {
+        str_free(&w->named[i].host);
+        w->named[i] = (Named){0};
+    }
 }
 
 /**
@@ -363,6 +414,17 @@ static void push(struct Wire* w, WireEnd* e) {
 }
 
 /**
+ * Tell the process which proxy leads to the name server.
+ * @param w (struct Wire*)
+ * @return (void)
+ */
+static void say_dns_proxy(struct Wire* w) {
+    const Proxy* p = w->dns_proxy;
+    tell(w, WM_DNS_PROXY,
+         &(WmProxy){p ? p->kind : OS_PROXY_NONE, p ? (u32)p->port : 0, p ? p->host : S("")});
+}
+
+/**
  * Tell the process how to ask the name server that was chosen, when that is another way now.
  * @param n (Net*)
  * @return (void)
@@ -373,8 +435,124 @@ static void tell_dns_proxy(Net* n) {
     if (p == w->dns_proxy)
         return;
     w->dns_proxy = p;
-    tell(w, WM_DNS_PROXY,
-         &(WmProxy){p ? p->kind : OS_PROXY_NONE, p ? (u32)p->port : 0, p ? p->host : S("")});
+    say_dns_proxy(w);
+}
+
+/**
+ * Tell whether a proxy is the one that a message names.
+ * @param p (const Proxy*) or NULL
+ * @param kind (u32)
+ * @param host (Str)
+ * @param port (u32)
+ * @return (bool)
+ */
+static bool is_named(const Proxy* p, u32 kind, Str host, u32 port) {
+    return p && p->kind == kind && (u32)p->port == port && str_eq(p->host, host);
+}
+
+/**
+ * Take over that the proxy to the name server cannot be reached, and answer with what is next.
+ * @param n (Net*)
+ * @param m (const WmProxy*) from the process, which is believed only of a proxy it was told
+ * @return (void)
+ */
+static void on_dns_gone(Net* n, const WmProxy* m) {
+    struct Wire* w    = n->wire;
+    const Proxy* gone = is_named(w->dns_proxy, m->kind, m->host, m->port)  ? w->dns_proxy
+                        : is_named(w->dns_gone, m->kind, m->host, m->port) ? w->dns_gone
+                                                                           : NULL;
+    if (gone) {
+        w->dns_proxy = proxy_after(n, gone, true, buf_str(&w->dns_host), w->dns_port);
+        w->dns_gone  = gone;
+    }
+    say_dns_proxy(w);
+}
+
+/**
+ * Answer the questions about ways for which the script has been heard.
+ * @param n (Net*)
+ * @return (void)
+ */
+static void answer_ways(Net* n) {
+    struct Wire* w = n->wire;
+    const f64 now  = now_ms();
+    for (size_t i = 0; i < w->nways;) {
+        const Asked a = w->ways[i];
+        if (now >= a.until) {
+            way_drop(w, i);
+            continue;
+        }
+        if (proxy_waits(n, false, a.to, (int)a.to_port)) {
+            i++;
+            continue;
+        }
+        const Proxy* p = proxy_for(n, false, a.to, (int)a.to_port);
+        if (is_named(p, a.kind, a.host, a.port))
+            p = proxy_after(n, p, false, a.to, (int)a.to_port);
+        tell(w, WM_WAY,
+             &(WmWay){a.id, p ? p->kind : OS_PROXY_NONE, p ? (u32)p->port : 0, p ? p->host : S(""),
+                      a.to_port, a.to});
+        way_drop(w, i);
+    }
+}
+
+/**
+ * Keep the host that a certificate names as the place where its issuer's can be had.
+ * @param w (struct Wire*)
+ * @param url (Str)
+ * @return (void)
+ */
+static void way_name(struct Wire* w, Str url) {
+    Url u;
+    if (!url_parse(url, NULL, &u))
+        return;
+    if (!str_eq(u.scheme, S("http"))) {
+        url_free(&u);
+        return;
+    }
+    Named* a      = &w->named[w->next_named];
+    w->next_named = (w->next_named + 1) % WAYS_NAMED;
+    str_free(&a->host);
+    *a = (Named){str_own(u.host), u.port >= 0 ? u.port : 80, now_ms() + 2 * ISSUER_ASK_MS};
+    url_free(&u);
+}
+
+/**
+ * Tell whether a certificate that was shown to us has named a host.
+ * @param w (const struct Wire*)
+ * @param host (Str)
+ * @param port (u32)
+ * @return (bool)
+ */
+static bool way_named(const struct Wire* w, Str host, u32 port) {
+    for (size_t i = 0; i < WAYS_NAMED; i++)
+        if (w->named[i].until > now_ms() && (u32)w->named[i].port == port &&
+            str_eq(w->named[i].host, host))
+            return true;
+    return false;
+}
+
+/**
+ * Keep a question about a way, if it may be asked, until it can be answered.
+ * @param n (Net*)
+ * @param m (const WmWay*)
+ * @return (void)
+ */
+static void on_way_ask(Net* n, const WmWay* m) {
+    struct Wire* w = n->wire;
+    const f64 now  = now_ms();
+    w->ways_may    = MIN(w->ways_may + (now - w->ways_at) * WAYS_A_SECOND / 1000, (f64)WAYS_BURST);
+    w->ways_at     = now;
+    if (w->ways_may < 1 || (proxy_scripted(n, false, m->to) && !way_named(w, m->to, m->to_port))) {
+        atomic_fetch_add(&w->ways_refused, 1);
+        return;
+    }
+    w->ways_may -= 1;
+    if (w->nways == WAYS_ASKED)
+        way_drop(w, 0);
+    w->ways[w->nways++] = (Asked){
+        m->id, m->kind, m->port, m->to_port, str_own(m->host), str_own(m->to), now + ISSUER_ASK_MS};
+    answer_ways(n);
 }
 
 /**
@@ -754,7 +932,7 @@ void netwire_socket_close(Xfer* x, int code, Str reason, bool orphan) {
 typedef struct Judging {
     Job j;
     u32 round;
-    Buf chain;
+    Buf chain, named;
     char host[301];
     bool ok;
 } Judging;
@@ -772,6 +950,8 @@ static void judge(Job* j) {
     while (r.s.n && !r.bad && k < CERTIFICATES)
         chain[k++] = rd_str(&r);
     g->ok = !r.bad && !r.s.n && os_trusts(chain, k, g->host);
+    if (!g->ok && !r.bad && !r.s.n)
+        issuer_named(chain, k, g->host, &g->named);
 }
 
 /**
@@ -781,6 +961,7 @@ static void judge(Job* j) {
  */
 static void judge_drop(Job* j) {
     buf_free(&((Judging*)j)->chain);
+    buf_free(&((Judging*)j)->named);
     free(j);
 }
 
@@ -795,6 +976,8 @@ static void judged(Net* n, Job* j) {
     if (n->wire && g->round == n->wire->round) {
         n->wire->judging = false;
         n->wire->heard   = now_ms();
+        if (g->named.n && g->named.n <= URL_NAMED)
+            way_name(n->wire, buf_str(&g->named));
         tell(n->wire, WM_TRUSTED, &(WmFlag){g->ok});
     }
     judge_drop(j);
@@ -942,6 +1125,14 @@ static bool take(Net* n, const IpcIncoming* in) {
     }
     if (in->id == WM_TRUST)
         return on_trust(n, in->body);
+    if (in->id == WM_DNS_GONE) {
+        on_dns_gone(n, in->body);
+        return true;
+    }
+    if (in->id == WM_WAY_ASK) {
+        on_way_ask(n, in->body);
+        return true;
+    }
     const u64 id = ((const WmId*)in->body)->id;
     WireEnd* e   = w->all;
     while (e && (e->id != id || !e->x))
@@ -991,6 +1182,7 @@ static void look_ready(Net* n) {
     w->ready     = true;
     w->heard     = now_ms();
     w->dns_proxy = NULL;
+    w->dns_gone  = NULL;
     if (env && *env && !(file_read(env, &roots) && roots.n <= WIRE_ROOTS))
         roots.n = 0;
     tell(w, WM_SETUP, &(WmSetup){n->insecure, buf_str(&w->dns), buf_str(&roots)});
@@ -1102,6 +1294,10 @@ void netwire_turn(Net* n, f64 now, f64* wake) {
         if (!e->error)
             hand_over(w, e);
     }
+    if (w->ready && !w->broken)
+        answer_ways(n);
+    if (w->nways)
+        *wake = MIN(*wake, now + WAYS_POLL_MS);
     watch(n, now, wake);
     end_failed(w);
     if (w->more || w->broken || (w->all && w->not_before - now > PATIENCE_MS))

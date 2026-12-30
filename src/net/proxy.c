@@ -534,23 +534,72 @@ bool proxy_waits(Net* n, bool tls, Str host, int port) {
 }
 
 /**
+ * Tell whether the way to a host is, or may turn out to be, for a script to say.
+ * @param n (Net*) that decides
+ * @param tls (bool)
+ * @param host (Str)
+ * @return (bool)
+ */
+bool proxy_scripted(Net* n, bool tls, Str host) {
+    OsProxy found;
+    if (n->proxy_use != USE_SYSTEM)
+        return false;
+    ask_system(tls, host, &found);
+    return found.pending || found.script;
+}
+
+/**
+ * Tell whether an exchange has ended because its proxy cannot be reached.
+ * @param x (const Xfer*)
+ * @param err (const char*) or NULL
+ * @return (bool)
+ */
+bool proxy_gone(const Xfer* x, const char* err) {
+    static const char* const gone[] = {NET_PROXY_GONE, NET_PROXY_NAMELESS, NET_PROXY_SILENT};
+    for (size_t i = 0; err && x->proxy && x->proxy->host.n && i < ARRAY_LEN(gone); i++)
+        if (!strcmp(err, gone[i]))
+            return true;
+    return false;
+}
+
+/**
+ * Pass a proxy over for a while.
+ * @param n (Net*)
+ * @param p (const Proxy*)
+ * @return (void)
+ */
+void proxy_bad(Net* n, const Proxy* p) { proxy_entry(n, p)->bad_until = now_ms() + BAD_MS; }
+
+/**
+ * Find the next way that a script has named when a proxy cannot be reached.
+ * @param n (Net*) that decides
+ * @param gone (const Proxy*) the one that cannot be reached
+ * @param tls (bool)
+ * @param host (Str) of a parsed URL
+ * @param port (int)
+ * @return (const Proxy*) gone: there is no other way; NULL: to the server itself
+ */
+const Proxy* proxy_after(Net* n, const Proxy* gone, bool tls, Str host, int port) {
+    const Proxy* p = NULL;
+    if (n->proxy_use != USE_SYSTEM)
+        return gone;
+    proxy_bad(n, gone);
+    const NetWay way = way_to(n, tls, host, port, &p);
+    if (way == WAY_DIRECT)
+        return NULL;
+    return way == WAY_PROXY && now_ms() >= p->bad_until ? p : gone;
+}
+
+/**
  * Take the next way that a script has named when the proxy of an exchange cannot be reached.
  * @param x (Xfer*) that has just ended
  * @param err (const char*) or NULL
  * @return (bool) true: it has begun again
  */
 bool proxy_next(Xfer* x, const char* err) {
-    static const char* const gone[] = {NET_PROXY_GONE, NET_PROXY_NAMELESS, NET_PROXY_SILENT};
-    Net* n                          = x->net;
-    const Proxy* p                  = NULL;
-    bool is                         = false;
-    for (size_t i = 0; err && i < ARRAY_LEN(gone); i++)
-        is |= !strcmp(err, gone[i]);
-    if (!is || !x->proxy || !x->proxy->host.n || n->server || n->proxy_use != USE_SYSTEM)
-        return false;
-    proxy_entry(n, x->proxy)->bad_until = now_ms() + BAD_MS;
-    const NetWay way = way_to(n, str_eq(x->scheme, S("https")), x->host, x->port, &p);
-    if (way != WAY_DIRECT && (way != WAY_PROXY || p == x->proxy || now_ms() < p->bad_until))
+    Net* n = x->net;
+    if (n->server || x->kept || !proxy_gone(x, err) ||
+        proxy_after(n, x->proxy, str_eq(x->scheme, S("https")), x->host, x->port) == x->proxy)
         return false;
     xfer_start(n, x);
     return true;

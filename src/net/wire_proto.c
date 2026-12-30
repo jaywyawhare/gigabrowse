@@ -47,6 +47,11 @@ static const IpcMessage messages[WM_COUNT] = {
                     IPC_BLOB(WmProxyLogin, user, PROXY_LOGIN_MOST),
                     IPC_BLOB(WmProxyLogin, password, PROXY_LOGIN_MOST)),
 
+    [WM_WAY] =
+        IPC_MESSAGE(WmWay, IPC_BROKER, ID(WmWay), IPC_NUM(WmWay, kind, OS_PROXY_HTTPS),
+                    IPC_NUM(WmWay, port, 65535), IPC_STR(WmWay, host, 255),
+                    IPC_NUM(WmWay, to_port, 65535), IPC_STR(WmWay, to, 255)),
+
     [WM_PONG]    = IPC_MESSAGE(WmFlag, IPC_CHILD, FLAG(WmFlag, ok)),
     [WM_REACHED] = IPC_MESSAGE(WmId, IPC_CHILD, ID(WmId)),
     [WM_HEAD]    = IPC_MESSAGE(WmHead, IPC_CHILD, ID(WmHead), IPC_NUM(WmHead, until, 1ull << 52),
@@ -68,6 +73,12 @@ static const IpcMessage messages[WM_COUNT] = {
                     IPC_STR(WmEnd, reason, WIRE_REASON), FLAG(WmEnd, clean), FLAG(WmEnd, error)),
     [WM_TRUST] = IPC_MESSAGE(WmTrust, IPC_CHILD, IPC_STR(WmTrust, host, 300),
                              IPC_BLOB(WmTrust, chain, WIRE_CHAIN)),
+    [WM_DNS_GONE] = IPC_MESSAGE(WmProxy, IPC_CHILD, IPC_NUM(WmProxy, kind, OS_PROXY_HTTPS),
+                                IPC_NUM(WmProxy, port, 65535), IPC_STR(WmProxy, host, 255)),
+    [WM_WAY_ASK] =
+        IPC_MESSAGE(WmWay, IPC_CHILD, ID(WmWay), IPC_NUM(WmWay, kind, OS_PROXY_HTTPS),
+                    IPC_NUM(WmWay, port, 65535), IPC_STR(WmWay, host, 255),
+                    IPC_NUM(WmWay, to_port, 65535), IPC_STR(WmWay, to, 255)),
 };
 // clang-format on
 
