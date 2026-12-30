@@ -116,6 +116,8 @@ endif
 # JIT=0 never maps executable memory: JavaScript is interpreted. Use an output tree of its own.
 # Only macOS has os_code_reserve.
 CFLAGS += $(if $(or $(filter 0,$(JIT)),$(filter-out mac,$(OS))),-DNO_JIT)
+# Recipe-time $(CFLAGS) would pick up a hot object's -O3 and rewrite this stamp.
+FLAGSTAMP := $(CC) $(CFLAGS)$(if $(HOT_MODULES), -O3 $(HOT_MODULES))
 ifneq ($(BUILD),build)
 ifeq ($(wildcard $(OUT)),)
 $(shell test -d $(OUT:$(BUILD)/%=build/%) && mkdir -p $(dir $(OUT)) && cp $(if $(filter mac,$(HOST_OS)),-cRp,-Rp --reflink=auto) $(OUT:$(BUILD)/%=build/%) $(OUT))
@@ -206,7 +208,7 @@ langcheck:
 
 # Everything is made again when the flags change.
 $(OUT)/flags: FORCE
-	$(call keep,$(CC) $(CFLAGS) $(HOT_MODULES))
+	$(call keep,$(FLAGSTAMP))
 $(OUT)/tests.list: FORCE
 	$(call keep,$(TESTLIBS) $(LDFLAGS) $(LDLIBS))
 # The .d files name their target as $(OUT)/...: a copied build tree still tracks headers.
