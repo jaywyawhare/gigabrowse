@@ -160,6 +160,7 @@ static bool ask(const Conn* c, Str url) {
                           .authority = i->authority,
                           .partition = i->partition,
                           .outside   = (u8)(NEAR_ALL & ~conn_near(c)),
+                          .proxy     = c->g->proxy,
                           .priority  = 1 << 20,
                           .urgency   = 1};
     headers_add(&i->x.h, S("Accept"), S("*/*"));

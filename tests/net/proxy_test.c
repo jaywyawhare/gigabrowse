@@ -15,6 +15,7 @@ static Srv web, tls, sockets, names;
 static Srv g_secure;
 static atomic_int datagrams;
 static int udp_port;
+static Buf g_link;
 
 /**
  * Find nothing, and count, in the place of the function of the system.
@@ -436,6 +437,64 @@ static void test_secure(Net* n, int port) {
 }
 
 /**
+ * Give the certificate to whoever asks.
+ * @param p (Peer*)
+ * @return (void)
+ */
+static void serve_link(Peer* p) {
+    Buf carry = {0}, o = {0};
+    SReq r;
+    if (peer_request(p, &r, &carry)) {
+        buf_printf(&o, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+                   g_link.n);
+        buf_puts(&o, buf_str(&g_link));
+        peer_write(p, buf_str(&o));
+        sreq_free(&r);
+    }
+    buf_free(&o);
+    buf_free(&carry);
+}
+
+/**
+ * Check that a certificate left out by a server is asked for through the proxy of its connection.
+ * @param how (Str)
+ * @param ca (const Cert*)
+ * @return (void)
+ */
+static void test_issuer(Str how, const Cert* ca) {
+    Srv links = {0}, site = {0};
+    srv_start(&links, serve_link, NULL);
+    Cert link = make_cert("link", NULL, NULL, -3600, 3600);
+    X509_set_issuer_name(link.x, X509_get_subject_name(ca->x));
+    X509_sign(link.x, ca->key, EVP_sha256());
+    Cert leaf = make_cert("leaf", "DNS:*.t.example", &link, -3600, 3600);
+    char where[100];
+    snprintf(where, sizeof where, "caIssuers;URI:http://link.t.example:%d/link.cer", links.port);
+    add_ext(leaf.x, link.x, NID_info_access, where);
+    X509_sign(leaf.x, link.key, EVP_sha256());
+    u8* der     = NULL;
+    const int n = i2d_X509(link.x, &der);
+    g_link.n    = 0;
+    buf_put(&g_link, der, (size_t)n);
+    SSL_CTX* ctx = srv_ctx(&leaf, NULL);
+    srv_start(&site, serve_http, ctx);
+    Net* net = net_new(&(NetConfig){0});
+    net_set_proxy(net, how);
+    const int asks = atomic_load(&g_proxy.asks);
+    check_load(net, U("https://chain.t.example:%d/resp?body=x", site.port), "");
+    CHECK(atomic_load(&g_proxy.asks) == asks + 1 && atomic_load(&links.conns) == 1);
+    CHECK_STR(proxy_last(), U("chain.t.example:%d", site.port));
+    net_free(net);
+    srv_stop(&site);
+    srv_stop(&links);
+    SSL_CTX_free(ctx);
+    OPENSSL_free(der);
+    buf_free(&g_link);
+    cert_free(&leaf);
+    cert_free(&link);
+}
+
+/**
  * Check proxies that are not there, and addresses that are none.
  * @param n (Net*)
  * @return (void)
@@ -821,6 +880,8 @@ static void test_script(void) {
                {"DIRECT", "dns: ", -1},
                {"", "dns: ", -1},
                {"PROXY 127.0.0.1:1; DIRECT", "dns: ", -1},
+               {"PROXY 127.0.0.1:1; PROXY 127.0.0.1:2; DIRECT", "dns: ", -1},
+               {"PROXY 127.0.0.1:%d; PROXY 127.0.0.1:1; DIRECT", "", 1},
                {NULL, NET_PROXY_UNKNOWN, 0}};
 
     char pac[100], says[ARRAY_LEN(all)][100];
@@ -1145,6 +1206,7 @@ int main(void) {
     test_noise(n);
     test_trial(http);
     test_secure(n, g_secure.port);
+    test_issuer(http, &ca);
 #ifdef __APPLE__
     test_system(n);
     test_script();
