@@ -1,3 +1,4 @@
+#include "internal.h"
 #include "wire.h"
 
 #define START_MS 20000.0
@@ -23,7 +24,8 @@ enum {
     STATUS_UPGRADE = 101,
     WAYS_ASKED     = 8,
     WAYS_POLL_MS   = 20,
-    WAYS_NAMED     = 16,
+    WAYS_NAMED     = 64,
+    WAYS_SHARE     = 4,
     WAYS_BURST     = 16,
     WAYS_A_SECOND  = 4,
     URL_NAMED      = 1024
@@ -64,7 +66,7 @@ typedef struct Asked {
 } Asked;
 
 typedef struct Named {
-    Str host;
+    Str by, host;
     int port;
     f64 until;
 } Named;
@@ -91,7 +93,6 @@ struct Wire {
     Asked ways[WAYS_ASKED];
     size_t nways;
     Named named[WAYS_NAMED];
-    size_t next_named;
     f64 ways_may, ways_at;
     _Atomic i64 ways_refused;
     u64 settings;
@@ -221,6 +222,7 @@ static void close_process(Net* n) {
     while (w->nways)
         way_drop(w, 0);
     for (size_t i = 0; i < WAYS_NAMED; i++) {
+        str_free(&w->named[i].by);
         str_free(&w->named[i].host);
         w->named[i] = (Named){0};
     }
@@ -497,12 +499,62 @@ static void answer_ways(Net* n) {
 }
 
 /**
+ * Count the names that the certificates of one domain hold.
+ * @param w (const struct Wire*)
+ * @param by (Str)
+ * @param now (f64)
+ * @return (size_t)
+ */
+static size_t names_held(const struct Wire* w, Str by, f64 now) {
+    size_t held = 0;
+    for (size_t i = 0; i < WAYS_NAMED; i++)
+        held += w->named[i].until > now && str_eq(w->named[i].by, by);
+    return held;
+}
+
+/**
+ * Choose where a name goes: over itself, over the oldest of its domain once that has its share,
+ * where none is, or over the oldest of the domain that holds most.
+ * @param w (struct Wire*)
+ * @param by (Str) domain of the server that showed the certificate
+ * @param host (Str)
+ * @param port (int)
+ * @return (Named*)
+ */
+static Named* named_slot(struct Wire* w, Str by, Str host, int port) {
+    const f64 now = now_ms();
+    Named *unused = NULL, *mine = NULL, *crowd = NULL;
+    size_t most = 0;
+    for (size_t i = 0; i < WAYS_NAMED; i++) {
+        Named* a = &w->named[i];
+        if (a->until <= now) {
+            unused = a;
+            continue;
+        }
+        const bool own = str_eq(a->by, by);
+        if (own && a->port == port && str_eq(a->host, host))
+            return a;
+        if (own && (!mine || a->until < mine->until))
+            mine = a;
+        const size_t held = names_held(w, a->by, now);
+        if (held > most || (held == most && a->until < crowd->until)) {
+            most  = held;
+            crowd = a;
+        }
+    }
+    if (names_held(w, by, now) >= WAYS_SHARE)
+        return mine;
+    return unused ? unused : crowd;
+}
+
+/**
  * Keep the host that a certificate names as the place where its issuer's can be had.
  * @param w (struct Wire*)
+ * @param server (Str) that showed the certificate
  * @param url (Str)
  * @return (void)
  */
-static void way_name(struct Wire* w, Str url) {
+static void way_name(struct Wire* w, Str server, Str url) {
     Url u;
     if (!url_parse(url, NULL, &u))
         return;
@@ -510,10 +562,13 @@ static void way_name(struct Wire* w, Str url) {
         url_free(&u);
         return;
     }
-    Named* a      = &w->named[w->next_named];
-    w->next_named = (w->next_named + 1) % WAYS_NAMED;
+    const Str domain = psl_registrable_domain(server);
+    const Str by     = domain.n ? domain : server;
+    const int port   = u.port >= 0 ? u.port : 80;
+    Named* a         = named_slot(w, by, u.host, port);
+    str_free(&a->by);
     str_free(&a->host);
-    *a = (Named){str_own(u.host), u.port >= 0 ? u.port : 80, now_ms() + 2 * ISSUER_ASK_MS};
+    *a = (Named){str_own(by), str_own(u.host), port, now_ms() + 2 * ISSUER_ASK_MS};
     url_free(&u);
 }
 
@@ -977,7 +1032,7 @@ static void judged(Net* n, Job* j) {
         n->wire->judging = false;
         n->wire->heard   = now_ms();
         if (g->named.n && g->named.n <= URL_NAMED)
-            way_name(n->wire, buf_str(&g->named));
+            way_name(n->wire, str_c(g->host), buf_str(&g->named));
         tell(n->wire, WM_TRUSTED, &(WmFlag){g->ok});
     }
     judge_drop(j);

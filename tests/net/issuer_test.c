@@ -109,6 +109,60 @@ static void visit(const Case* t, const Cert* root, const Cert* other, const Srv*
 }
 
 /**
+ * Tell which address the certificates of a server name for the issuer that they lack.
+ * @param certs (X509* const*) that of the server first
+ * @param n (size_t)
+ * @return (bool) true: that of the last one in the chain
+ */
+static bool names_issuer(X509* const* certs, size_t n) {
+    Str chain[4];
+    Buf url = {0};
+    for (size_t i = 0; i < n; i++) {
+        u8* der       = NULL;
+        const int len = i2d_X509(certs[i], &der);
+        chain[i]      = str_n((char*)der, (size_t)len);
+    }
+    const bool found = issuer_named(chain, n, "site.test", &url);
+    for (size_t i = 0; i < n; i++)
+        OPENSSL_free((void*)chain[i].p);
+    buf_free(&url);
+    return found;
+}
+
+/**
+ * Check which chains name an address. A certificate that comes alone is taken at its word, also
+ * when its signature is not that of its issuer: without the key of the issuer nobody can tell.
+ * @param root (const Cert*)
+ * @param other (const Cert*)
+ * @return (void)
+ */
+static void test_chains(const Cert* root, const Cert* other) {
+    const char* aia = "caIssuers;URI:http://issuer.test/c";
+    Cert mid        = make_link("mid", root);
+    Cert twin       = make_link("mid", root);
+    Cert leaf       = make_cert("leaf", "DNS:site.test", &mid, -3600, 3600);
+    add_ext(mid.x, root->x, NID_info_access, aia);
+    X509_sign(mid.x, root->key, EVP_sha256());
+    add_ext(leaf.x, mid.x, NID_info_access, aia);
+    X509_sign(leaf.x, mid.key, EVP_sha256());
+    CHECK(names_issuer((X509*[]){leaf.x}, 1));
+    CHECK(names_issuer((X509*[]){leaf.x, twin.x, mid.x}, 3));
+    CHECK(!names_issuer((X509*[]){leaf.x, twin.x}, 2));
+    X509_sign(leaf.x, other->key, EVP_sha256());
+    CHECK(names_issuer((X509*[]){leaf.x}, 1));
+    CHECK(!names_issuer((X509*[]){leaf.x, mid.x}, 2));
+    X509_sign(leaf.x, mid.key, EVP_sha256());
+    X509_EXTENSION_free(
+        X509_delete_ext(mid.x, X509_get_ext_by_NID(mid.x, NID_basic_constraints, -1)));
+    X509_sign(mid.x, root->key, EVP_sha256());
+    CHECK(X509_check_ca(mid.x) > 1);
+    CHECK(!names_issuer((X509*[]){leaf.x, mid.x}, 2));
+    cert_free(&leaf);
+    cert_free(&twin);
+    cert_free(&mid);
+}
+
+/**
  * Trust one root and visit servers of all kinds.
  * @return (int)
  */
@@ -128,6 +182,7 @@ int main(void) {
     PEM_write_X509(f, root.x);
     fclose(f);
     setenv("SSL_CERT_FILE", path, 1);
+    test_chains(&root, &other);
     srv_start(&issuers, serve_issuer, NULL);
     for (size_t i = 0; i < ARRAY_LEN(cases); i++)
         visit(&cases[i], &root, &other, &issuers);

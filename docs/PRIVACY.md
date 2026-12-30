@@ -79,7 +79,7 @@ A proxy set in the system (HTTP or SOCKS 5; a script may also name an HTTPS prox
 
 ## Certificates
 
-When a server leaves out an intermediate certificate, the browser fetches it from the address in the server's certificate (`src/net/issuer.c`). Its issuer sees your IP address (behind a proxy, the proxy's) and that somebody visits a site with that certificate.
+When a server leaves out an intermediate certificate, the browser fetches it from the address in the server's certificate (`src/net/issuer.c`). Its issuer sees your IP address (behind a proxy, the proxy's) and that somebody visits a site with that certificate. With a proxy script, the browser cannot check who signed a certificate whose issuer it lacks, so a site that presents one of its own making can have the script asked about a host and port that it names (rate limited).
 
 ## Phones in your network
 

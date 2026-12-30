@@ -18,19 +18,33 @@ struct Issuer {
 };
 
 /**
- * Find the certificate that signed another one.
+ * Tell whether a certificate that is named as the issuer of another one has signed it.
+ * @param up (X509*)
+ * @param child (X509*)
+ * @param named (bool*) set when it is named as the issuer
+ * @return (bool)
+ */
+static bool signer_of(X509* up, X509* child, bool* named) {
+    if (!up || up == child || X509_check_issued(up, child) != X509_V_OK)
+        return false;
+    *named = true;
+    return X509_verify(child, X509_get0_pubkey(up)) == 1;
+}
+
+/**
+ * Find the certificate that signed another one, among all that are named as its issuer.
  * @param child (X509*)
  * @param sent (STACK_OF(X509)*)
  * @param more (const struct Issuer*)
+ * @param named (bool*) set when any is named as the issuer
  * @return (X509*) borrowed; NULL when it is not there
  */
-static X509* parent_of(X509* child, STACK_OF(X509) * sent, const struct Issuer* more) {
+static X509* parent_of(X509* child, STACK_OF(X509) * sent, const struct Issuer* more, bool* named) {
     for (int i = 0; i < sk_X509_num(sent); i++)
-        if (sk_X509_value(sent, i) != child &&
-            X509_check_issued(sk_X509_value(sent, i), child) == X509_V_OK)
+        if (signer_of(sk_X509_value(sent, i), child, named))
             return sk_X509_value(sent, i);
     for (; more; more = more->next)
-        if (more->cert && more->cert != child && X509_check_issued(more->cert, child) == X509_V_OK)
+        if (signer_of(more->cert, child, named))
             return more->cert;
     return NULL;
 }
@@ -44,7 +58,8 @@ static X509* parent_of(X509* child, STACK_OF(X509) * sent, const struct Issuer* 
 static X509* last_known(STACK_OF(X509) * sent, const struct Issuer* more) {
     X509* at = sk_X509_num(sent) ? sk_X509_value(sent, 0) : NULL;
     for (int i = 0; at && i < WALK_MOST; i++) {
-        X509* up = X509_self_signed(at, 0) == 1 ? NULL : parent_of(at, sent, more);
+        bool named = false;
+        X509* up   = X509_self_signed(at, 0) == 1 ? NULL : parent_of(at, sent, more, &named);
         if (!up)
             break;
         at = up;
@@ -107,10 +122,11 @@ static X509* at_gap(STACK_OF(X509) * sent, const char* host) {
     for (int i = 0; at && i < WALK_MOST; i++) {
         if (!X509_NAME_cmp(X509_get_subject_name(at), X509_get_issuer_name(at)))
             return NULL;
-        X509* up = parent_of(at, sent, NULL);
+        bool named = false;
+        X509* up   = parent_of(at, sent, NULL, &named);
         if (!up)
-            return at;
-        at = X509_check_ca(up) > 0 && X509_verify(at, X509_get0_pubkey(up)) == 1 ? up : NULL;
+            return named ? NULL : at;
+        at = X509_check_ca(up) == 1 ? up : NULL;
     }
     return NULL;
 }
@@ -174,7 +190,7 @@ static void on_done(Xfer* x, const char* err) {
     }
     if (!err && i->ok && i->body.n)
         i->cert = d2i_X509(NULL, &p, (long)i->body.n);
-    if (i->cert && X509_check_ca(i->cert) < 1) {
+    if (i->cert && X509_check_ca(i->cert) != 1) {
         X509_free(i->cert);
         i->cert = NULL;
     }

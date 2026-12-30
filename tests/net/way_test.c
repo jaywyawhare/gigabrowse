@@ -246,6 +246,25 @@ static void show(Net* n) {
 }
 
 /**
+ * Show the Net the certificate of a server that says where to get that of its absent issuer.
+ * @param n (Net*)
+ * @param server (const char*)
+ * @param host (const char*) that the certificate names
+ * @return (void)
+ */
+static void name(Net* n, const char* server, const char* host) {
+    char san[80], url[100];
+    snprintf(san, sizeof san, "DNS:%s", server);
+    snprintf(url, sizeof url, "http://%s:81/c", host);
+    Cert ca   = make_cert("ca", NULL, NULL, -3600, 3600);
+    Cert leaf = make_cert("leaf", san, &ca, -3600, 3600);
+    point(&leaf, url, &ca);
+    send_chain(n, server, (const Cert*[]){&leaf}, 1);
+    cert_free(&leaf);
+    cert_free(&ca);
+}
+
+/**
  * Ask the Net which way leads to a host.
  * @param id (u64)
  * @param host (const char*)
@@ -338,6 +357,13 @@ static void test_forged(void) {
     ask(1, "mid.t.example");
     CHECK(hear(n, WM_WAY, &in, 5000) && ((const WmWay*)in.body)->id == 1);
 
+    Cert bare = make_cert("leaf", "DNS:site.t.example", &mid, -3600, 3600);
+    point(&bare, "http://bare.t.example:81/c", &root);
+    send_chain(n, "site.t.example", (const Cert*[]){&bare}, 1);
+    ask(3, "bare.t.example");
+    CHECK(hear(n, WM_WAY, &in, 5000) && ((const WmWay*)in.body)->id == 3);
+    cert_free(&bare);
+
     Cert tls = make_cert("tls", "DNS:site.t.example", &root, -3600, 3600);
     point(&tls, "https://tls.t.example:81/c", &root);
     send_chain(n, "site.t.example", (const Cert*[]){&tls}, 1);
@@ -347,6 +373,48 @@ static void test_forged(void) {
     cert_free(&mid);
     cert_free(&self);
     cert_free(&root);
+    net_free(n);
+}
+
+/**
+ * Check that the script is asked about a host.
+ * @param n (Net*)
+ * @param id (u64)
+ * @param host (const char*)
+ * @return (void)
+ */
+static void answered(Net* n, u64 id, const char* host) {
+    IpcIncoming in;
+    ask(id, host);
+    CHECK(hear(n, WM_WAY, &in, 5000) && ((const WmWay*)in.body)->id == id);
+}
+
+/**
+ * Check that the names of one domain push out neither each other when repeated nor those of others.
+ * @return (void)
+ */
+static void test_crowd(void) {
+    Net* n = begin();
+    char server[64], host[64];
+    name(n, "www.good.example", "link.good.example");
+    for (int i = 0; i < 80; i++) {
+        snprintf(server, sizeof server, "s%d.evil.example", i);
+        snprintf(host, sizeof host, "h%d.evil.example", i);
+        name(n, server, host);
+    }
+    answered(n, 1, "link.good.example");
+    answered(n, 2, "h79.evil.example");
+    answered(n, 3, "h76.evil.example");
+    refused(n, "h75.evil.example");
+    for (int i = 0; i < 6; i++)
+        name(n, "www.same.example", "a.same.example");
+    name(n, "www.same.example", "b.same.example");
+    name(n, "www.same.example", "c.same.example");
+    name(n, "www.same.example", "d.same.example");
+    answered(n, 4, "a.same.example");
+    name(n, "www.same.example", "e.same.example");
+    refused(n, "a.same.example");
+    answered(n, 5, "b.same.example");
     net_free(n);
 }
 
@@ -439,6 +507,7 @@ int main(void) {
     net_use_scripts(&scripts);
     test_named();
     test_forged();
+    test_crowd();
     test_gone();
     test_full();
     test_old();
