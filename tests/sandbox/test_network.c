@@ -743,7 +743,8 @@ static NetFetch near(Str url) {
 }
 
 /**
- * Only a name that the process cannot find is looked up here, once, and it goes to that address.
+ * Only a name that the process cannot find is looked up here, once for each site, and it goes to
+ * that address.
  * @param s (Srv*)
  * @return (void)
  */
@@ -765,6 +766,17 @@ static void test_nearby(Srv* s) {
     CHECK(str_starts(str_c(r.err), S("dns: ")));
     res_free(&r);
     CHECK(atomic_load(&nearby_asked) == 2);
+    for (int i = 0; i < 2; i++) {
+        NetFetch other   = near(U("http://printer.local:%d/resp?body=paper", s->port));
+        other.top_origin = S("http://other.example");
+        other.origin     = other.top_origin;
+        other.mode       = MODE_NO_CORS;
+        other.dest       = S("image");
+        r                = get(n, other);
+        CHECK_STR(r.err[0] ? str_c(r.err) : buf_str(&r.body), S("paper"));
+        res_free(&r);
+    }
+    CHECK(atomic_load(&nearby_asked) == 3);
     net_free(n);
     net_use_process(&known);
 }

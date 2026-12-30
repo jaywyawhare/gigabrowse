@@ -410,7 +410,7 @@ void netwire_proxy_changed(Net* n) {
 
 typedef struct Naming {
     Job j;
-    char* host;
+    char *host, *key;
     OsAddr a[WIRE_KNOWN];
     size_t n;
     OsLookup how;
@@ -438,6 +438,7 @@ static void name_work(Job* j) {
  */
 static void name_drop(Job* j) {
     free(((Naming*)j)->host);
+    free(((Naming*)j)->key);
     free(j);
 }
 
@@ -449,7 +450,7 @@ static void name_drop(Job* j) {
  */
 static void named(Net* n, Job* j) {
     const Naming* g = (Naming*)j;
-    Nearby* k       = map_get(&n->wire->nearby, str_c(g->host));
+    Nearby* k       = map_get(&n->wire->nearby, str_c(g->key));
     memcpy(k->a, g->a, sizeof k->a);
     k->n = g->n;
     k->error =
@@ -480,20 +481,27 @@ static bool find_nearby(WireEnd* e, Str* known) {
     *known         = S("");
     if (!w->how->finds_less || x->proxy || !is_nearby(x->host))
         return true;
-    Nearby* k = map_get(&w->nearby, x->host);
-    if (k && !k->pending && now_ms() < k->until) {
-        *known   = str_n((const char*)k->a, k->n * sizeof *k->a);
-        e->error = k->n ? NULL : k->error;
-        return k->n > 0;
+    Buf key = {0};
+    buf_printf(&key, "%zu:" STR_FMT STR_FMT, x->partition.n, STR_ARG(x->partition),
+               STR_ARG(x->host));
+    Nearby* k = map_get(&w->nearby, buf_str(&key));
+    if (k && (k->pending || now_ms() < k->until)) {
+        const bool found = !k->pending && k->n > 0;
+        if (!k->pending) {
+            *known   = str_n((const char*)k->a, k->n * sizeof *k->a);
+            e->error = k->n ? NULL : k->error;
+        }
+        buf_free(&key);
+        return found;
     }
-    if (k && k->pending)
-        return false;
     if (!k)
-        map_set(&w->nearby, x->host, k = xcalloc(1, sizeof *k));
+        map_set(&w->nearby, buf_str(&key), k = xcalloc(1, sizeof *k));
     k->pending = true;
     Naming* g  = xcalloc(1, sizeof *g);
     g->j       = (Job){NULL, name_work, named, name_drop};
     g->host    = str_dupz(x->host);
+    g->key     = str_dupz(buf_str(&key));
+    buf_free(&key);
     workers_push(x->net->workers, &g->j);
     return false;
 }
