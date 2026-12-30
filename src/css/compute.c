@@ -2,6 +2,14 @@
 #include <math.h>
 #include <stdio.h>
 
+typedef struct PendEnt {
+    const RawVal* raw;
+    int n;
+    DeclOut* out;
+} PendEnt;
+
+enum { PEND_MAX = 6 };
+
 typedef struct Comp {
     const ComputeIn* in;
     ComputedStyle* cs;
@@ -12,13 +20,7 @@ typedef struct Comp {
     CalcEnv env;
     ColorCtx cx;
     Arena tmp;
-
-    struct {
-        const RawVal* raw;
-        int n;
-        DeclOut out[MAX_LONGHANDS];
-    } pend[6];
-
+    PendEnt* pend;
     int npend;
     SubstCtx sx;
     u64 done[(PROP_LONGHANDS + 63) / 64];
@@ -603,7 +605,7 @@ static f32 line_width(Comp* c, const Val* v) {
     f64 w   = v->t == VT_KW ? (v->kw == KW_thin     ? 1
                                : v->kw == KW_medium ? 3
                                                     : 5) *
-                                (c->env.zoom > 0 ? c->env.zoom : 1)
+                                  (c->env.zoom > 0 ? c->env.zoom : 1)
                             : MAX(numv(c, v, 0), 0);
     f64 dpr = c->in->se ? engine_env(c->in->se)->dpr : 1;
     if (!(dpr > 0))
@@ -796,7 +798,7 @@ static CssImage gradient(Comp* c, const Val* v, Arena* a) {
     CssImage im = {.angle = 180};
     u16 k       = v->kw;
     im.repeat   = k == KW_repeating_linear_gradient || k == KW_repeating_radial_gradient ||
-                k == KW_repeating_conic_gradient;
+                  k == KW_repeating_conic_gradient;
     bool webkit = k == KW__webkit_linear_gradient,
          conic  = k == KW_conic_gradient || k == KW_repeating_conic_gradient;
     im.kind     = conic                                                          ? IMG_CONIC
@@ -1011,7 +1013,7 @@ static u8 parse_flags_of(const Winner* w) { return w->from ? w->from->flags : 0;
  * @param w (const Winner*)
  * @return (const Val*) NULL when invalid at computed-value time
  */
-static const Val* substituted(Comp* c, int prop, const Winner* w) {
+static const Val* __attribute__((noinline)) substituted(Comp* c, int prop, const Winner* w) {
     const RawVal* raw = w->v->raw;
     int target        = w->v->t == VT_PENDING ? w->v->kw : prop;
     if (w->v->t == VT_PENDING && w->as)
@@ -1052,10 +1054,14 @@ static const Val* substituted(Comp* c, int prop, const Winner* w) {
     }
     buf_free(&b);
     if (w->v->t == VT_PENDING) {
-        int at = c->npend < (int)ARRAY_LEN(c->pend) ? c->npend++ : (int)ARRAY_LEN(c->pend) - 1;
+        if (!c->pend)
+            c->pend = arena_array(&c->tmp, PendEnt, PEND_MAX);
+        int at          = c->npend < PEND_MAX ? c->npend++ : PEND_MAX - 1;
         c->pend[at].raw = raw;
         c->pend[at].n   = n;
-        memcpy(c->pend[at].out, out, sizeof *out * (size_t)n);
+        c->pend[at].out = n ? arena_array(&c->tmp, DeclOut, n) : NULL;
+        if (n)
+            memcpy(c->pend[at].out, out, sizeof *out * (size_t)n);
     }
     for (int k = 0; k < n; k++)
         if (out[k].prop == prop)
@@ -1874,7 +1880,7 @@ static void compute_family(Comp* c) {
         if (x->t != VT_LIST) {
             u16 k = x->t == VT_IDENT ? kw_id(val_str(x)) : 0;
             f[i]  = k == KW_serif || k == KW_sans_serif || k == KW_monospace || k == KW_cursive ||
-                           k == KW_fantasy || k == KW_system_ui || k == KW_math || k == KW_emoji
+                            k == KW_fantasy || k == KW_system_ui || k == KW_math || k == KW_emoji
                         ? atom(kw_str(k))
                         : atom(val_str(x));
             continue;
@@ -2099,7 +2105,7 @@ static void compute_variations(Comp* c) {
  * @param pa (const ComputedStyle*)
  * @return (void)
  */
-static void compute_line_height(Comp* c, const ComputedStyle* pa) {
+static void __attribute__((noinline)) compute_line_height(Comp* c, const ComputedStyle* pa) {
     ComputedStyle* cs = c->cs;
     const Val* v;
     Src s = source(c, PROP_line_height, &v);
@@ -2108,18 +2114,55 @@ static void compute_line_height(Comp* c, const ComputedStyle* pa) {
         cs->line_height        = 0;
         cs->line_height_num    = -1;
     } else if (s == SRC_VALUE) {
-        ComputedStyle t        = *cs;
-        t.line_height          = pa->line_height;
-        t.line_height_normal   = pa->line_height_normal;
-        c->ue.font             = &t;
-        cs->line_height_normal = false;
-        cs->line_height_num    = -1;
+        cs->line_height        = pa->line_height;
+        cs->line_height_normal = pa->line_height_normal;
+        c->ue.font             = cs;
+        f32 num = -1, px = 0;
         if (v->t == VT_NUM || (v->t == VT_CALC && v->unit == CAT_NUM))
-            cs->line_height_num = num1(c, v);
+            num = num1(c, v);
         else
-            cs->line_height = (f32)fix(MAX(text_len(c, v, cs->font_size), 0));
-        c->ue.font = pa;
+            px = (f32)fix(MAX(text_len(c, v, cs->font_size), 0));
+        cs->line_height_normal = false;
+        cs->line_height_num    = num;
+        cs->line_height        = px;
+        c->ue.font             = pa;
     }
+}
+
+/**
+ * Compute font-size, weight, stretch, style, variations and line-height against `pa`.
+ * @param c (Comp*)
+ * @param pa (const ComputedStyle*)
+ * @return (void)
+ */
+static void compute_font_rest(Comp* c, const ComputedStyle* pa) {
+    compute_size(c, pa);
+    if (is_set(c, PROP_font_weight))
+        compute_weight(c, pa);
+    if (is_set(c, PROP_font_stretch))
+        compute_stretch(c);
+    if (is_set(c, PROP_font_style))
+        compute_slant(c);
+    if (is_set(c, PROP_font_variation_settings))
+        compute_variations(c);
+    if (is_set(c, PROP_line_height))
+        compute_line_height(c, pa);
+}
+
+/**
+ * Compute the font properties against a parent scaled by zoom or root text scale.
+ * @param c (Comp*)
+ * @param pa (const ComputedStyle*)
+ * @param grow (f32)
+ * @return (void)
+ */
+static void __attribute__((noinline)) compute_font_scaled(Comp* c, const ComputedStyle* pa,
+                                                          f32 grow) {
+    ComputedStyle big = *pa;
+    big.font_size *= grow;
+    big.line_height *= grow;
+    c->ue.font = &big;
+    compute_font_rest(c, &big);
 }
 
 /**
@@ -2134,24 +2177,10 @@ static void compute_font(Comp* c) {
     if (is_set(c, PROP_font_family))
         compute_family(c);
     const f32 grow = (f32)zoom_ratio(cs->zoom, pa->zoom) * (c->in->parent ? 1 : text_scale(c));
-    ComputedStyle big;
-    if (grow != 1) {
-        big = *pa;
-        big.font_size *= grow;
-        big.line_height *= grow;
-        pa = c->ue.font = &big;
-    }
-    compute_size(c, pa);
-    if (is_set(c, PROP_font_weight))
-        compute_weight(c, pa);
-    if (is_set(c, PROP_font_stretch))
-        compute_stretch(c);
-    if (is_set(c, PROP_font_style))
-        compute_slant(c);
-    if (is_set(c, PROP_font_variation_settings))
-        compute_variations(c);
-    if (is_set(c, PROP_line_height))
-        compute_line_height(c, pa);
+    if (UNLIKELY(grow != 1))
+        compute_font_scaled(c, pa, grow);
+    else
+        compute_font_rest(c, pa);
     if (cs->line_height_num >= 0)
         cs->line_height = cs->line_height_num * cs->font_size;
     c->ue.font = cs;
@@ -2885,7 +2914,7 @@ static void filter_text(Comp* c, int prop, const Val* v) {
         } else {
             bool cap = f->kw == KW_grayscale || f->kw == KW_sepia || f->kw == KW_invert ||
                        f->kw == KW_opacity;
-            f64 x = f->n ? num1(c, f->v[0]) : f->kw == KW_blur || f->kw == KW_hue_rotate ? 0 : 1;
+            f64 x    = f->n ? num1(c, f->v[0]) : f->kw == KW_blur || f->kw == KW_hue_rotate ? 0 : 1;
             if (f->kw != KW_hue_rotate)
                 x = MAX(x, 0);
             css_put_num(&b, cap ? MIN(x, 1) : x);
@@ -2941,7 +2970,7 @@ static Len along(Comp* c, const Val* v, Arena* a) {
     return (Len){.kind = LEN_PCT,
                  .pct  = v->kw == KW_center ? 50
                          : v->kw == KW_right || v->kw == KW_bottom || v->kw == KW_x_end ||
-                                v->kw == KW_y_end
+                                 v->kw == KW_y_end
                              ? 100
                              : 0};
 }
@@ -3516,7 +3545,7 @@ static void apply_custom(Comp* c, int prop, const Val* v) {
         static const u16 k[] = {KW_none, KW_uppercase, KW_lowercase, KW_capitalize};
         cs->text_transform   = v->t == VT_KW ? 0
                                              : (u8)((v->v[0] ? kw_pos(v->v[0], k, 4) : 0) |
-                                                  (v->v[1] ? 4 : 0) | (v->v[2] ? 8 : 0));
+                                                    (v->v[1] ? 4 : 0) | (v->v[2] ? 8 : 0));
         break;
     }
     case PROP_tab_size:

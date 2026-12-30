@@ -167,8 +167,10 @@ void transition_free(StyleEngine* se) {
  * @return (void)
  */
 void style_transition_changed(StyleEngine* se) {
-    if (sel_asks_transition())
+    if (sel_asks_transition()) {
+        sel_cache_clear(&se->cache);
         style_invalidate_all(se);
+    }
 }
 
 /**

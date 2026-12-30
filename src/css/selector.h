@@ -199,11 +199,12 @@ typedef struct SelCacheEnt {
     const void *k1, *k2;
     u64 k3;
     i32 val;
+    u32 gen;
 } SelCacheEnt;
 
 typedef struct SelCache {
     SelCacheEnt* ents;
-    u32 n, cap;
+    u32 n, cap, gen;
 } SelCache;
 
 void sel_cache_clear(SelCache* c);

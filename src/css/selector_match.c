@@ -53,7 +53,8 @@ static u64 memo_hash(const void* k1, const void* k2, u64 k3) {
  */
 static SelCacheEnt* memo_slot(SelCache* c, const void* k1, const void* k2, u64 k3) {
     u32 i = (u32)memo_hash(k1, k2, k3) & (c->cap - 1);
-    while (c->ents[i].k1 && !(c->ents[i].k1 == k1 && c->ents[i].k2 == k2 && c->ents[i].k3 == k3))
+    while (c->ents[i].gen == c->gen &&
+           !(c->ents[i].k1 == k1 && c->ents[i].k2 == k2 && c->ents[i].k3 == k3))
         i = (i + 1) & (c->cap - 1);
     return &c->ents[i];
 }
@@ -68,10 +69,10 @@ static SelCacheEnt* memo_slot(SelCache* c, const void* k1, const void* k2, u64 k
  * @return (bool)
  */
 static bool memo_get(const SelCache* c, const void* k1, const void* k2, u64 k3, i32* val) {
-    if (!c->cap)
+    if (!c->cap || !c->n)
         return false;
     SelCacheEnt* e = memo_slot((SelCache*)c, k1, k2, k3);
-    if (!e->k1)
+    if (e->gen != c->gen)
         return false;
     *val = e->val;
     return true;
@@ -87,18 +88,20 @@ static bool memo_get(const SelCache* c, const void* k1, const void* k2, u64 k3, 
  * @return (void)
  */
 static void memo_put(SelCache* c, const void* k1, const void* k2, u64 k3, i32 val) {
+    if (!c->gen)
+        c->gen = 1;
     if ((c->n + 1) * 4 > c->cap * 3) {
         SelCache old = *c;
         c->cap       = old.cap ? old.cap * 2 : 64;
         c->ents      = xcalloc(c->cap, sizeof(SelCacheEnt));
         for (u32 i = 0; i < old.cap; i++)
-            if (old.ents[i].k1)
+            if (old.ents[i].gen == old.gen)
                 *memo_slot(c, old.ents[i].k1, old.ents[i].k2, old.ents[i].k3) = old.ents[i];
         free(old.ents);
     }
     SelCacheEnt* e = memo_slot(c, k1, k2, k3);
-    if (!e->k1) {
-        *e = (SelCacheEnt){k1, k2, k3, 0};
+    if (e->gen != c->gen) {
+        *e = (SelCacheEnt){k1, k2, k3, 0, c->gen};
         c->n++;
     }
     e->val = val;
@@ -112,14 +115,18 @@ static void memo_put(SelCache* c, const void* k1, const void* k2, u64 k3, i32 va
 void sel_cache_clear(SelCache* c) {
     if (!c->cap)
         return;
-    if (c->cap > 4096) {
+    if (c->cap > 16384) {
         free(c->ents);
         *c = (SelCache){0};
         return;
     }
-    if (c->n)
-        memset(c->ents, 0, c->cap * sizeof(SelCacheEnt));
+    if (!c->n)
+        return;
     c->n = 0;
+    if (++c->gen == 0) {
+        memset(c->ents, 0, c->cap * sizeof(SelCacheEnt));
+        c->gen = 1;
+    }
 }
 
 /**
@@ -609,7 +616,7 @@ static int contained_dir(Element* root, bool can_exclude_root) {
         if (n->type == NODE_ELEMENT) {
             Element* e = (Element*)n;
             skip       = el_is(n, T_bdi) || el_is(n, T_script) || el_is(n, T_style) ||
-                   el_is(n, T_textarea) || dir_state(e);
+                         el_is(n, T_textarea) || dir_state(e);
             if (!skip && shadow_slot(n))
                 return sel_dir_is_rtl(sel_shadow_host(node_root(n)));
         } else if (is_text(n)) {

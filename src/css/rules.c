@@ -956,6 +956,7 @@ bool style_register_property(StyleEngine* se, Str name, Str syntax, bool inherit
     *exc = NULL;
     vec_push(&se->js_regs, r);
     engine_props_rebuild(se);
+    engine_share_clear(se);
     style_invalidate_all(se);
     return true;
 }

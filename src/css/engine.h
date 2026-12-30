@@ -176,10 +176,13 @@ typedef struct ContScroll {
     ScrollState s;
 } ContScroll;
 
+enum { SHARE_INLINE = 8 };
+
 typedef struct ShareEnt {
     u64 hash;
     ComputedStyle *parent, *cs;
     const Decls** d;
+    const Decls* small[SHARE_INLINE];
     u32 n;
     u64 pseudos;
     Atom lang;
@@ -193,7 +196,7 @@ typedef struct StylePair {
     bool force, same;
 } StylePair;
 
-enum { SHARE_SLOTS_MIN = 128, SHARE_SLOTS_MAX = 8192, SHARE_WAYS = 2 };
+enum { SHARE_SLOTS_MIN = 128, SHARE_SLOTS_MAX = 16384, SHARE_WAYS = 4 };
 
 typedef struct LazyStyle {
     Element* e;
@@ -282,6 +285,8 @@ struct StyleEngine {
     LazyStyle* lazy[256];
     u32 nlazy, nhidden;
     VEC(ContSize) conts;
+    u32* cont_map;
+    u32 cont_cap;
     VEC(ContScroll) scrolls;
     VEC(Element*) leaving;
     VEC(PropReg*) regs;
@@ -395,6 +400,7 @@ Decls* engine_inline(StyleEngine* se, Element* e);
 void engine_mark(Node* n);
 void engine_props_rebuild(StyleEngine* se);
 void engine_faces_rebuild(StyleEngine* se);
+void engine_share_clear(StyleEngine* se);
 void engine_rules_free(StyleEngine* se);
 const Val* rule_desc(const Rule* r, Str name);
 void engine_drop_tree(StyleEngine* se, Node* root);

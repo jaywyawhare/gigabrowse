@@ -117,6 +117,62 @@ static ComputedStyle* current_style(StyleEngine* se, Element* e) {
 }
 
 /**
+ * Hash a container element to a slot in the container size map.
+ * @param e (const Element*)
+ * @return (u32)
+ */
+static u32 cont_hash(const Element* e) { return (u32)(((uintptr_t)e >> 6) * 2654435761u); }
+
+/**
+ * Rebuild the hash index over `se->conts`, or drop it when few containers remain.
+ * @param se (StyleEngine*)
+ * @return (void)
+ */
+static void cont_map_rebuild(StyleEngine* se) {
+    if (se->conts.n <= 8) {
+        free(se->cont_map);
+        se->cont_map = NULL;
+        se->cont_cap = 0;
+        return;
+    }
+    u32 cap = 16;
+    while (cap * 3 < se->conts.n * 4 + 4)
+        cap *= 2;
+    if (cap != se->cont_cap) {
+        free(se->cont_map);
+        se->cont_map = xcalloc(cap, sizeof(u32));
+        se->cont_cap = cap;
+    } else
+        memset(se->cont_map, 0, cap * sizeof(u32));
+    u32 mask = cap - 1;
+    for (size_t i = 0; i < se->conts.n; i++) {
+        u32 h = cont_hash(se->conts.p[i].e) & mask;
+        while (se->cont_map[h])
+            h = (h + 1) & mask;
+        se->cont_map[h] = (u32)(i + 1);
+    }
+}
+
+/**
+ * Insert one container index into `se->cont_map`, growing the table when needed.
+ * @param se (StyleEngine*)
+ * @param e (const Element*)
+ * @param idx (u32)
+ * @return (void)
+ */
+static void cont_map_put(StyleEngine* se, const Element* e, u32 idx) {
+    if (!se->cont_cap || se->conts.n * 4 > se->cont_cap * 3) {
+        cont_map_rebuild(se);
+        return;
+    }
+    u32 mask = se->cont_cap - 1;
+    u32 h    = cont_hash(e) & mask;
+    while (se->cont_map[h])
+        h = (h + 1) & mask;
+    se->cont_map[h] = idx + 1;
+}
+
+/**
  * Return a container's content size, asked from layout once per round; false when unknown.
  * @param se (StyleEngine*)
  * @param e (Element*)
@@ -125,15 +181,31 @@ static ComputedStyle* current_style(StyleEngine* se, Element* e) {
  * @return (bool)
  */
 bool engine_container_size(StyleEngine* se, Element* e, f32* w, f32* h) {
-    for (size_t i = 0; i < se->conts.n; i++)
-        if (se->conts.p[i].e == e) {
-            *w = se->conts.p[i].w;
-            *h = se->conts.p[i].h;
-            return se->conts.p[i].ok;
+    if (se->cont_cap) {
+        u32 mask = se->cont_cap - 1;
+        for (u32 i = cont_hash(e) & mask;; i = (i + 1) & mask) {
+            u32 slot = se->cont_map[i];
+            if (!slot)
+                break;
+            const ContSize* cs = &se->conts.p[slot - 1];
+            if (cs->e == e) {
+                *w = cs->w;
+                *h = cs->h;
+                return cs->ok;
+            }
         }
+    } else
+        for (size_t i = 0; i < se->conts.n; i++)
+            if (se->conts.p[i].e == e) {
+                *w = se->conts.p[i].w;
+                *h = se->conts.p[i].h;
+                return se->conts.p[i].ok;
+            }
     ContSize c = {.e = e};
     c.ok       = se->hooks.container_size && se->hooks.container_size(se->hooks.ud, e, &c.w, &c.h);
     vec_push(&se->conts, c);
+    if (se->cont_cap || se->conts.n > 8)
+        cont_map_put(se, e, (u32)(se->conts.n - 1));
     *w = c.w;
     *h = c.h;
     return c.ok;
@@ -400,6 +472,8 @@ bool style_containers_changed(StyleEngine* se) {
     VEC(ContSize) old = {0};
     memcpy(&old, &se->conts, sizeof old);
     memset(&se->conts, 0, sizeof se->conts);
+    if (se->cont_cap)
+        memset(se->cont_map, 0, se->cont_cap * sizeof(u32));
     for (size_t i = 0; i < old.n; i++) {
         f32 w, h;
         bool ok = engine_container_size(se, old.p[i].e, &w, &h);
@@ -630,7 +704,7 @@ static void test_range(Matcher* m, const RuleIndex* ix, const KeyRange* k, Atom 
         if (cont && !r->pseudo && !m->any_size && !container_ok(m->se, m->e, false, cont))
             continue;
         Match x = {.k1    = match_key(r->pseudo,
-                                   r->origin == ORIGIN_UA     ? LV_UA
+                                      r->origin == ORIGIN_UA     ? LV_UA
                                       : r->origin == ORIGIN_USER ? LV_USER
                                                                  : LV_AUTHOR,
                                       m->rank, false, r->layer, r->spec),
@@ -1472,6 +1546,13 @@ static void share_clear(StyleEngine* se) {
 }
 
 /**
+ * Empty the style sharing cache from another CSS module.
+ * @param se (StyleEngine*)
+ * @return (void)
+ */
+void engine_share_clear(StyleEngine* se) { share_clear(se); }
+
+/**
  * Find the ways of the sharing cache that a hash belongs to.
  * @param se (StyleEngine*)
  * @param hash (u64)
@@ -1521,10 +1602,11 @@ static ShareEnt* share_entry(StyleEngine* se, u64 hash) {
             share_grow(se);
             continue;
         }
-        style_unref(set[1].cs);
-        style_unref(set[1].parent);
-        free(set[1].d);
-        set[1] = set[0];
+        style_unref(set[SHARE_WAYS - 1].cs);
+        style_unref(set[SHARE_WAYS - 1].parent);
+        free(set[SHARE_WAYS - 1].d);
+        for (int w = SHARE_WAYS - 1; w > 0; w--)
+            set[w] = set[w - 1];
         return &set[0];
     }
 }
@@ -1545,6 +1627,39 @@ static Atom own_lang(const Element* e) {
 }
 
 /**
+ * Store a newly computed style in the sharing cache.
+ * @param se (StyleEngine*)
+ * @param h (u64)
+ * @param parent (ComputedStyle*)
+ * @param cs (ComputedStyle*)
+ * @param ms (const Match*)
+ * @param n (size_t)
+ * @param pseudos (u64)
+ * @param lang (Atom)
+ * @param flags (u8)
+ * @param pseudo (int)
+ * @return (void)
+ */
+static void share_store(StyleEngine* se, u64 h, ComputedStyle* parent, ComputedStyle* cs,
+                        const Match* ms, size_t n, u64 pseudos, Atom lang, u8 flags, int pseudo) {
+    ShareEnt* s       = share_entry(se, h);
+    *s                = (ShareEnt){.hash    = h,
+                                   .parent  = parent,
+                                   .cs      = cs,
+                                   .n       = (u32)n,
+                                   .pseudos = pseudos,
+                                   .lang    = lang,
+                                   .flags   = flags,
+                                   .pseudo  = (u8)(pseudo + 1),
+                                   .d = n > SHARE_INLINE ? xmalloc(n * sizeof(Decls*)) : NULL};
+    const Decls** dst = s->d ? s->d : s->small;
+    for (size_t i = 0; i < n; i++)
+        dst[i] = ms[i].d;
+    style_ref(cs);
+    style_ref(parent);
+}
+
+/**
  * Return the style for a list of matches, from the sharing cache if possible; caller owns it.
  * @param se (StyleEngine*)
  * @param e (Element*)
@@ -1562,7 +1677,7 @@ static ComputedStyle* resolve(StyleEngine* se, Element* e, int pseudo, const Mat
 
     u8 flags = blockify | (pseudo < 0 && el_is(&e->n, T_noscript)) << 1;
     u64 h    = ((uintptr_t)parent >> 4) * 0x9E3779B97F4A7C15ull ^ pseudos ^ (u64)lang << 32 ^
-            (u64)(pseudo + 1) << 8 ^ flags;
+               (u64)(pseudo + 1) << 8 ^ flags;
     for (size_t i = 0; i < n; i++)
         h = (h ^ (uintptr_t)ms[i].d >> 4) * 0x9E3779B97F4A7C15ull ^ h >> 29;
     h ^= h >> 32;
@@ -1575,9 +1690,10 @@ static ComputedStyle* resolve(StyleEngine* se, Element* e, int pseudo, const Mat
                 s->pseudos != pseudos || s->lang != lang || s->flags != flags ||
                 s->pseudo != (u8)(pseudo + 1))
                 continue;
-            bool same = true;
+            const Decls* const* ds = s->d ? s->d : s->small;
+            bool same              = true;
             for (size_t i = 0; i < n && same; i++)
-                same = s->d[i] == ms[i].d;
+                same = ds[i] == ms[i].d;
             if (!same)
                 continue;
             style_ref(s->cs);
@@ -1592,22 +1708,8 @@ static ComputedStyle* resolve(StyleEngine* se, Element* e, int pseudo, const Mat
     if (blockify)
         p->uses |= SU_BLOCKIFIED;
     p->uses |= se->match_uses & ~(SU_ATTR | SU_CONTAINER);
-    if (cacheable && !(p->uses & (SU_ATTR | SU_CONTAINER)) && !(pseudo < 0 && e->inline_style)) {
-        ShareEnt* s = share_entry(se, h);
-        *s          = (ShareEnt){.hash    = h,
-                                 .parent  = parent,
-                                 .cs      = cs,
-                                 .n       = (u32)n,
-                                 .pseudos = pseudos,
-                                 .lang    = lang,
-                                 .flags   = flags,
-                                 .pseudo  = (u8)(pseudo + 1),
-                                 .d       = xmalloc(MAX(n, 1) * sizeof(Decls*))};
-        for (size_t i = 0; i < n; i++)
-            s->d[i] = ms[i].d;
-        style_ref(cs);
-        style_ref(parent);
-    }
+    if (cacheable && !(p->uses & (SU_ATTR | SU_CONTAINER)) && !(pseudo < 0 && e->inline_style))
+        share_store(se, h, parent, cs, ms, n, pseudos, lang, flags, pseudo);
     return cs;
 }
 
@@ -2186,6 +2288,9 @@ static void prepare(StyleEngine* se) {
         index_unref(se, old);
         se->ua_quirks = q;
         se->all       = true;
+        share_clear(se);
+        sel_cache_clear(&se->cache);
+        se->match_gen++;
     }
     bool any = tree_refresh(se, se->tree);
     for (size_t i = 0; i < se->shadows.n; i++)
@@ -2193,6 +2298,8 @@ static void prepare(StyleEngine* se) {
     se->sheets_changed = false;
     if (any || hints_full(se)) {
         share_clear(se);
+        if (any)
+            sel_cache_clear(&se->cache);
         se->match_gen++;
     }
     if (hints_full(se))
@@ -2575,7 +2682,6 @@ int style_update(StyleEngine* se) {
     se->in_update = se->ticking = false;
     se->still                   = se->env.print;
     pairs_clear(se);
-    sel_cache_clear(&se->cache);
     arena_free(&se->anim_tmp);
     return w.total;
 }
@@ -2585,10 +2691,7 @@ int style_update(StyleEngine* se) {
  * @param se (StyleEngine*)
  * @return (void)
  */
-void style_invalidate_all(StyleEngine* se) {
-    share_clear(se);
-    se->all = true;
-}
+void style_invalidate_all(StyleEngine* se) { se->all = true; }
 
 /**
  * Run a style update if anything is pending, keeping its damage for the next caller.
@@ -2932,8 +3035,8 @@ Decls* engine_inline(StyleEngine* se, Element* e) {
     const Attr* a = e->attrs.n ? el_attr(e, A_style) : NULL;
     if (!a || !a->value.n)
         return NULL;
-    const bool ok = e->state & EL_STYLE_SET || !se->hooks.inline_ok ||
-                    se->hooks.inline_ok(se->hooks.ud, e, a->value);
+    const bool ok   = e->state & EL_STYLE_SET || !se->hooks.inline_ok ||
+                      se->hooks.inline_ok(se->hooks.ud, e, a->value);
     e->inline_style = decls_parse_flags(ok ? a->value : S(""), se->doc->base_url, inline_flags(se));
     inline_register(se, e, true);
     return e->inline_style;
@@ -3052,6 +3155,7 @@ static void visit_tree(void* ud, Element* host) {
  */
 static void dispatch(Event* v) {
     StyleEngine* se = v->se;
+    sel_cache_clear(&se->cache);
     lazy_drop(se, NULL, true);
     if (!se->styled || se->all || !v->x || !v->x->in_document)
         return;
@@ -3098,9 +3202,14 @@ void engine_drop_tree(StyleEngine* se, Node* root) {
                 anim_unrendered(se, (Element*)n, -2);
             drop_style((Element*)n);
         }
+    bool drop_cont = false;
     for (size_t i = se->conts.n; i-- > 0;)
-        if (!se->conts.p[i].e->n.in_document)
+        if (!se->conts.p[i].e->n.in_document) {
             vec_remove(&se->conts, i);
+            drop_cont = true;
+        }
+    if (drop_cont && se->cont_cap)
+        cont_map_rebuild(se);
     for (size_t i = se->scrolls.n; i-- > 0;)
         if (!se->scrolls.p[i].e->n.in_document)
             vec_remove(&se->scrolls, i);
@@ -3208,8 +3317,10 @@ static void ob_attr(void* ud, Element* e, const Attr* a, Str old, bool had) {
             if (is_el(n))
                 engine_mark(n);
     if (el_is(&e->n, T_body) &&
-        (a->local == ATOM("link") || a->local == ATOM("vlink") || a->local == ATOM("alink")))
+        (a->local == ATOM("link") || a->local == ATOM("vlink") || a->local == ATOM("alink"))) {
+        share_clear(se);
         style_invalidate_all(se);
+    }
     if (a->local == A_dir)
         dir_auto_check(se, e->n.parent);
 }
@@ -3294,6 +3405,7 @@ static void tree_free(StyleEngine* se, TreeStyles* t) {
  */
 static void ob_freed(void* ud, Node* n) {
     StyleEngine* se = ud;
+    sel_cache_clear(&se->cache);
     if (n->is_shadow_root) {
         ShadowRoot* r = (ShadowRoot*)n;
         TreeStyles* t = r->sheets;
@@ -3313,9 +3425,14 @@ static void ob_freed(void* ud, Node* n) {
         anim_forget(se, e);
         drop_style(e);
         inline_drop(se, e);
+        bool drop_cont = false;
         for (size_t i = se->conts.n; i-- > 0;)
-            if (se->conts.p[i].e == e)
+            if (se->conts.p[i].e == e) {
                 vec_remove(&se->conts, i);
+                drop_cont = true;
+            }
+        if (drop_cont && se->cont_cap)
+            cont_map_rebuild(se);
         for (size_t i = se->leaving.n; i-- > 0;)
             if (se->leaving.p[i] == e)
                 vec_remove(&se->leaving, i);
@@ -3404,6 +3521,7 @@ void style_engine_free(StyleEngine* se) {
     sel_bloom_free(&se->bloom);
     vec_free(&se->m);
     vec_free(&se->conts);
+    free(se->cont_map);
     transition_free(se);
     vec_free(&se->scrolls);
     vec_free(&se->leaving);
@@ -3440,6 +3558,7 @@ void style_set_env(StyleEngine* se, const MediaEnv* env) {
         se->all = true;
     }
     share_clear(se);
+    sel_cache_clear(&se->cache);
     se->sheets_changed = true;
     se->recheck |= SU_VIEWPORT;
     if (o.dark != env->dark || o.dpr != env->dpr || o.page_scheme != env->page_scheme ||
@@ -3508,6 +3627,8 @@ void style_set_common(StyleEngine* se, Sheet* s) {
     sheet_unref(se->common);
     se->common = s;
     se->match_gen++;
+    share_clear(se);
+    sel_cache_clear(&se->cache);
     style_invalidate_all(se);
 }
 
