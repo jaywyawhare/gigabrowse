@@ -1094,7 +1094,7 @@ static SvgGroup* begin_references(Painter* p, const Box* b, const Effects* fx, M
  * @return (bool)
  */
 static bool is_left_out(const Painter* p, const Layer* l) {
-    return (l->real && !(l->q->b->cs->opacity > 0)) || p->depth >= MAX_NESTED ||
+    return (l->real && p->lift != l && !(l->q->b->cs->opacity > 0)) || p->depth >= MAX_NESTED ||
            pt_shown_elsewhere(p, l);
 }
 

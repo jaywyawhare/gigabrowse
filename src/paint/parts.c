@@ -386,7 +386,7 @@ static void route(Plan* P, Layer* l) {
     const Box* b     = l->q->b;
     l->split         = false;
     l->to = l->bars_to = 0;
-    if (P->clash >= 0 || (l->real && !(b->cs->opacity > 0)))
+    if (P->clash >= 0)
         return;
     Track* k = moving(P, l);
     if (k) {
@@ -395,6 +395,8 @@ static void route(Plan* P, Layer* l) {
         if (to >= 0)
             return;
     }
+    if (l->real && !(b->cs->opacity > 0))
+        return;
     const Mat m = b->kind == BOX_VIEWPORT ? MAT_ID : pt_layer_space(p->t, l, NULL, p->vsx, p->vsy);
     if (!plain(P, l)) {
         if (P->n) {
