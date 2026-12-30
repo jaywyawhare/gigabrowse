@@ -15,7 +15,7 @@ struct ImgJob {
     Image* im;
     bool texture;
     int show_w, show_h;
-    bool running, done, dropped;
+    bool running, done, dropped, finishing;
 };
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -239,11 +239,18 @@ static void unlist(ImgJob* j) {
 }
 
 /**
- * Abandon a job: free it now, or leave that to the thread that is working on it.
+ * Abandon a job: free it now, or leave that to the thread or finisher that owns it.
  * @param j (ImgJob*)
  * @return (void)
  */
 void img_job_drop(ImgJob* j) {
+    if (j->finishing) {
+        j->v->ndecode--;
+        view_block(j->v, -1);
+        j->r->job  = NULL;
+        j->dropped = true;
+        return;
+    }
     unlist(j);
     pthread_mutex_lock(&mu);
     const bool mine = j->done || !j->running;
@@ -265,33 +272,48 @@ void img_job_drop(ImgJob* j) {
 }
 
 /**
- * Hands over what is finished.
+ * Hands over what is finished in an O(N) pass under one lock acquisition.
  * @param b (Browser*)
  * @return (bool)
  */
 bool img_jobs_finish(Browser* b) {
-    bool did = false;
-    for (size_t i = 0; i < b->img_jobs.n;) {
-        ImgJob* j = b->img_jobs.p[i];
+    bool did           = false;
+    VEC(ImgJob*) ready = {0};
+    for (;;) {
+        ready.n     = 0;
+        size_t keep = 0;
         pthread_mutex_lock(&mu);
-        const bool done = j->done;
-        pthread_mutex_unlock(&mu);
-        if (!done) {
-            i++;
-            continue;
+        for (size_t i = 0; i < b->img_jobs.n; i++) {
+            ImgJob* j = b->img_jobs.p[i];
+            if (j->done) {
+                j->finishing = true;
+                vec_push(&ready, j);
+            } else
+                b->img_jobs.p[keep++] = j;
         }
-        View* v   = j->v;
-        Image* im = j->im;
-        j->im     = NULL;
-        engine_task(b);
-        view_block(v, 1);
-        ImgRes* r = j->r;
-        unlist(j);
-        job_free(j);
-        img_decoded(v, r, im);
-        view_block(v, -1);
+        b->img_jobs.n = keep;
+        pthread_mutex_unlock(&mu);
+        if (!ready.n)
+            break;
         did = true;
-        i   = 0;
+        for (size_t i = 0; i < ready.n; i++) {
+            ImgJob* j = ready.p[i];
+            if (j->dropped) {
+                job_free(j);
+                continue;
+            }
+            View* v   = j->v;
+            Image* im = j->im;
+            j->im     = NULL;
+            ImgRes* r = j->r;
+            engine_task(b);
+            v->ndecode--;
+            r->job = NULL;
+            job_free(j);
+            img_decoded(v, r, im);
+            view_block(v, -1);
+        }
     }
+    vec_free(&ready);
     return did;
 }
