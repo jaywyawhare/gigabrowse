@@ -11,6 +11,7 @@ Rect mirror_page(Rect page, Rect r);
 Str mirror_arrow(Str cmd);
 int mirror_key(int vk);
 f32 mirror_menu_x(f32 at, f32 width, f32 wide);
+f32 mirror_lead(Rect box, f32 full);
 void mirror_canvas(const Win* w, Canvas* c);
 void mirror_canvas_in(Canvas* c, Rect r);
 

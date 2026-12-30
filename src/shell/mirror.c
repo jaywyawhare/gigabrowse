@@ -93,6 +93,15 @@ f32 mirror_menu_x(f32 at, f32 width, f32 wide) {
 }
 
 /**
+ * Return how far the text of a field starts from its left edge: at the other end, from right to
+ * left.
+ * @param box (Rect) of the text
+ * @param full (f32) width of the text
+ * @return (f32)
+ */
+f32 mirror_lead(Rect box, f32 full) { return mirrored() ? MAX(0, box.w - 2 - full) : 0; }
+
+/**
  * Make a canvas that takes places of the window take those of the layout.
  * @param w (const Win*)
  * @param c (Canvas*)

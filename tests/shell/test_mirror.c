@@ -217,6 +217,20 @@ static void popups(void) {
 }
 
 /**
+ * The text of a field starts at its right end from right to left, unless it fills the field.
+ * @return (void)
+ */
+static void leads(void) {
+    const Rect box = {10, 0, 100, 20};
+    language_choose("en");
+    CHECK(mirror_lead(box, 40) == 0);
+    language_choose("ar");
+    CHECK(mirror_lead(box, 40) == 58);
+    CHECK(mirror_lead(box, 0) == 98);
+    CHECK(mirror_lead(box, 200) == 0);
+}
+
+/**
  * Drive a window in Arabic.
  * @return (int)
  */
@@ -233,6 +247,7 @@ int main(void) {
     settle(w);
     pictures();
     popups();
+    leads();
     CHECK(app.prof.set.sidebar);
     app.prof.set.sidebar = false;
     settle(w);

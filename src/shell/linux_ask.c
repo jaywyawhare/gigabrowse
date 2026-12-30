@@ -126,7 +126,7 @@ static int ask(Win* w, PopKind kind) {
         TextField* f = kind == POP_DIALOG ? typed() : NULL;
         int phase    = f ? (int)(fmod(now_ms() - f->blink0, 1060) / 530) : 0;
         if (phase != blink)
-            app_damage(w, pop.part[pop.focus]);
+            app_damage(w, mirror_rect_in(pop.r, pop.part[pop.focus]));
         blink = phase;
         app_round();
     }
@@ -485,6 +485,16 @@ static TextField dotted(const TextField* f) {
 }
 
 /**
+ * Return where the text of a field of the dialog is in the layout.
+ * @param part (int) ON_FIELD or ON_SECRET
+ * @return (Rect)
+ */
+static Rect input_text(int part) {
+    const Rect r = pop.part[part];
+    return (Rect){r.x + 10, r.y, r.w - 20, r.h};
+}
+
+/**
  * Draw a field of the dialog.
  * @param c (Canvas*) window points
  * @param t (const Theme*)
@@ -492,7 +502,7 @@ static TextField dotted(const TextField* f) {
  * @return (void)
  */
 static void paint_input(Canvas* c, const Theme* t, int part) {
-    Rect r = pop.part[part], text = {r.x + 10, r.y, r.w - 20, r.h};
+    Rect r = pop.part[part], text = input_text(part);
     bool on = pop.focus == part;
     ui_rrect(c, r, 7, t->field_hot);
     ui_border(c, r, 7, on ? 2 : 1, on ? t->accent : t->field_edge);
@@ -518,6 +528,8 @@ static void paint_dialog(Canvas* c, const Theme* t) {
     layout_dialog();
     canvas_fill_rect(c, (Rect){0, 0, w->w, w->h}, &dim);
     paint_card(c, t, pop.r, 13, 1 / w->dpr);
+    canvas_save(c);
+    mirror_canvas_in(c, pop.r);
     f32 x = pop.r.x + 24, y = pop.r.y + 24, inner = pop.r.w - 48;
     ui_text(c, (Rect){x, y, inner, 24}, str_c(pop.heading), T_HEADING, t->text, 0);
     y += 32;
@@ -551,6 +563,7 @@ static void paint_dialog(Canvas* c, const Theme* t) {
             ui_border(c, grow(r, 3), 11, 2, col_a(t->accent, .55f));
         ui_text(c, r, str_c(button_text(i)), T_BOLD, main ? t->on_accent : t->text, TX_CENTER);
     }
+    canvas_restore(c);
 }
 
 /**
@@ -561,7 +574,7 @@ static void paint_dialog(Canvas* c, const Theme* t) {
  */
 static int part_at(f32 x, f32 y) {
     for (int i = 0; i <= ON_CHECK; i++)
-        if (in(pop.part[i], x, y))
+        if (in(pop.part[i], mirror_in(pop.r, x), y))
             return i;
     return ON_NONE;
 }
@@ -600,7 +613,7 @@ static void field_clip(TextField* f, char letter) {
 }
 
 /**
- * Edit the text of a field with a key.
+ * Edit the text of a field with a key; the arrows point as they look in text from right to left.
  * @param f (TextField*)
  * @param k (const KeyIn*)
  * @return (void)
@@ -617,8 +630,11 @@ static void field_key(TextField* f, const KeyIn* k) {
                  {117, "deleteForward", "deleteWordForward"}};
 
     char letter = k->plain.n == 1 ? ch_lower(k->plain.p[0]) : 0;
+    const bool back =
+        f != &pop.secret && ui_text_x(buf_str(&f->text), chrome_field_style(pop.w), 0) > 0;
+    const int vk = back ? mirror_key(k->vk) : k->vk;
     for (size_t i = 0; i < ARRAY_LEN(edits); i++)
-        if (edits[i].vk == k->vk) {
+        if (edits[i].vk == vk) {
             char cmd[64];
             snprintf(cmd, sizeof cmd, "%s%s", k->m.ctrl ? edits[i].ctrl : edits[i].plain,
                      k->m.shift && k->vk > 100 && k->vk != 117 ? "AndModifySelection" : "");
@@ -738,7 +754,10 @@ static void press_field(int part, f32 x) {
     TextField* f   = typed();
     TextField dots = part == ON_SECRET ? dotted(f) : (TextField){0};
     Str text       = buf_str(part == ON_SECRET ? &dots.text : &f->text);
-    u32 off = ui_text_at(text, chrome_field_style(pop.w), x - pop.part[part].x - 10 + f->scroll);
+    TextStyle st   = chrome_field_style(pop.w);
+    const Rect box = input_text(part);
+    const f32 at   = mirror_in(box, mirror_in(pop.r, x)) - mirror_lead(box, ui_text_w(text, st));
+    u32 off        = ui_text_at(text, st, at - box.x + f->scroll);
     if (part == ON_SECRET)
         off = place_after(buf_str(&f->text), off / 3);
     field_select(f, off, off);

@@ -2788,9 +2788,9 @@ static Rect field_box(Win* w) {
  * @return (f32)
  */
 static f32 field_lead(Win* w, const TextField* f, Rect box) {
-    if (!mirrored() || w->focus == FOCUS_INSPECT)
+    if (w->focus == FOCUS_INSPECT)
         return 0;
-    return MAX(0, box.w - 2 - ui_text_w(buf_str(&f->text), chrome_field_style(w)));
+    return mirror_lead(box, ui_text_w(buf_str(&f->text), chrome_field_style(w)));
 }
 
 /**
