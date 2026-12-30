@@ -37,13 +37,13 @@ static IpcHandle (*g_open)(void);
  * @param out (RtcAddr*) or NULL
  * @param max (int)
  * @param fd (int*) gets the descriptor, or -1; may be NULL
- * @return (int) how many addresses came; -1: it is refused
+ * @return (int) how many addresses came; -1: it is refused; -2: there was no answer
  */
 static int ask(const RelayAsk* q, RtcAddr* out, int max, int* fd) {
     Asking own = {.lock = PTHREAD_MUTEX_INITIALIZER};
     Asking* w  = q->what == RELAY_LOOKUP || q->what == RELAY_TRUST ? &own : &g_way;
     IpcIncoming in;
-    int n = -1;
+    int n = -2;
     pthread_mutex_lock(&w->lock);
     if (!w->c) {
         const IpcHandle h = g_open();
@@ -76,6 +76,15 @@ static int ask(const RelayAsk* q, RtcAddr* out, int max, int* fd) {
  * @return (Str)
  */
 static Str bytes_of(const RtcAddr* a) { return str_n((const char*)a, sizeof *a); }
+
+/**
+ * RtcElsewhere.blocked.
+ * @return (RtcShut)
+ */
+static RtcShut blocked(void) {
+    const int got = ask(&(RelayAsk){.what = RELAY_OPEN}, NULL, 0, NULL);
+    return got >= 0 ? RTC_SHUT_NOT : got == -1 ? RTC_SHUT_PROXY : RTC_SHUT_SILENT;
+}
 
 /**
  * RtcElsewhere.lookup.
@@ -270,7 +279,8 @@ static void name_free(RtcNames* names) {
  * @return (void)
  */
 void rtc_elsewhere(IpcHandle (*open)(void)) {
-    static const RtcElsewhere there = {.lookup    = lookup,
+    static const RtcElsewhere there = {.blocked   = blocked,
+                                       .lookup    = lookup,
                                        .route     = route,
                                        .udp_new   = udp_new,
                                        .udp_send  = udp_send,

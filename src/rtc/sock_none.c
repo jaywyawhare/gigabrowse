@@ -1,4 +1,5 @@
 #include "relay.h"
+#include "net.h"
 #include "os.h"
 
 /**
@@ -38,6 +39,15 @@ bool rtc_route(const RtcAddr* to, RtcAddr* own) {
     UNUSED(to);
     UNUSED(own);
     return false;
+}
+
+/**
+ * Tell whether calls are not made, and why.
+ * @param gate (struct NetGate*) of this process; NULL where the sockets are opened elsewhere
+ * @return (RtcShut)
+ */
+RtcShut rtc_blocked(struct NetGate* gate) {
+    return net_gate_shut(gate) ? RTC_SHUT_PROXY : RTC_SHUT_NOT;
 }
 
 /**

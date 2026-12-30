@@ -382,6 +382,8 @@ static bool answer(NetGate* gate, const RelayAsk* q, RtcAddr* found, int* n, Ipc
     snprintf(host, sizeof host, STR_FMT, STR_ARG(q->text));
     if (net_gate_shut(gate))
         return false;
+    if (q->what == RELAY_OPEN)
+        return true;
     if (q->what == RELAY_LOOKUP) {
         *n = rtc_lookup(host, (int)q->family, found, RELAY_ADDRS);
         return true;

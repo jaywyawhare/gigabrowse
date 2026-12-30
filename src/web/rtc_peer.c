@@ -2,6 +2,11 @@
 #include "fetch.h"
 #include "os.h"
 
+#define BLOCKED_WHY "Calls are blocked while a proxy is set."
+#define SILENT_WHY "Calls cannot be made now: the process that opens their connections is silent."
+
+enum { SERVER_UNREACHABLE = 701 };
+
 enum { GATHER_NEW, GATHER_ON, GATHER_DONE };
 
 enum { CONN_NEW, CONN_CONNECTING, CONN_CONNECTED, CONN_DISCONNECTED, CONN_FAILED, CONN_CLOSED };
@@ -267,6 +272,7 @@ static JSValue read_servers(WCall* w, const WVal* d, RtcGather* g) {
             if (x.turn && (!user->has || !pass->has))
                 return web_fail(w, "InvalidAccessError",
                                 "Both username and credential are required for TURN.");
+            snprintf(x.url, sizeof x.url, STR_FMT, STR_ARG(list[k].s));
             if (x.turn) {
                 snprintf(x.user, sizeof x.user, STR_FMT, STR_ARG(user->s));
                 snprintf(x.password, sizeof x.password, STR_FMT, STR_ARG(pass->s));
@@ -295,6 +301,27 @@ static void gathering_over(Peer* pc) {
 }
 
 /**
+ * Say why no way is looked for: an error for each server, and a line in the console.
+ * @param pc (Peer*)
+ * @param why (Str)
+ * @return (void)
+ */
+static void say_shut(Peer* pc, Str why) {
+    Web* w = pc->t.o.w;
+    web_console_error(w, why, web_url(w), 0);
+    for (int i = 0; i < pc->g.nservers && !pc->closed; i++) {
+        WebEvent* e = web_event_new(w, WI_RTCPeerConnectionIceErrorEvent, S("icecandidateerror"),
+                                    (EventInit){0});
+        web_event_set(e, "url", web_str(w, str_c(pc->g.servers[i].url)));
+        web_event_set(e, "errorCode", js_number(SERVER_UNREACHABLE));
+        web_event_set(e, "errorText", web_str(w, why));
+        web_event_set(e, "address", JS_NULL);
+        web_event_set(e, "port", JS_NULL);
+        web_dispatch(w, SELF(pc), e);
+    }
+}
+
+/**
  * Look for a way now: this opens sockets and asks servers.
  * @param pc (Peer*)
  * @return (void)
@@ -315,10 +342,13 @@ static void gather(Peer* pc) {
     for (int i = 0; i < pc->g.nservers && !pc->g.tls; i++)
         if (pc->g.servers[i].by == RTC_TLS)
             pc->g.tls = net_tls_context(web_net(w));
-    NetGate* gate = net_is_elsewhere(web_net(w)) ? NULL : net_gate(web_net(w));
-    if (net_gate_shut(gate)) {
+    NetGate* gate      = net_is_elsewhere(web_net(w)) ? NULL : net_gate(web_net(w));
+    const RtcShut shut = rtc_blocked(gate);
+    if (shut) {
         net_gate_drop(gate);
-        gathering_over(pc);
+        say_shut(pc, shut == RTC_SHUT_PROXY ? S(BLOCKED_WHY) : S(SILENT_WHY));
+        if (!pc->closed)
+            gathering_over(pc);
         return;
     }
     RtcGather g = pc->g;

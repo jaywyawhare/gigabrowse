@@ -35,6 +35,7 @@ typedef struct RtcServer {
     bool turn;
     RtcBy by;
     char user[512], password[512];
+    char url[300];
 } RtcServer;
 
 #define RTC_SERVERS 8
@@ -205,6 +206,9 @@ int sdp_ext(const SdpSection* s, Str uri);
 const SdpCodec* sdp_codec(const SdpSection* s, int payload);
 Str sdp_fmtp(const SdpCodec* c, Str key);
 
+typedef enum RtcShut { RTC_SHUT_NOT, RTC_SHUT_PROXY, RTC_SHUT_SILENT } RtcShut;
+
 bool rtc_relay(IpcHandle* out, struct NetGate* gate);
+RtcShut rtc_blocked(struct NetGate* gate);
 void rtc_elsewhere(IpcHandle (*open)(void));
 #endif

@@ -217,6 +217,8 @@ WEB_GET(RTCIceCandidate, relatedPort) { return word_js(w, word(w, 0, "rport"), t
 
 WEB_CTOR(RTCPeerConnectionIceEvent) { return web_event_constructor(w); }
 
+WEB_CTOR(RTCPeerConnectionIceErrorEvent) { return web_event_constructor(w); }
+
 WEB_CTOR(RTCTrackEvent) { return web_event_constructor(w); }
 
 WEB_CTOR(RTCErrorEvent) { return web_event_constructor(w); }

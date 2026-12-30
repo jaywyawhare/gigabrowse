@@ -1,4 +1,5 @@
 #include "relay.h"
+#include "net.h"
 #include "os.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -77,6 +78,17 @@ static int sock_new(int family, int type) {
 void rtc_addr_text(const RtcAddr* a, char out[48]) {
     if (!inet_ntop(a->family == 6 ? AF_INET6 : AF_INET, a->ip, out, 48))
         out[0] = 0;
+}
+
+/**
+ * Tell whether calls are not made, and why.
+ * @param gate (struct NetGate*) of this process; NULL where the sockets are opened elsewhere
+ * @return (RtcShut)
+ */
+RtcShut rtc_blocked(struct NetGate* gate) {
+    if (rtc_else)
+        return rtc_else->blocked();
+    return net_gate_shut(gate) ? RTC_SHUT_PROXY : RTC_SHUT_NOT;
 }
 
 /**

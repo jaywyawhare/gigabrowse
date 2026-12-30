@@ -74,7 +74,7 @@ A proxy set in the system (HTTP or SOCKS 5; a script may also name an HTTPS prox
 - **Linux:** environment variables count first, then KDE's settings, then the desktop portal, which hears scheme and host. No desktop or no portal means no proxy.
 - **Windows:** automatic detection searches the network for a script for up to 10 seconds, again every 5 minutes. Finding none means no proxy.
 - **HTTPS proxies** are used when a script says `HTTPS host:port`, or `--proxy-server` or the settings name `https://host:port`. One that cannot be reached is passed over for the script's next way; one with a bad certificate stops the request.
-- **With a script, what it sends to a proxy goes only there**, and what it answers `DIRECT` goes direct. Calls are blocked while any script is set: their packets are UDP, to peers the script is never asked about, so they would pass by the proxy, whatever it answers. Calls over a relay through the proxy are not done.
+- **With a script, what it sends to a proxy goes only there**, and what it answers `DIRECT` goes direct. Calls are blocked while any script is set: their packets are UDP, to peers the script is never asked about, so they would pass by the proxy, whatever it answers. Calls over a relay through the proxy are not done. A page that tries gets `icecandidateerror` (701) for each of its servers, and a line in the console.
 - Not supported: SOCKS 4 and other ways a script may name (the request then stops, also before a `DIRECT`), Digest, NTLM, Kerberos.
 
 ## Certificates

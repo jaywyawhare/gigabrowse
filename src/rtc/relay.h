@@ -10,6 +10,7 @@ typedef enum {
     RELAY_TCP,
     RELAY_NAME,
     RELAY_TRUST,
+    RELAY_OPEN,
     RELAY_ASKS
 } RelayWhat;
 
@@ -42,6 +43,7 @@ typedef struct RelayFrame {
 extern const IpcProtocol rtc_relay_protocol;
 
 typedef struct RtcElsewhere {
+    RtcShut (*blocked)(void);
     int (*lookup)(const char* host, int family, RtcAddr* out, int max);
     bool (*route)(const RtcAddr* to, RtcAddr* own);
     int (*udp_new)(RtcAddr* own);

@@ -2493,8 +2493,7 @@ static Str source_text(const StrVec* rows, const StrVec* dict_rows) {
         &b,
         S(HEADER
           "#include \"internal.h\"\n#pragma clang diagnostic ignored \"-Winitializer-overrides\"\n"
-          "#pragma clang diagnostic ignored \"-Wunused-const-variable\"   /* types of members that "
-          "have no implementation yet */\n"));
+          "#pragma clang diagnostic ignored \"-Wunused-const-variable\"\n"));
     for (size_t i = 0; i < fns.n; i++)
         buf_printf(&b, "JSValue " STR_FMT "(WCall *w);\n", STR_ARG(fns.p[i]));
     for (size_t i = 0; i < class_names.n; i++) {

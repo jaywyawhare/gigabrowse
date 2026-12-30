@@ -1,3 +1,4 @@
+#include "../../src/rtc/relay.h"
 #include "../../tools/wptrun_media.h"
 #include "../test.h"
 #include "engine.h"
@@ -124,6 +125,12 @@ static Str later(Page* p, const char* js) {
     "setTimeout(r, 10)) } };"
 
 /**
+ * Stand for a process with the sockets that has ended: there is no way to it.
+ * @return (IpcHandle)
+ */
+static IpcHandle no_sockets(void) { return IPC_NO_HANDLE; }
+
+/**
  * Check that nothing happens before a yes, and what a no does.
  * @return (void)
  */
@@ -179,14 +186,26 @@ static void quiet(void) {
               S("true"));
     net_set_dns(browser_net(B), S(""));
     CHECK(!net_dns_hides(browser_net(B), S("stun.example.com")));
+    static const char tried[] =
+        "const q = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:3478'}]});"
+        "const l = []; q.onicecandidate = e => l.push(e.candidate); "
+        "const x = []; q.onicecandidateerror = e => x.push([e instanceof "
+        "RTCPeerConnectionIceErrorEvent, e.errorCode, e.url, e.errorText, e.address, "
+        "e.port, typeof e.address, typeof e.port, l.length]); "
+        "q.createDataChannel(''); await q.setLocalDescription(); await until(() => "
+        "q.iceGatheringState == 'complete'); q.close(); return l.length + '' + l[0] + "
+        "JSON.stringify(x)";
     net_set_proxy(browser_net(B), S("http://127.0.0.1:9"));
-    CHECK_STR(later(p,
-                    "const q = new RTCPeerConnection({iceServers: [{urls: 'stun:127.0.0.1:9'}]});"
-                    "const l = []; q.onicecandidate = e => l.push(e.candidate); "
-                    "q.createDataChannel(''); await q.setLocalDescription(); await until(() => "
-                    "q.iceGatheringState == 'complete'); q.close(); return l.length + '' + l[0]"),
-              S("1null"));
+    CHECK_STR(later(p, tried),
+              S("1null[[true,701,\"stun:127.0.0.1:3478\",\"Calls are blocked while a proxy is "
+                "set.\",null,null,\"object\",\"object\",0]]"));
     net_set_proxy(browser_net(B), S(""));
+    rtc_elsewhere(no_sockets);
+    CHECK_STR(later(p, tried),
+              S("1null[[true,701,\"stun:127.0.0.1:3478\",\"Calls cannot be made now: the process "
+                "that opens their connections is silent.\",null,null,\"object\",\"object\",0]]"));
+    rtc_else = NULL;
+    net_trust_elsewhere(NULL);
     CHECK_STR(
         later(p, "return new RTCPeerConnection({iceServers: [{urls: 'http://x'}]})"),
         S("SyntaxError: Failed to construct 'RTCPeerConnection': 'http://x' is not a valid URL "
