@@ -205,6 +205,7 @@ static Surface* gradient_pixels(Painter* p, const CssImage* im, f32 w, f32 h, bo
         canvas_set_transform(k, (Mat){(f32)pw / w, 0, 0, (f32)ph / h, 0, 0});
         canvas_fill_rect(k, (Rect){0, 0, w, h}, &g);
         canvas_free(k);
+        surface_freeze(s);
     }
     arena_free(&ar);
     return s;
@@ -506,6 +507,26 @@ static Surface* spaced_cell(const Painter* p, const Surface* s, Rect size, f32 c
 }
 
 /**
+ * Tell whether a gradient paint can fill tiled copies directly without rasterizing a tile bitmap.
+ * @param pt (const Paint*)
+ * @param o (const Tiles*)
+ * @param spaced (bool)
+ * @return (bool)
+ */
+static bool gradient_direct(const Paint* pt, const Tiles* o, bool spaced) {
+    if (!o->tx && !o->ty)
+        return true;
+    if (spaced || pt->repeat)
+        return false;
+    if (pt->kind == PAINT_COLOR)
+        return true;
+    if (pt->kind == PAINT_LINEAR)
+        return (!o->ty && fabsf(pt->p0.x - pt->p1.x) < 1e-4f) ||
+               (!o->tx && fabsf(pt->p0.y - pt->p1.y) < 1e-4f);
+    return false;
+}
+
+/**
  * Fill shape, or the rectangle fill without one, with the copies of the layer's image.
  * @param p (Painter*)
  * @param img (const CssImage*)
@@ -518,21 +539,22 @@ static Surface* spaced_cell(const Painter* p, const Surface* s, Rect size, f32 c
  */
 static void fill_tiles(Painter* p, const CssImage* img, const Tiles* o, const Path* shape,
                        Rect fill, Rect clip, bool smooth) {
-    const Rect tile = o->tile;
-    const bool one  = !o->tx && !o->ty;
-    bool own        = false;
-    Arena ar        = {0};
+    const Rect tile   = o->tile;
+    const bool one    = !o->tx && !o->ty;
+    const bool spaced = (o->tx && o->sx > tile.w + 1e-3f) || (o->ty && o->sy > tile.h + 1e-3f);
+    bool own          = false;
+    Arena ar          = {0};
     Paint pt;
     Surface *s = NULL, *cell = NULL;
-    if (img->kind != IMG_URL && one) {
-        if (!pt_gradient(img, tile.w, tile.h, &ar, &pt))
-            goto out;
+    if (img->kind != IMG_URL && img->kind != IMG_NONE &&
+        pt_gradient(img, tile.w, tile.h, &ar, &pt) && gradient_direct(&pt, o, spaced)) {
         pt.xf = mat_mul(pt_translate(tile.x, tile.y), pt.xf);
+    } else if (one && img->kind != IMG_URL) {
+        goto out;
     } else {
-        const bool spaced = (o->tx && o->sx > tile.w + 1e-3f) || (o->ty && o->sy > tile.h + 1e-3f);
-        own               = img->kind != IMG_URL && img->kind != IMG_NONE;
-        s                 = own ? gradient_pixels(p, img, tile.w, tile.h, spaced)
-                                : pt_image(p, img, tile.w, tile.h, &own);
+        own = img->kind != IMG_URL && img->kind != IMG_NONE;
+        s   = own ? gradient_pixels(p, img, tile.w, tile.h, spaced)
+                  : pt_image(p, img, tile.w, tile.h, &own);
         if (!s)
             goto out;
         if (one && !shape) {
@@ -640,8 +662,8 @@ static void one_layer(Painter* p, const BgLayer* l, const Box* b, const BoxGeom*
         return;
     first_seen(see.x, see.w, o.tile.w, o.sx, &o.tile.x, &o.tx);
     first_seen(see.y, see.h, o.tile.h, o.sy, &o.tile.y, &o.ty);
-    const Rect cover = {o.tx ? clip.x : o.tile.x, o.ty ? clip.y : o.tile.y,
-                        o.tx ? clip.w : o.tile.w, o.ty ? clip.h : o.tile.h};
+    const Rect cover  = {o.tx ? clip.x : o.tile.x, o.ty ? clip.y : o.tile.y,
+                         o.tx ? clip.w : o.tile.w, o.ty ? clip.h : o.tile.h};
     const bool round  = g->round && !over && !unclipped,
                direct = round && !inner && covers(cover, clip);
     Path shape        = {0};
