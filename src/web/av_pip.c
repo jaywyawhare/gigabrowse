@@ -509,23 +509,27 @@ Web* web_av_owner(Element* e) {
 /**
  * Give what a media key asks for to the handler that the page has set for it.
  * @param w (Web*)
- * @param what (AvDo)
+ * @param what (AvDo*) a toggle becomes play or pause where the page has set either
  * @param v (f64) seconds of AV_SEEK and AV_SKIP
  * @param paused (bool) what a toggle goes by, unless the page says otherwise
- * @return (bool) false: it has none, so the player is to do it
+ * @return (bool) false: it has none for this, so the player is to do *what
  */
-bool web_session_key(Web* w, AvDo what, f64 v, bool paused) {
+bool web_session_key(Web* w, AvDo* what, f64 v, bool paused) {
     const AvSession* s = w->session;
     if (!s || w->dead)
         return false;
     if (s->state)
         paused = s->state == WE_MediaSessionPlaybackState_paused;
-    if (what == AV_TOGGLE)
-        what = paused ? AV_PLAY : AV_PAUSE;
+    AvDo todo = *what;
+    if (todo == AV_TOGGLE) {
+        todo = paused ? AV_PLAY : AV_PAUSE;
+        if (s->handlers[WE_MediaSessionAction_play] || s->handlers[WE_MediaSessionAction_pause])
+            *what = todo;
+    }
     int action;
     const char *name, *key = NULL;
 #define ACTION(x) action = WE_MediaSessionAction_##x, name = #x
-    switch ((int)what) {
+    switch ((int)todo) {
     case AV_PLAY:
         ACTION(play);
         break;

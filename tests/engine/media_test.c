@@ -452,6 +452,23 @@ static void test_system_keys(void) {
              "true play::,play::,pause::,stop::,seekbackward:10:,seekforward:15:,seekto::0.25"));
     page_media_do(p, AV_PLAY, 0);
     CHECK(is(later(p, "return v.paused + ' ' + got.length"), "false 7"));
+    CHECK(is(later(p, "navigator.mediaSession.setActionHandler('play', null); "
+                      "navigator.mediaSession.playbackState = 'paused'; got = []; return 1"),
+             "1"));
+    page_media_do(p, (AvDo)(AV_TOGGLE | AV_BY_KEY), 0);
+    CHECK(is(later(p, "return v.paused + ' ' + got.length"), "false 0"));
+    CHECK(is(later(p, "v.pause(); return v.paused"), "true"));
+    page_media_do(p, (AvDo)(AV_TOGGLE | AV_BY_KEY), 0);
+    CHECK(is(later(p, "return v.paused + ' ' + got.length"), "false 0"));
+    CHECK(is(later(p, "navigator.mediaSession.playbackState = 'playing'; return 1"), "1"));
+    page_media_do(p, (AvDo)(AV_TOGGLE | AV_BY_KEY), 0);
+    CHECK(is(later(p, "return v.paused + ' ' + got.join()"), "false pause::"));
+    CHECK(is(later(p, "navigator.mediaSession.setActionHandler('pause', null); "
+                      "navigator.mediaSession.setActionHandler('play', () => got.push('play')); "
+                      "got = []; return 1"),
+             "1"));
+    page_media_do(p, (AvDo)(AV_TOGGLE | AV_BY_KEY), 0);
+    CHECK(is(later(p, "return v.paused + ' ' + got.length"), "true 0"));
     page_free(p);
 }
 

@@ -616,7 +616,7 @@ bool web_av_any(const Web* w);
 Element* web_av_current(Web* w);
 bool web_av_live(Web* w);
 Web* web_av_owner(Element* e);
-bool web_session_key(Web* w, AvDo what, f64 v, bool paused);
+bool web_session_key(Web* w, AvDo* what, f64 v, bool paused);
 bool web_rtc_calls(const Web* w);
 bool page_holds_pace(Page* p);
 bool page_keeps_pace(Page* p);

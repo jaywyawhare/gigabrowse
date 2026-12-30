@@ -1251,12 +1251,12 @@ Web* web_av_owner(Element* e) { return NULL; }
 /**
  * Stand in for web_session_key.
  * @param w (Web*)
- * @param what (AvDo)
+ * @param what (AvDo*)
  * @param v (f64)
  * @param paused (bool)
  * @return (bool)
  */
-bool web_session_key(Web* w, AvDo what, f64 v, bool paused) { return false; }
+bool web_session_key(Web* w, AvDo* what, f64 v, bool paused) { return false; }
 
 /**
  * Return NULL: nothing plays.

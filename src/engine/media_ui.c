@@ -915,7 +915,7 @@ void page_media_do(Page* p, AvDo what, f64 v) {
     if (!page_media_info(p, &in, &e))
         return;
     Web* w = e ? web_av_owner(e) : audio_of(p, &in);
-    if (by_key && w && web_session_key(w, what, v, in.paused))
+    if (by_key && w && web_session_key(w, &what, v, in.paused))
         return;
     if (e) {
         web_av_do(e, what, v);
