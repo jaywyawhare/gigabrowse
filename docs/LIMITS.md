@@ -17,7 +17,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 ## Platform features
 
 - Windows: on a real PC images do not load, and there is no video or sound.
-- Linux: VP9 needs VA-API. Media keys need a session bus. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library. Calls and recording need libx264 and libopus when pictures or sound are sent. Where a renderer cannot be confined, pages stay in the browser process.
+- Linux: H.264 and VP9 need a VA-API driver that decodes them, and there is no other H.264 decoder: without one, H.264 video, the other side's pictures in a call and recorded video do not play. Interlaced H.264 coded as fields is not decoded. HEVC does not yet decode correctly. Media keys need a session bus. AAC, MP3, Opus and FLAC need the matching system library. Calls and recording need libx264 and libopus when pictures or sound are sent. Where a renderer cannot be confined, pages stay in the browser process.
 - Android: video, sound, camera, microphone, location, notifications, TalkBack, picture-in-picture, media keys, including lock-screen seek, calls and recording are built, untested on a phone. Pages of each site and frames of other sites run in a renderer unless `BROWSER_PROCESSES=0` or `BROWSER_FRAMES=0`. Where a renderer cannot start, frames stay with the page. The network process starts only when Landlock holds; otherwise connections stay in the browser process.
 - Absent: protected video (DRM), translation, Payment Request, WebTransport, background sync, static service worker routes.
 - Push messages are off: no server is set.

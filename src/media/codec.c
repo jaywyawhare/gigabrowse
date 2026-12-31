@@ -1,4 +1,4 @@
-#include "demux.h"
+#include "h264.h"
 
 static const int aac_rates[16] = {96000, 88200, 64000, 48000, 44100, 32000, 24000,
                                   22050, 16000, 12000, 11025, 8000,  7350};
@@ -103,76 +103,6 @@ int opus_packet_samples(Str p) {
 }
 
 /**
- * Copy a NAL unit without its emulation prevention bytes.
- * @param s (Str)
- * @param out (Buf*)
- * @return (void)
- */
-static void unescape(Str s, Buf* out) {
-    int zeros = 0;
-    for (size_t i = 0; i < s.n; i++) {
-        if (zeros >= 2 && s.p[i] == 3) {
-            zeros = 0;
-            continue;
-        }
-        zeros = s.p[i] ? 0 : zeros + 1;
-        buf_putc(out, s.p[i]);
-    }
-}
-
-/**
- * Skip a scaling list of a sequence parameter set.
- * @param b (Bits*)
- * @param n (int)
- * @return (void)
- */
-static void skip_scaling(Bits* b, int n) {
-    int last = 8, next = 8;
-    for (int i = 0; i < n; i++) {
-        if (next)
-            next = (int)(((u32)last + (u32)bits_se(b)) & 255);
-        last = next ? next : last;
-    }
-}
-
-/**
- * Read the part of a sequence parameter set that only the high profiles have.
- * @param b (Bits*)
- * @return (u32) chroma_format_idc
- */
-static u32 high_profile(Bits* b) {
-    const u32 chroma = bits_ue(b);
-    if (chroma == 3)
-        bits_get(b, 1);
-    bits_ue(b);
-    bits_ue(b);
-    bits_get(b, 1);
-    if (bits_get(b, 1))
-        for (int i = 0; i < (chroma == 3 ? 12 : 8); i++)
-            if (bits_get(b, 1))
-                skip_scaling(b, i < 6 ? 16 : 64);
-    return chroma;
-}
-
-/**
- * Skip what an H.264 sequence parameter set says about the order of pictures.
- * @param b (Bits*)
- * @return (void)
- */
-static void skip_order(Bits* b) {
-    const u32 order = bits_ue(b);
-    if (order == 0)
-        bits_ue(b);
-    if (order != 1)
-        return;
-    bits_get(b, 1);
-    bits_se(b);
-    bits_se(b);
-    for (u32 i = bits_ue(b) & 255; i > 0; i--)
-        bits_se(b);
-}
-
-/**
  * Read the size of the pictures from an H.264 sequence parameter set.
  * @param sps (Str) with its header byte
  * @param w (int*)
@@ -180,38 +110,15 @@ static void skip_order(Bits* b) {
  * @return (bool)
  */
 bool h264_size(Str sps, int* w, int* h) {
-    Buf raw = {0};
-    unescape(str_sub(sps, 1, MIN(sps.n, 512)), &raw);
-    Bits b = {(const u8*)raw.p, raw.n, 24};
-    if (raw.n < 4) {
-        buf_free(&raw);
+    H264Sps s;
+    if (!h264_sps(sps, &s))
         return false;
-    }
-    const u8 profile = (u8)raw.p[0];
-    bits_ue(&b);
-    const bool high = profile == 100 || profile == 110 || profile == 122 || profile == 244 ||
-                      profile == 44 || profile == 83 || profile == 86 || profile == 118 ||
-                      profile == 128;
-    const u32 chroma = high ? high_profile(&b) : 1;
-    bits_ue(&b);
-    skip_order(&b);
-    bits_ue(&b);
-    bits_get(&b, 1);
-    const u32 mw = bits_ue(&b) + 1, mh = bits_ue(&b) + 1, frame = bits_get(&b, 1);
-    if (!frame)
-        bits_get(&b, 1);
-    bits_get(&b, 1);
-    u32 crop[4] = {0};
-    if (bits_get(&b, 1))
-        for (int i = 0; i < 4; i++)
-            crop[i] = bits_ue(&b);
-    buf_free(&raw);
-    if (mw > 1024 || mh > 1024 || crop[0] > 8192 || crop[1] > 8192 || crop[2] > 8192 ||
-        crop[3] > 8192)
+    if (s.crop[0] > 8192 || s.crop[1] > 8192 || s.crop[2] > 8192 || s.crop[3] > 8192)
         return false;
-    const u32 cx = chroma == 1 || chroma == 2 ? 2 : 1, cy = (chroma == 1 ? 2 : 1) * (2 - frame);
-    *w = (int)(mw * 16) - (int)((crop[0] + crop[1]) * cx);
-    *h = (int)(mh * 16 * (2 - frame)) - (int)((crop[2] + crop[3]) * cy);
+    const u32 cx = s.chroma == 1 || s.chroma == 2 ? 2 : 1;
+    const u32 cy = (s.chroma == 1 ? 2 : 1) * (2u - s.frame_only);
+    *w           = (int)(s.mb_w * 16) - (int)((s.crop[0] + s.crop[1]) * cx);
+    *h           = (int)(s.mb_h * 16) - (int)((s.crop[2] + s.crop[3]) * cy);
     return *w > 0 && *h > 0;
 }
 
