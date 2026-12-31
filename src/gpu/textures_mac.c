@@ -27,15 +27,6 @@ static NSUInt type_of(const GpuTexture* g) {
 }
 
 /**
- * Return the layers, faces or 1: what Metal calls slices.
- * @param g (const GpuTexture*)
- * @return (u32)
- */
-static u32 slices_of(const GpuTexture* g) {
-    return g->shape == GLSL_CUBE ? 6 : g->shape == GLSL_2D_ARRAY ? g->d : 1;
-}
-
-/**
  * Return the size of a level.
  * @param g (const GpuTexture*)
  * @param level (u32)
@@ -63,7 +54,7 @@ static void clear_slice(Chip* c, id texture, const GpuTexture* g, u32 level, u32
     id at[2]           = {depth                         ? ASK(id, pass, "depthAttachment")
                           : g->format != FORMAT_STENCIL ? AT(ASK(id, pass, "colorAttachments"), 0)
                                                         : NULL,
-                stencil ? ASK(id, pass, "stencilAttachment") : NULL};
+                          stencil ? ASK(id, pass, "stencilAttachment") : NULL};
     for (int i = 0; i < 2; i++) {
         if (!at[i])
             continue;
@@ -128,7 +119,7 @@ static void zero(Chip* c, id texture, const GpuTexture* g) {
         const Slice from = g->renderable ? (Slice){0} : chip_room(c, image);
         if (from.p)
             memset(from.p, 0, image);
-        for (u32 i = 0; i < slices_of(g) * (u32)s.d; i++) {
+        for (u32 i = 0; i < chip_slices(g) * (u32)s.d; i++) {
             const u32 slice = g->shape == GLSL_3D ? 0 : i, plane = g->shape == GLSL_3D ? i : 0;
             if (g->renderable)
                 clear_slice(c, texture, g, level, slice, plane);
@@ -233,28 +224,11 @@ void chip_texture_new(Chip* c, const GpuTexture* g) {
          level++) {
         const MtlSize a = level_size(&was, level), b = level_size(g, level);
         for (u32 i = 0;
-             a.w == b.w && a.h == b.h && a.d == b.d && i < MIN(slices_of(&was), slices_of(g)); i++)
+             a.w == b.w && a.h == b.h && a.d == b.d && i < MIN(chip_slices(&was), chip_slices(g));
+             i++)
             copy(c, texture, i, level, (MtlOrigin){0}, a, t->main, i, level, (MtlOrigin){0});
     }
     ASK(void, texture, "release");
-}
-
-/**
- * Tell whether a part is inside a texture.
- * @param t (const Thing*)
- * @param level (u32)
- * @param o (const MtlOrigin*)
- * @param s (const MtlSize*)
- * @return (bool)
- */
-static bool inside(const Thing* t, u32 level, const MtlOrigin* o, const MtlSize* s) {
-    if (!t || !t->main || level >= t->t.levels)
-        return false;
-    MtlSize all = level_size(&t->t, level);
-    if (t->t.shape != GLSL_3D)
-        all.d = slices_of(&t->t);
-    return o->x <= all.w && s->w <= all.w - o->x && o->y <= all.h && s->h <= all.h - o->y &&
-           o->z <= all.d && s->d <= all.d - o->z && s->w && s->h && s->d;
 }
 
 /**
@@ -265,10 +239,11 @@ static bool inside(const Thing* t, u32 level, const MtlOrigin* o, const MtlSize*
  * @return (void)
  */
 void chip_texture_put(Chip* c, const GpuRegion* g, const u8* data) {
-    Thing* t          = chip_thing(c, g->id, THING_TEXTURE);
-    const MtlOrigin o = {g->x, g->y, g->z};
-    const MtlSize s   = {g->w, g->h_, g->d};
-    if (!inside(t, g->level, &o, &s) || (u64)g->image_bytes * g->d > g->h.ndata)
+    Thing* t        = chip_thing(c, g->id, THING_TEXTURE);
+    const MtlSize s = {g->w, g->h_, g->d};
+    if (!t || !t->main ||
+        !chip_inside(&t->t, g->level, (u32[]){g->x, g->y, g->z}, (u32[]){g->w, g->h_, g->d}) ||
+        (u64)g->image_bytes * g->d > g->h.ndata)
         return;
     const Slice from = chip_stream(c, data, g->h.ndata);
     if (!from.p)
@@ -292,11 +267,10 @@ void chip_texture_put(Chip* c, const GpuRegion* g, const u8* data) {
  * @return (void)
  */
 void chip_texture_read(Chip* c, const GpuRegion* g) {
-    const Thing* t    = chip_thing(c, g->id, THING_TEXTURE);
-    const MtlOrigin o = {g->x, g->y, g->z};
-    const MtlSize s   = {g->w, g->h_, 1};
-    if (!inside(t, g->level, &o, &s) || g->room > c->out.n || g->image_bytes > c->out.n - g->room)
+    const Thing* t = chip_read_from(c, g);
+    if (!t || !t->main)
         return;
+    const MtlSize s = {g->w, g->h_, 1};
     const bool deep = t->t.shape == GLSL_3D;
     SEND(void, (id, NSUInt, NSUInt, MtlOrigin, MtlSize, id, NSUInt, NSUInt, NSUInt, NSUInt),
          chip_blit(c),
@@ -313,13 +287,12 @@ void chip_texture_read(Chip* c, const GpuRegion* g) {
  * @return (void)
  */
 void chip_texture_copy(Chip* c, const GpuCopy* g) {
-    const Thing *from = chip_thing(c, g->from, THING_TEXTURE),
-                *to   = chip_thing(c, g->to, THING_TEXTURE);
+    Thing *from, *to;
+    if (!chip_copy_inside(c, g, &from, &to) || !from->main || !to->main)
+        return;
     const MtlOrigin a = {(NSUInt)g->sx, (NSUInt)g->sy, g->from_z},
                     b = {(NSUInt)g->x, (NSUInt)g->y, g->to_z};
     const MtlSize s   = {g->w, g->h_, 1};
-    if (!inside(from, g->from_level, &a, &s) || !inside(to, g->to_level, &b, &s))
-        return;
     const bool d1 = from->t.shape == GLSL_3D, d2 = to->t.shape == GLSL_3D;
     copy(c, from->main, d1 ? 0 : g->from_z, g->from_level, (MtlOrigin){a.x, a.y, d1 ? a.z : 0}, s,
          to->main, d2 ? 0 : g->to_z, g->to_level, (MtlOrigin){b.x, b.y, d2 ? b.z : 0});
@@ -341,7 +314,7 @@ void chip_mipmaps(Chip* c, const GpuFree* g) {
                : SEND(id, (NSUInt, NSUInt, NSRange_, NSRange_), t->main,
                       "newTextureViewWithPixelFormat:textureType:levels:slices:", t->t.format,
                       type_of(&t->t), ((NSRange_){base, top - base + 1}),
-                      ((NSRange_){0, slices_of(&t->t)}));
+                      ((NSRange_){0, chip_slices(&t->t)}));
     if (!v)
         return;
     SEND(void, (id), chip_blit(c), "generateMipmapsForTexture:", v);
@@ -380,7 +353,7 @@ id chip_view(Chip* c, Thing* t, u8 base, u8 top, bool stencil) {
     id v = SEND(id, (NSUInt, NSUInt, NSRange_, NSRange_, Order), t->main,
                 "newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:",
                 stencil ? FORMAT_STENCIL_VIEW : t->t.format, type_of(&t->t),
-                ((NSRange_){base, top - base + 1u}), ((NSRange_){0, slices_of(&t->t)}),
+                ((NSRange_){base, top - base + 1u}), ((NSRange_){0, chip_slices(&t->t)}),
                 order ? o : as_is);
     if (!v)
         return t->main;
@@ -415,7 +388,7 @@ id chip_empty(Chip* c, GlslSampler s) {
         return *slot;
     }
     const Slice from = chip_stream(c, black, 4);
-    for (u32 i = 0; *slot && from.p && i < slices_of(&g); i++)
+    for (u32 i = 0; *slot && from.p && i < chip_slices(&g); i++)
         SEND(void, (id, NSUInt, NSUInt, NSUInt, MtlSize, id, NSUInt, NSUInt, MtlOrigin),
              chip_blit(c),
              "copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:"

@@ -1,6 +1,7 @@
 #include "os.h"
 #include "simd.h"
 #include <errno.h>
+#include <math.h>
 #include <stdatomic.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -1284,4 +1285,36 @@ bool os_thread(void* (*run)(void*), void* arg, size_t stack) {
     bool ok = !pthread_create(&t, &at, run, arg);
     pthread_attr_destroy(&at);
     return ok;
+}
+
+/**
+ * Convert to a 16-bit float, rounding to nearest; too large values become infinite.
+ * @param f (f32)
+ * @return (u16)
+ */
+u16 half_of(f32 f) {
+    u32 x;
+    memcpy(&x, &f, 4);
+    u32 s = x >> 16 & 0x8000, m = x & 0x7FFFFF;
+    i32 e = (i32)(x >> 23 & 255) - 112;
+    if (e >= 31)
+        return (u16)(s | 0x7C00 | (isnan(f) ? 0x200 : 0));
+    if (e <= 0) {
+        if (e < -10)
+            return (u16)s;
+        m |= 0x800000;
+        u32 sh = (u32)(14 - e);
+        return (u16)(s | ((m + (1u << (sh - 1))) >> sh));
+    }
+    return (u16)(s | (((u32)e << 23 | m) + 0x1000) >> 13);
+}
+
+/**
+ * Return a float as one of 11 or 10 bits without a sign.
+ * @param v (f32)
+ * @param mantissa (int)
+ * @return (u32)
+ */
+u32 small_float_of(f32 v, int mantissa) {
+    return v > 0 ? (u32)half_of(MIN(v, 65024)) >> (10 - mantissa) : 0;
 }

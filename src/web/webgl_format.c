@@ -1480,16 +1480,6 @@ static void write_float(u32 type, f32 v, u8* p) {
 static void write_int(u32 type, u32 v, u8* p) { memcpy(p, &v, (size_t)gl_type_bytes(type)); }
 
 /**
- * Return a float as one of 11 or 10 bits without a sign.
- * @param v (f32)
- * @param mantissa (int)
- * @return (u32)
- */
-static u32 to_small_float(f32 v, int mantissa) {
-    return v > 0 ? (u32)half_of(MIN(v, 65024)) >> (10 - mantissa) : 0;
-}
-
-/**
  * Return three floats with one exponent for all.
  * @param v (const f32*)
  * @return (u32)
@@ -1530,8 +1520,8 @@ static void write_pixel(const GLFormat* f, const Pixel* v, u8* p) {
                       (u32)lrintf(CLAMP(v->f[3], 0, 1) * 3) << 30;
         memcpy(p, &u, 4);
     } else if (f->mtl == 92) {
-        u = to_small_float(v->f[0], 6) | to_small_float(v->f[1], 6) << 11 |
-            to_small_float(v->f[2], 5) << 22;
+        u = small_float_of(v->f[0], 6) | small_float_of(v->f[1], 6) << 11 |
+            small_float_of(v->f[2], 5) << 22;
         memcpy(p, &u, 4);
     } else if (f->mtl == 93) {
         u = to_shared_exponent(v->f);

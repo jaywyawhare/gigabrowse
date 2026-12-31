@@ -706,19 +706,6 @@ static void fill(Chip* c, const GpuFill* g) {
 }
 
 /**
- * Lower the limits of work; they never rise.
- * @param c (Chip*)
- * @param g (const GpuLimit*)
- * @return (void)
- */
-static void lower_limits(Chip* c, const GpuLimit* g) {
-    c->most_draw   = MIN(c->most_draw, g->draw);
-    c->most_submit = MIN(c->most_submit, g->submit);
-    if (g->ms)
-        c->most_ms = MIN(c->most_ms, (f64)g->ms);
-}
-
-/**
  * Do a command of gpu_work.h.
  * @param c (Chip*)
  * @param h (const GpuHead*)
@@ -727,9 +714,6 @@ static void lower_limits(Chip* c, const GpuLimit* g) {
  */
 void chip_work_command(Chip* c, const GpuHead* h, const u8* data) {
     switch ((GpuOp)h->op) {
-    case GPU_LIMIT:
-        lower_limits(c, (const void*)h);
-        break;
     case GPU_VIEW_NEW:
         view_new(c, (const void*)h);
         break;

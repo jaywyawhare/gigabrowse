@@ -510,19 +510,6 @@ void chip_perform(Chip* c, const GpuHead* h, const u8* data, const u8* next, con
     c->ahead     = next;
     c->ahead_end = end;
     switch ((GpuOp)h->op) {
-    case GPU_TEXTURE_COPY:
-        chip_texture_copy(c, (const void*)h);
-        break;
-    case GPU_TEXTURE_DRAW:
-        chip_texture_draw(c, (const void*)h);
-        break;
-    case GPU_MIPMAPS:
-        chip_mipmaps(c, (const void*)h);
-        break;
-    case GPU_BLOCKS:
-        c->blocks = *(const GpuBlocks*)h;
-        c->dirty |= DIRTY_BLOCKS;
-        break;
     case GPU_QUERY:
         query_new(c, (const void*)h);
         break;
@@ -535,6 +522,8 @@ void chip_perform(Chip* c, const GpuHead* h, const u8* data, const u8* next, con
     default:
         if (!chip_command(c, h, data))
             chip_work_command(c, h, data);
+        else if (h->op == GPU_BLOCKS)
+            c->dirty |= DIRTY_BLOCKS;
         else if (h->op == GPU_RASTER)
             c->dirty |= DIRTY_RASTER;
         else if (h->op == GPU_TEXTURES)

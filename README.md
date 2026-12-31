@@ -61,7 +61,7 @@ A driven browser reports `navigator.webdriver`. More in [docs/FEATURES.md](docs/
 - Fingerprinting defences.
 - Passwords, one-time codes, passkeys, cards and addresses, kept in the system keychain.
 - A PDF reader, a reader view, printing to PDF, saved page copies with highlights.
-- Video and audio on macOS and Linux. On Android they are built, untested on a phone. WebGL on macOS, and on Linux and Android when EGL and OpenGL ES are present. Calls (WebRTC) and recording on macOS, Linux and Android; on Android they are untested on a phone, and on Linux they need libx264, libopus and VA-API H.264 decoding at run time.
+- Video and audio on macOS and Linux. On Android they are built, untested on a phone. WebGL 1 and 2 on macOS, and on Linux and Android when EGL and OpenGL ES 3 are present; on Android it has not been run. Calls (WebRTC) and recording on macOS, Linux and Android; on Android they are untested on a phone, and on Linux they need libx264, libopus and VA-API H.264 decoding at run time.
 - "Connect a Phone": pages, texts and one-time codes from a phone over your own network, without an account. Off by default.
 - Extensions in the `.crx` format, and import of bookmarks and sign-ins from other browsers.
 - Sync through a folder you choose, encrypted, without an account.

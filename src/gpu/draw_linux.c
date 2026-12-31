@@ -1,30 +1,7 @@
 #include "gl.h"
 
 /**
- * Return a 32-bit number from a chip blob, low byte first.
- * @param p (const u8*)
- * @return (u32)
- */
-static u32 get_u32(const u8* p) {
-    return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24;
-}
-
-/**
- * Swap red and blue of packed pixels.
- * @param p (u8*)
- * @param n (size_t)
- * @return (void)
- */
-static void swap_rb(u8* p, size_t n) {
-    for (size_t i = 0; i < n; i++, p += 4) {
-        const u8 r = p[0];
-        p[0]       = p[2];
-        p[2]       = r;
-    }
-}
-
-/**
- * Make a buffer with what it begins with.
+ * Make a buffer with what it begins with; the rest is zero.
  * @param c (Chip*)
  * @param g (const GpuBuffer*)
  * @param data (const u8*)
@@ -34,12 +11,19 @@ void chip_buffer_new(Chip* c, const GpuBuffer* g, const u8* data) {
     Thing* t = chip_new_thing(c, g->id, THING_BUFFER);
     if (!t)
         return;
+    u8* all = calloc(1, (size_t)MAX(g->size, 1));
+    if (!all) {
+        chip_say(c, "no memory for a buffer");
+        c->lost = true;
+        return;
+    }
+    if (g->h.ndata && data)
+        memcpy(all, data, (size_t)MIN(g->h.ndata, g->size));
     t->size = g->size;
     gl.gen_buffers(1, &t->name);
-    gl.bind_buffer(GL_ARRAY_BUFFER_, t->name);
-    gl.buffer_data(GL_ARRAY_BUFFER_, (GlSizePtr)MAX(g->size, 1), NULL, GL_STATIC_DRAW_);
-    if (g->h.ndata && data)
-        gl.buffer_sub_data(GL_ARRAY_BUFFER_, 0, (GlSizePtr)MIN(g->h.ndata, g->size), data);
+    gl.bind_buffer(GL_COPY_WRITE_BUFFER_, t->name);
+    gl.buffer_data(GL_COPY_WRITE_BUFFER_, (GlSizePtr)MAX(g->size, 1), all, GL_STATIC_DRAW_);
+    free(all);
 }
 
 /**
@@ -54,8 +38,8 @@ void chip_buffer_put(Chip* c, const GpuBuffer* g, const u8* data) {
     const u64 n = g->h.ndata;
     if (!t || !t->name || !n || g->at > t->size || n > t->size - g->at)
         return;
-    gl.bind_buffer(GL_ARRAY_BUFFER_, t->name);
-    gl.buffer_sub_data(GL_ARRAY_BUFFER_, (GlSizePtr)g->at, (GlSizePtr)n, data);
+    gl.bind_buffer(GL_COPY_WRITE_BUFFER_, t->name);
+    gl.buffer_sub_data(GL_COPY_WRITE_BUFFER_, (GlSizePtr)g->at, (GlSizePtr)n, data);
 }
 
 /**
@@ -68,155 +52,21 @@ void chip_buffer_put(Chip* c, const GpuBuffer* g, const u8* data) {
 void chip_buffer_copy(Chip* c, const GpuBuffer* g, bool out) {
     Thing *from, *to;
     u64 at;
-    u8* tmp;
-    if (!chip_copy_span(c, g, out, &from, &to, &at) || !from->name)
+    if (!chip_copy_span(c, g, out, &from, &to, &at) || !from->name || (!out && !to->name))
         return;
-    tmp = xmalloc((size_t)g->size);
-    gl.bind_buffer(GL_ARRAY_BUFFER_, from->name);
-    gl.buffer_sub_data(GL_ARRAY_BUFFER_, 0, 0, NULL);
-    UNUSED(tmp);
-    free(tmp);
-    if (out)
-        memset(c->out.p + at, 0, (size_t)g->size);
-    else if (to)
-        chip_say(c, "a buffer copy is not read back yet");
-}
-
-/**
- * Make a colour or depth texture that can be drawn into.
- * @param c (Chip*)
- * @param t (Thing*)
- * @param g (const GpuTexture*)
- * @return (void)
- */
-static void make_target(Chip* c, Thing* t, const GpuTexture* g) {
-    const GlSize w = (GlSize)MAX(g->w, 1), h = (GlSize)MAX(g->h_, 1);
-    if (g->format >= FORMAT_DEPTH_FIRST) {
-        gl.gen_renderbuffers(1, &t->extra);
-        gl.bind_renderbuffer(GL_RENDERBUFFER_, t->extra);
-        if (g->samples > 1 && gl.renderbuffer_storage_ms)
-            gl.renderbuffer_storage_ms(GL_RENDERBUFFER_, (GlSize)g->samples, GL_DEPTH24_STENCIL8_,
-                                       w, h);
-        else
-            gl.renderbuffer_storage(GL_RENDERBUFFER_, GL_DEPTH24_STENCIL8_, w, h);
+    gl.bind_buffer(GL_COPY_READ_BUFFER_, from->name);
+    if (!out) {
+        gl.bind_buffer(GL_COPY_WRITE_BUFFER_, to->name);
+        gl.copy_buffer(GL_COPY_READ_BUFFER_, GL_COPY_WRITE_BUFFER_, (GlSizePtr)g->from_at,
+                       (GlSizePtr)at, (GlSizePtr)g->size);
         return;
     }
-    gl.gen_textures(1, &t->name);
-    gl.bind_texture(GL_TEXTURE_2D_, t->name);
-    gl.tex_parameter_i(GL_TEXTURE_2D_, GL_TEXTURE_MIN_FILTER_, GL_NEAREST_);
-    gl.tex_parameter_i(GL_TEXTURE_2D_, GL_TEXTURE_MAG_FILTER_, GL_NEAREST_);
-    gl.tex_parameter_i(GL_TEXTURE_2D_, 0x2802, GL_CLAMP_TO_EDGE_);
-    gl.tex_parameter_i(GL_TEXTURE_2D_, 0x2803, GL_CLAMP_TO_EDGE_);
-    if (g->samples > 1 && gl.renderbuffer_storage_ms) {
-        gl.gen_renderbuffers(1, &t->extra);
-        gl.bind_renderbuffer(GL_RENDERBUFFER_, t->extra);
-        gl.renderbuffer_storage_ms(GL_RENDERBUFFER_, (GlSize)g->samples, GL_RGBA8_, w, h);
-    } else
-        gl.tex_image_2d(GL_TEXTURE_2D_, 0, GL_RGBA_, w, h, 0, GL_RGBA_, GL_UNSIGNED_BYTE_, NULL);
-    UNUSED(c);
-}
-
-/**
- * Make a texture; what one of the same number held goes.
- * @param c (Chip*)
- * @param g (const GpuTexture*)
- * @return (void)
- */
-void chip_texture_new(Chip* c, const GpuTexture* g) {
-    Thing* t = chip_new_thing(c, g->id, THING_TEXTURE);
-    if (!t)
-        return;
-    t->t = *g;
-    make_target(c, t, g);
-    if (g->zero && t->name && g->samples <= 1) {
-        gl.bind_framebuffer(GL_FRAMEBUFFER_, c->fbo);
-        gl.framebuffer_texture_2d(GL_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_, GL_TEXTURE_2D_, t->name,
-                                  0);
-        gl.viewport(0, 0, (GlSize)g->w, (GlSize)g->h_);
-        gl.disable(GL_SCISSOR_TEST_);
-        gl.color_mask(1, 1, 1, 1);
-        gl.clear_color(0, 0, 0, 0);
-        gl.clear(GL_COLOR_BUFFER_BIT_);
-        c->target_known = false;
+    const void* p = gl.map_buffer(GL_COPY_READ_BUFFER_, (GlSizePtr)g->from_at, (GlSizePtr)g->size,
+                                  GL_MAP_READ_BIT_);
+    if (p) {
+        memcpy(c->out.p + at, p, (size_t)g->size);
+        gl.unmap_buffer(GL_COPY_READ_BUFFER_);
     }
-}
-
-/**
- * Fill a part of a texture.
- * @param c (Chip*)
- * @param g (const GpuRegion*)
- * @param data (const u8*)
- * @return (void)
- */
-void chip_texture_put(Chip* c, const GpuRegion* g, const u8* data) {
-    Thing* t = chip_thing(c, g->id, THING_TEXTURE);
-    u8* copy;
-    if (!t || !t->name || !data || (u64)g->image_bytes * MAX(g->d, 1) > g->h.ndata)
-        return;
-    copy = xmalloc(g->h.ndata);
-    memcpy(copy, data, g->h.ndata);
-    if (t->t.format == FORMAT_BGRA8)
-        swap_rb(copy, (size_t)g->w * g->h_);
-    gl.bind_texture(GL_TEXTURE_2D_, t->name);
-    gl.tex_sub_image_2d(GL_TEXTURE_2D_, (GlInt)g->level, (GlInt)g->x, (GlInt)g->y, (GlSize)g->w,
-                        (GlSize)g->h_, GL_RGBA_, GL_UNSIGNED_BYTE_, copy);
-    free(copy);
-    UNUSED(c);
-}
-
-/**
- * Attach the current colour and depth, and return whether the framebuffer is complete.
- * @param c (Chip*)
- * @return (void)
- */
-void chip_bind_target(Chip* c) {
-    const Thing* color = chip_thing(c, c->target.color[0].id, THING_TEXTURE);
-    const Thing* depth = chip_thing(c, c->target.depth.id, THING_TEXTURE);
-    gl.bind_framebuffer(GL_FRAMEBUFFER_, c->fbo);
-    if (color && color->extra)
-        gl.framebuffer_renderbuffer(GL_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_, GL_RENDERBUFFER_,
-                                    color->extra);
-    else if (color && color->name)
-        gl.framebuffer_texture_2d(GL_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_, GL_TEXTURE_2D_,
-                                  color->name, 0);
-    if (depth && depth->extra)
-        gl.framebuffer_renderbuffer(GL_FRAMEBUFFER_, GL_DEPTH_STENCIL_ATTACHMENT_, GL_RENDERBUFFER_,
-                                    depth->extra);
-}
-
-/**
- * Copy a part of a texture into the room for answers.
- * @param c (Chip*)
- * @param g (const GpuRegion*)
- * @return (void)
- */
-void chip_texture_read(Chip* c, const GpuRegion* g) {
-    const Thing* t = chip_thing(c, g->id, THING_TEXTURE);
-    u8* dest;
-    if (!t || g->room > c->out.n || g->image_bytes > c->out.n - g->room)
-        return;
-    dest = c->out.p + g->room;
-    if (t->extra && gl.blit_framebuffer) {
-        gl.bind_framebuffer(GL_READ_FRAMEBUFFER_, c->fbo);
-        gl.framebuffer_renderbuffer(GL_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_, GL_RENDERBUFFER_,
-                                    t->extra);
-        gl.bind_framebuffer(GL_DRAW_FRAMEBUFFER_, c->read_fbo);
-        if (t->name)
-            gl.framebuffer_texture_2d(GL_DRAW_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_, GL_TEXTURE_2D_,
-                                      t->name, 0);
-        gl.blit_framebuffer(0, 0, (GlInt)t->t.w, (GlInt)t->t.h_, 0, 0, (GlInt)t->t.w,
-                            (GlInt)t->t.h_, GL_COLOR_BUFFER_BIT_, GL_NEAREST_);
-        gl.bind_framebuffer(GL_FRAMEBUFFER_, c->read_fbo);
-    } else if (t->name) {
-        gl.bind_framebuffer(GL_FRAMEBUFFER_, c->read_fbo);
-        gl.framebuffer_texture_2d(GL_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_, GL_TEXTURE_2D_, t->name,
-                                  0);
-    } else
-        return;
-    gl.read_pixels((GlInt)g->x, (GlInt)g->y, (GlSize)g->w, (GlSize)g->h_, GL_RGBA_,
-                   GL_UNSIGNED_BYTE_, dest);
-    if (t->t.format == FORMAT_BGRA8)
-        swap_rb(dest, (size_t)g->w * g->h_);
 }
 
 /**
@@ -231,75 +81,85 @@ void chip_target(Chip* c, const GpuTarget* g) {
 }
 
 /**
+ * Attach the colours and the depth of the target.
+ * @param c (Chip*)
+ * @return (bool) false: there is none
+ */
+bool chip_bind_target(Chip* c) {
+    if (!c->target_known)
+        return false;
+    gl.bind_framebuffer(GL_FRAMEBUFFER_, c->fbo);
+    for (u32 i = 0; i < GPU_TARGETS; i++) {
+        const GpuAttachment* a = &c->target.color[i];
+        chip_attach(GL_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_ + i, chip_thing(c, a->id, THING_TEXTURE),
+                    a->level, a->z);
+    }
+    const Thing* depth = chip_thing(c, c->target.depth.id, THING_TEXTURE);
+    chip_attach(GL_FRAMEBUFFER_, GL_DEPTH_STENCIL_ATTACHMENT_, NULL, 0, 0);
+    if (depth)
+        chip_attach(GL_FRAMEBUFFER_,
+                    depth->t.format == FORMAT_BOTH ? GL_DEPTH_STENCIL_ATTACHMENT_
+                                                   : GL_DEPTH_ATTACHMENT_,
+                    depth, c->target.depth.level, c->target.depth.z);
+    return true;
+}
+
+/**
+ * Choose which colours of the target are written.
+ * @param c (Chip*)
+ * @param write (const u8*) a mask for each
+ * @return (void)
+ */
+static void draw_into(Chip* c, const u8* write) {
+    GlEnum bufs[GPU_TARGETS];
+    u8 mask = 0;
+    for (u32 i = 0; i < GPU_TARGETS; i++) {
+        const bool on = write[i] && chip_thing(c, c->target.color[i].id, THING_TEXTURE);
+        bufs[i]       = on ? GL_COLOR_ATTACHMENT0_ + i : 0;
+        if (on && !mask)
+            mask = write[i];
+    }
+    gl.draw_buffers(GPU_TARGETS, bufs);
+    gl.color_mask(mask & 1, mask >> 1 & 1, mask >> 2 & 1, mask >> 3 & 1);
+}
+
+/**
  * Clear the target, or the part of it that the scissor names.
  * @param c (Chip*)
  * @param g (const GpuClear*)
  * @return (void)
  */
 void chip_clear(Chip* c, const GpuClear* g) {
-    f32 v[4]   = {0};
-    GlBit bits = 0;
-    if (!c->target_known)
+    if (!chip_bind_target(c))
         return;
-    chip_bind_target(c);
-    gl.viewport(0, 0, (GlSize)c->target.w, (GlSize)c->target.h_);
+    u8 all[GPU_TARGETS];
+    memset(all, 15, sizeof all);
+    draw_into(c, all);
     gl.enable(GL_SCISSOR_TEST_);
+    gl.disable(GL_RASTERIZER_DISCARD_);
     gl.scissor((GlInt)g->scissor[0], (GlInt)g->scissor[1], (GlSize)g->scissor[2],
                (GlSize)g->scissor[3]);
-    if (g->base[0]) {
-        memcpy(v, g->color[0], sizeof v);
-        gl.color_mask(g->write[0] & 1, g->write[0] & 2, g->write[0] & 4, g->write[0] & 8);
-        gl.clear_color(v[0], v[1], v[2], v[3]);
-        bits |= GL_COLOR_BUFFER_BIT_;
+    for (int i = 0; i < GPU_TARGETS; i++) {
+        const u8 w = g->write[i];
+        if (!g->base[i] || !chip_thing(c, c->target.color[i].id, THING_TEXTURE))
+            continue;
+        gl.color_mask(w & 1, w >> 1 & 1, w >> 2 & 1, w >> 3 & 1);
+        if (g->base[i] == GL_BASE_FLOAT)
+            gl.clear_fv(GL_COLOR_, i, (const GlFloat*)(const void*)g->color[i]);
+        else if (g->base[i] == GL_BASE_INT)
+            gl.clear_iv(GL_COLOR_, i, (const GlInt*)g->color[i]);
+        else
+            gl.clear_uiv(GL_COLOR_, i, g->color[i]);
     }
     if (g->depth) {
         gl.depth_mask(1);
-        gl.clear_depth(g->to_depth);
-        bits |= GL_DEPTH_BUFFER_BIT_;
+        gl.clear_fv(GL_DEPTH_, 0, &g->to_depth);
     }
     if (g->stencil) {
+        const GlInt to = (GlInt)g->to_stencil;
         gl.stencil_mask(g->stencil_mask);
-        gl.clear_stencil((GlInt)g->to_stencil);
-        bits |= GL_STENCIL_BUFFER_BIT_;
+        gl.clear_iv(GL_STENCIL_, 0, &to);
     }
-    if (bits)
-        gl.clear(bits);
-    gl.color_mask(1, 1, 1, 1);
-}
-
-/**
- * Copy a multisample target into a texture of one sample.
- * @param c (Chip*)
- * @param g (const GpuCopy*)
- * @return (void)
- */
-void chip_resolve(Chip* c, const GpuCopy* g) {
-    const Thing* from = chip_thing(c, g->from, THING_TEXTURE);
-    const Thing* to   = chip_thing(c, g->to, THING_TEXTURE);
-    if (!from || !to || !to->name)
-        return;
-    if (from->extra && gl.blit_framebuffer) {
-        gl.bind_framebuffer(GL_READ_FRAMEBUFFER_, c->fbo);
-        gl.framebuffer_renderbuffer(GL_READ_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_, GL_RENDERBUFFER_,
-                                    from->extra);
-        gl.bind_framebuffer(GL_DRAW_FRAMEBUFFER_, c->read_fbo);
-        gl.framebuffer_texture_2d(GL_DRAW_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_, GL_TEXTURE_2D_,
-                                  to->name, 0);
-        gl.blit_framebuffer(0, 0, (GlInt)from->t.w, (GlInt)from->t.h_, 0, 0, (GlInt)to->t.w,
-                            (GlInt)to->t.h_, GL_COLOR_BUFFER_BIT_, GL_NEAREST_);
-    } else if (from->name && from->name != to->name) {
-        u8* px = xmalloc((size_t)from->t.w * from->t.h_ * 4);
-        gl.bind_framebuffer(GL_FRAMEBUFFER_, c->read_fbo);
-        gl.framebuffer_texture_2d(GL_FRAMEBUFFER_, GL_COLOR_ATTACHMENT0_, GL_TEXTURE_2D_,
-                                  from->name, 0);
-        gl.read_pixels(0, 0, (GlSize)from->t.w, (GlSize)from->t.h_, GL_RGBA_, GL_UNSIGNED_BYTE_,
-                       px);
-        gl.bind_texture(GL_TEXTURE_2D_, to->name);
-        gl.tex_sub_image_2d(GL_TEXTURE_2D_, 0, 0, 0, (GlSize)to->t.w, (GlSize)to->t.h_, GL_RGBA_,
-                            GL_UNSIGNED_BYTE_, px);
-        free(px);
-    }
-    c->target_known = false;
 }
 
 /**
@@ -325,57 +185,142 @@ static GlUint compile_shader(Chip* c, GlEnum kind, const char* src, u32 n) {
     return 0;
 }
 
+typedef struct Blob {
+    const u8* p;
+    u32 n, at;
+    bool bad;
+} Blob;
+
 /**
- * Take names of attributes and uniforms from a chip blob.
+ * Return a 32-bit number from a chip blob, low byte first.
+ * @param b (Blob*)
+ * @return (u32)
+ */
+static u32 take_u32(Blob* b) {
+    if (b->bad || b->n - b->at < 4) {
+        b->bad = true;
+        return 0;
+    }
+    const u8* p = b->p + b->at;
+    b->at += 4;
+    return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24;
+}
+
+/**
+ * Return a name from a chip blob, to be freed; empty when the blob ends too soon.
+ * @param b (Blob*)
+ * @return (char*)
+ */
+static char* take_name(Blob* b) {
+    u32 n = take_u32(b);
+    if (b->bad || n > b->n - b->at) {
+        b->bad = true;
+        n      = 0;
+    }
+    char* s = str_dupz(str_n((const char*)b->p + b->at, n));
+    b->at += n;
+    return s;
+}
+
+/**
+ * Give the attributes their places.
  * @param t (Thing*)
- * @param p (const u8*)
+ * @param b (Blob*)
  * @param n (u32)
- * @param at (u32*)
+ * @return (void)
+ */
+static void take_attribs(Thing* t, Blob* b, u32 n) {
+    for (u32 i = 0; i < n && !b->bad; i++) {
+        const u32 loc = take_u32(b), kind = take_u32(b);
+        char* name = take_name(b);
+        for (u32 c = 0; c < MIN(kind >> 8 & 255, 4) && loc + c < GLSL_ATTRIBS; c++)
+            t->attrib_base[loc + c] = (u8)kind;
+        if (!b->bad)
+            gl.bind_attrib(t->name, loc, name);
+        free(name);
+    }
+}
+
+/**
+ * Take the uniforms of a program.
+ * @param t (Thing*)
+ * @param b (Blob*)
+ * @param n (u32)
+ * @return (void)
+ */
+static void take_uniforms(Thing* t, Blob* b, u32 n) {
+    t->uniforms = xcalloc(MIN(n, b->n / 20) + 1, sizeof *t->uniforms);
+    for (u32 i = 0; i < MIN(n, b->n / 20) && !b->bad; i++) {
+        Uniform* u     = &t->uniforms[i];
+        u->at[0]       = (i32)take_u32(b);
+        u->at[1]       = (i32)take_u32(b);
+        const u32 kind = take_u32(b);
+        u->base        = (u8)kind;
+        u->rows        = (u8)(kind >> 8);
+        u->cols        = (u8)(kind >> 16);
+        u->size        = (i32)take_u32(b);
+        u->name        = take_name(b);
+        t->nuniform    = i + 1;
+    }
+}
+
+/**
+ * Take the uniform blocks and what transform feedback keeps.
+ * @param t (Thing*)
+ * @param b (Blob*)
+ * @param nblocks (u32)
+ * @param nfeedback (u32)
+ * @param interleaved (bool)
+ * @return (char**) names of the blocks, to be freed with each of them
+ */
+static char** take_blocks(Thing* t, Blob* b, u32 nblocks, u32 nfeedback, bool interleaved) {
+    char** names = xcalloc(GL_BINDS, sizeof *names);
+    char* kept[GLSL_FEEDBACK_VECTORS * 4];
+    u32 n      = 0;
+    t->nblocks = MIN(nblocks, GL_BINDS);
+    for (u32 i = 0; i < t->nblocks; i++) {
+        t->block_slot[i][0] = (i32)take_u32(b);
+        t->block_slot[i][1] = (i32)take_u32(b);
+        names[i]            = take_name(b);
+    }
+    while (n < MIN(nfeedback, ARRAY_LEN(kept)) && !b->bad)
+        kept[n++] = take_name(b);
+    if (n && !b->bad)
+        gl.feedback_varyings(t->name, (GlSize)n, (const GlChar* const*)kept,
+                             interleaved ? GL_INTERLEAVED_ATTRIBS_ : GL_SEPARATE_ATTRIBS_);
+    for (u32 i = 0; i < n; i++)
+        free(kept[i]);
+    return names;
+}
+
+/**
+ * Link two shaders into a program.
+ * @param c (Chip*)
+ * @param t (Thing*)
+ * @param text (const char*) vertex shader, then fragment shader
+ * @param vs_n (u32)
+ * @param fs_n (u32)
  * @return (bool)
  */
-static bool take_names(Thing* t, const u8* p, u32 n, u32* at) {
-    const u32 na = get_u32(p + 12), nu = get_u32(p + 16);
-    u32 i;
-    *at = 20;
-    for (i = 0; i < na; i++) {
-        u32 loc, nn;
-        if (*at + 8 > n)
-            return false;
-        loc = get_u32(p + *at);
-        nn  = get_u32(p + *at + 4);
-        *at += 8;
-        if (*at + nn > n || nn > 255)
-            return false;
-        {
-            char name[256];
-            memcpy(name, p + *at, nn);
-            name[nn] = 0;
-            gl.bind_attrib(t->name, loc, name);
+static bool link_shaders(Chip* c, Thing* t, const char* text, u32 vs_n, u32 fs_n) {
+    const GlUint vs = compile_shader(c, GL_VERTEX_SHADER_, text, vs_n);
+    const GlUint fs = compile_shader(c, GL_FRAGMENT_SHADER_, text + vs_n, fs_n);
+    GlInt ok        = 0;
+    if (vs && fs) {
+        gl.attach_shader(t->name, vs);
+        gl.attach_shader(t->name, fs);
+        gl.link_program(t->name);
+        gl.get_program_iv(t->name, GL_LINK_STATUS_, &ok);
+        if (!ok) {
+            char log[512];
+            GlInt logn = 0;
+            gl.get_program_log(t->name, (GlSize)sizeof log, &logn, log);
+            chip_say(c, "a program does not link: %s", log);
         }
-        *at += nn;
     }
-    t->nuniform = nu;
-    t->uniforms = xcalloc(nu ? nu : 1, sizeof *t->uniforms);
-    for (i = 0; i < nu; i++) {
-        u32 nn;
-        if (*at + 20 > n)
-            return false;
-        t->uniforms[i].at[0] = (i32)get_u32(p + *at);
-        t->uniforms[i].at[1] = (i32)get_u32(p + *at + 4);
-        t->uniforms[i].base  = p[*at + 8];
-        t->uniforms[i].rows  = p[*at + 9];
-        t->uniforms[i].cols  = p[*at + 10];
-        t->uniforms[i].size  = (i32)get_u32(p + *at + 12);
-        nn                   = get_u32(p + *at + 16);
-        *at += 20;
-        if (*at + nn > n)
-            return false;
-        t->uniforms[i].name = xmalloc(nn + 1);
-        memcpy(t->uniforms[i].name, p + *at, nn);
-        t->uniforms[i].name[nn] = 0;
-        *at += nn;
-    }
-    return true;
+    gl.delete_shader(vs);
+    gl.delete_shader(fs);
+    return ok;
 }
 
 /**
@@ -386,109 +331,125 @@ static bool take_names(Thing* t, const u8* p, u32 n, u32* at) {
  * @return (void)
  */
 void chip_program_new(Chip* c, const GpuProgram* g, const char* text) {
-    Thing* t    = chip_new_thing(c, g->id, THING_PROGRAM);
-    const u8* p = (const u8*)text;
-    u32 vs_n, fs_n, at = 0, i;
-    GlUint vs, fs;
-    GlInt ok = 0;
-    if (!t || g->h.ndata < 20 || get_u32(p) != 0x314C4747) {
-        if (t)
-            t->failed = true;
+    Thing* t = chip_new_thing(c, g->id, THING_PROGRAM);
+    Blob b   = {.p = (const u8*)text, .n = g->h.ndata};
+    if (!t)
         return;
-    }
-    vs_n    = get_u32(p + 4);
-    fs_n    = get_u32(p + 8);
+    t->failed = true;
+    if (take_u32(&b) != 0x324C4747)
+        return;
+    const u32 vs_n = take_u32(&b), fs_n = take_u32(&b), na = take_u32(&b), nu = take_u32(&b);
+    const u32 nb = take_u32(&b), nf = take_u32(&b), interleaved = take_u32(&b);
     t->name = gl.create_program();
-    if (!take_names(t, p, g->h.ndata, &at) || at + vs_n + fs_n > g->h.ndata) {
-        t->failed = true;
-        return;
+    take_attribs(t, &b, na);
+    take_uniforms(t, &b, nu);
+    char** blocks = take_blocks(t, &b, nb, nf, interleaved);
+    if (!b.bad && (u64)vs_n + fs_n <= b.n - b.at)
+        t->failed = !link_shaders(c, t, text + b.at, vs_n, fs_n);
+    for (u32 i = 0; !t->failed && i < t->nuniform; i++)
+        t->uniforms[i].loc = gl.uniform_location(t->name, t->uniforms[i].name);
+    for (u32 i = 0; i < t->nblocks; i++) {
+        const GlUint at = t->failed ? ~0u : gl.block_index(t->name, blocks[i]);
+        if (at != ~0u)
+            gl.block_binding(t->name, at, i);
+        free(blocks[i]);
     }
-    vs = compile_shader(c, GL_VERTEX_SHADER_, text + at, vs_n);
-    fs = compile_shader(c, GL_FRAGMENT_SHADER_, text + at + vs_n, fs_n);
-    if (!vs || !fs) {
-        t->failed = true;
-        return;
-    }
-    gl.attach_shader(t->name, vs);
-    gl.attach_shader(t->name, fs);
-    gl.link_program(t->name);
-    gl.delete_shader(vs);
-    gl.delete_shader(fs);
-    gl.get_program_iv(t->name, GL_LINK_STATUS_, &ok);
-    t->failed = !ok;
-    if (!ok) {
-        char log[512];
-        GlInt logn = 0;
-        gl.get_program_log(t->name, (GlSize)sizeof log, &logn, log);
-        chip_say(c, "a program does not link: %s", log);
-        return;
-    }
-    for (i = 0; i < t->nuniform; i++) {
-        t->uniforms[i].loc[0] = gl.uniform_location(t->name, t->uniforms[i].name);
-        t->uniforms[i].loc[1] = t->uniforms[i].loc[0];
-    }
+    t->draw_id = t->failed ? -1 : gl.uniform_location(t->name, "webgl_DrawID_");
+    free(blocks);
 }
 
 /**
- * Upload one uniform from the packed bytes of its stage.
+ * Point a sampler, or an array of them, at the texture units of its places.
  * @param u (const Uniform*)
  * @param stage (int)
- * @param mem (const u8*)
- * @param n (size_t)
  * @return (void)
  */
-static void put_uniform(const Uniform* u, int stage, const u8* mem, size_t n) {
-    const i32 at    = u->at[stage];
-    const GlInt loc = u->loc[stage];
-    const u8* p;
-    if (loc < 0 || at < 0 || (size_t)at >= n)
-        return;
-    p = mem + at;
-    if (u->base == GL_BASE_SAMPLER) {
-        gl.uniform_1i(loc, u->at[stage]);
-        return;
-    }
-    if (u->cols > 1 && u->cols == u->rows) {
-        if (u->cols == 2)
-            gl.uniform_matrix_2fv(loc, u->size, 0, (const GlFloat*)p);
-        else if (u->cols == 3)
-            gl.uniform_matrix_3fv(loc, u->size, 0, (const GlFloat*)p);
-        else
-            gl.uniform_matrix_4fv(loc, u->size, 0, (const GlFloat*)p);
-        return;
-    }
-    if (u->base == GL_BASE_FLOAT) {
-        if (u->rows == 1)
-            gl.uniform_1fv(loc, u->size, (const GlFloat*)p);
-        else if (u->rows == 2)
-            gl.uniform_2fv(loc, u->size, (const GlFloat*)p);
-        else if (u->rows == 3)
-            gl.uniform_3fv(loc, u->size, (const GlFloat*)p);
-        else
-            gl.uniform_4fv(loc, u->size, (const GlFloat*)p);
-        return;
-    }
-    if (u->rows == 1)
-        gl.uniform_1iv(loc, u->size, (const GlInt*)p);
-    else if (u->rows == 2)
-        gl.uniform_2iv(loc, u->size, (const GlInt*)p);
-    else if (u->rows == 3)
-        gl.uniform_3iv(loc, u->size, (const GlInt*)p);
-    else
-        gl.uniform_4iv(loc, u->size, (const GlInt*)p);
+static void put_sampler(const Uniform* u, int stage) {
+    GlInt units[GLSL_SAMPLERS];
+    const i32 n = MIN(u->size, GLSL_SAMPLERS - u->at[stage]);
+    for (i32 i = 0; i < n; i++)
+        units[i] = stage * GLSL_SAMPLERS + u->at[stage] + i;
+    if (n > 0)
+        gl.uniform_iv[0](u->loc, n, units);
 }
 
 /**
- * Give a draw its uniforms.
+ * Upload one uniform; its arrays and columns are 16 bytes apart here and close together for GL.
  * @param c (Chip*)
- * @param t (const Thing*)
+ * @param u (const Uniform*)
  * @return (void)
  */
-static void bind_uniforms(Chip* c, const Thing* t) {
+static void put_uniform(Chip* c, const Uniform* u) {
+    const int stage = u->at[0] >= 0 ? 0 : 1;
+    const i32 at    = u->at[stage];
+    if (u->loc < 0 || at < 0)
+        return;
+    if (u->base == GL_BASE_SAMPLER) {
+        if (at < GLSL_SAMPLERS)
+            put_sampler(u, stage);
+        return;
+    }
+    const Buf* mem = &c->uniforms[stage];
+    const u32 cols = MAX(u->cols, 1), rows = u->rows;
+    GlSize n = 0;
+    if (cols > 4 || rows < 1 || rows > 4)
+        return;
+    c->scratch.n = 0;
+    for (; n < u->size; n++) {
+        const u64 from = (u64)at + (u64)n * 16 * cols;
+        if (from + 16 * (cols - 1) + rows * 4 > mem->n)
+            break;
+        for (u32 k = 0; k < cols; k++)
+            buf_put(&c->scratch, mem->p + from + 16 * k, rows * 4);
+    }
+    const void* v = c->scratch.p;
+    if (!n)
+        return;
+    if (cols > 1 && rows > 1)
+        gl.uniform_matrix[cols - 2][rows - 2](u->loc, n, 0, v);
+    else if (u->base == GL_BASE_FLOAT)
+        gl.uniform_fv[rows - 1](u->loc, n, v);
+    else if (u->base == GL_BASE_UINT)
+        gl.uniform_uiv[rows - 1](u->loc, n, v);
+    else
+        gl.uniform_iv[rows - 1](u->loc, n, v);
+}
+
+/**
+ * Bind a part of a buffer, from a byte to its end.
+ * @param c (Chip*)
+ * @param target (GlEnum)
+ * @param slot (u32)
+ * @param id (u32)
+ * @param at (u64)
+ * @return (bool)
+ */
+static bool bind_part(Chip* c, GlEnum target, u32 slot, u32 id, u64 at) {
+    const Thing* b = chip_thing(c, id, THING_BUFFER);
+    if (!b || !b->name || at >= b->size)
+        return false;
+    gl.bind_buffer_range(target, slot, b->name, (GlSizePtr)at, (GlSizePtr)((b->size - at) & ~3ull));
+    return true;
+}
+
+/**
+ * Give a draw its uniforms and uniform blocks.
+ * @param c (Chip*)
+ * @param t (const Thing*)
+ * @return (bool) false: a block has no buffer
+ */
+static bool bind_uniforms(Chip* c, const Thing* t) {
     for (u32 i = 0; i < t->nuniform; i++)
-        for (int s = 0; s < 2; s++)
-            if (t->uniforms[i].at[s] >= 0)
-                put_uniform(&t->uniforms[i], s, (const u8*)c->uniforms[s].p, c->uniforms[s].n);
+        put_uniform(c, &t->uniforms[i]);
+    for (u32 i = 0; i < t->nblocks; i++) {
+        const int stage = t->block_slot[i][0] >= 0 ? 0 : 1;
+        const i32 slot  = t->block_slot[i][stage];
+        if (slot < 0 || slot >= GLSL_BLOCKS ||
+            !bind_part(c, GL_UNIFORM_BUFFER_, i, c->blocks.b[stage][slot].buffer,
+                       c->blocks.b[stage][slot].at))
+            return false;
+    }
+    return true;
 }
 
 /**
@@ -497,35 +458,167 @@ static void bind_uniforms(Chip* c, const Thing* t) {
  * @return (GlEnum)
  */
 static GlEnum fetch_type(u32 format) {
-    static const GlEnum types[] = {
-        GL_FLOAT_, GL_BYTE_,         GL_UNSIGNED_BYTE_, GL_SHORT_, GL_UNSIGNED_SHORT_,
-        GL_INT_,   GL_UNSIGNED_INT_, GL_FLOAT_,         0x140B,    0x8D9F,
-        0x8368};
-    const u32 kind = format & 255;
+    static const GlEnum types[] = {GL_FLOAT_,
+                                   GL_BYTE_,
+                                   GL_UNSIGNED_BYTE_,
+                                   GL_SHORT_,
+                                   GL_UNSIGNED_SHORT_,
+                                   GL_INT_,
+                                   GL_UNSIGNED_INT_,
+                                   GL_FLOAT_,
+                                   GL_HALF_FLOAT_,
+                                   GL_INT_2_10_10_10_,
+                                   GL_UNSIGNED_INT_2_10_10_10_};
+    const u32 kind              = format & 255;
     return kind < ARRAY_LEN(types) ? types[kind] : GL_FLOAT_;
+}
+
+/**
+ * Give an attribute that has no array its value.
+ * @param i (u32)
+ * @param base (u8)
+ * @param value (const u32*)
+ * @return (void)
+ */
+static void bind_value(u32 i, u8 base, const u32* value) {
+    gl.disable_attrib(i);
+    if (base == GL_BASE_INT)
+        gl.attrib_i4iv(i, (const GlInt*)value);
+    else if (base == GL_BASE_UINT)
+        gl.attrib_i4uiv(i, value);
+    else
+        gl.attrib_4fv(i, (const GlFloat*)(const void*)value);
 }
 
 /**
  * Give a draw its attributes.
  * @param c (Chip*)
+ * @param t (const Thing*)
  * @return (void)
  */
-static void bind_arrays(Chip* c) {
+static void bind_arrays(Chip* c, const Thing* t) {
     for (u32 i = 0; i < GLSL_ATTRIBS; i++) {
-        const Thing* b = chip_thing(c, c->arrays.buffer[i], THING_BUFFER);
-        const u32 fmt  = c->arrays.format[i];
+        const Thing* b     = chip_thing(c, c->arrays.buffer[i], THING_BUFFER);
+        const u32 fmt      = c->arrays.format[i];
+        const u8 base      = t->attrib_base[i];
+        const GlSize size  = (GlSize)(fmt >> 8 & 255);
+        const GlSize far_  = (GlSize)c->arrays.a[i].stride;
+        const void* offset = (const void*)(uintptr_t)c->arrays.a[i].offset;
         if (!fmt || !b || !b->name) {
-            gl.disable_attrib(i);
-            gl.attrib_4fv(i, (const GlFloat*)c->arrays.a[i].value);
+            bind_value(i, base, c->arrays.a[i].value);
             continue;
         }
         gl.bind_buffer(GL_ARRAY_BUFFER_, b->name);
         gl.enable_attrib(i);
-        gl.attrib_pointer(i, (GlInt)((fmt >> 8) & 255), fetch_type(fmt),
-                          (fmt & GLSL_FETCH_NORMALIZED) != 0, (GlSize)c->arrays.a[i].stride,
-                          (const void*)(uintptr_t)c->arrays.a[i].offset);
-        if (gl.attrib_divisor)
-            gl.attrib_divisor(i, c->arrays.a[i].divisor);
+        if (base == GL_BASE_INT || base == GL_BASE_UINT)
+            gl.attrib_ipointer(i, size, fetch_type(fmt), far_, offset);
+        else
+            gl.attrib_pointer(i, size, fetch_type(fmt), (fmt & GLSL_FETCH_NORMALIZED) != 0, far_,
+                              offset);
+        gl.attrib_divisor(i, c->arrays.a[i].divisor);
+    }
+}
+
+/**
+ * Set how a texture unit reads its texture.
+ * @param q (GlUint) the sampler of the unit
+ * @param s (const GpuSampler*)
+ * @param depth (bool) the texture has depth, which is mixed only when it is compared
+ * @return (void)
+ */
+static void set_sampler(GlUint q, const GpuSampler* s, bool depth) {
+    static const GlEnum wraps[] = {GL_CLAMP_TO_EDGE_, GL_CLAMP_TO_EDGE_, GL_REPEAT_,
+                                   GL_MIRRORED_REPEAT_};
+    static const GlEnum names[] = {GL_TEXTURE_WRAP_S_, GL_TEXTURE_WRAP_T_, GL_TEXTURE_WRAP_R_};
+    const bool mix              = !depth || s->compare;
+    const u32 min               = mix && s->min;
+    const u32 far_min = !s->mip ? (min ? GL_LINEAR_ : GL_NEAREST_)
+                                : GL_NEAREST_MIPMAP_NEAREST_ + min + (mix && s->mip == 2 ? 2 : 0);
+    gl.sampler_i(q, GL_TEXTURE_MIN_FILTER_, (GlInt)far_min);
+    gl.sampler_i(q, GL_TEXTURE_MAG_FILTER_, mix && s->mag ? GL_LINEAR_ : GL_NEAREST_);
+    for (int i = 0; i < 3; i++)
+        gl.sampler_i(q, names[i], (GlInt)wraps[s->wrap[i] & 3]);
+    gl.sampler_i(q, GL_TEXTURE_COMPARE_MODE_, s->compare ? GL_COMPARE_REF_TO_TEXTURE_ : 0);
+    if (s->compare)
+        gl.sampler_i(q, GL_TEXTURE_COMPARE_FUNC_, GL_NEVER_ + s->compare - 1);
+    gl.sampler_f(q, GL_TEXTURE_MIN_LOD_, MAX(s->lod_min, 0));
+    gl.sampler_f(q, GL_TEXTURE_MAX_LOD_, MAX(s->lod_max, MAX(s->lod_min, 0)));
+    gl.sampler_f(q, GL_TEXTURE_MAX_ANISOTROPY_, (GlFloat)MAX(s->anisotropy, 1));
+}
+
+/**
+ * Give a draw its textures; a unit without one reads black, as an incomplete texture does.
+ * @param c (Chip*)
+ * @return (void)
+ */
+static void bind_textures(Chip* c) {
+    for (u32 unit = 0; unit < 2 * GLSL_SAMPLERS; unit++) {
+        const GpuSampler* s = &c->textures.s[unit / GLSL_SAMPLERS][unit % GLSL_SAMPLERS];
+        if (!s->texture && !s->top)
+            continue;
+        const Thing* t          = chip_thing(c, s->texture, THING_TEXTURE);
+        const GpuTexture empty_ = {.shape = s->base & 3};
+        const GlEnum target     = chip_texture_target(t ? &t->t : &empty_);
+        gl.active_texture(GL_TEXTURE0_ + unit);
+        gl.bind_texture(target, t ? t->name : 0);
+        gl.bind_sampler(unit, t ? c->samplers[unit] : 0);
+        if (!t)
+            continue;
+        const u32 base = MIN(s->base, MAX(t->t.levels, 1) - 1u);
+        gl.tex_parameter_i(target, GL_TEXTURE_BASE_LEVEL_, (GlInt)base);
+        gl.tex_parameter_i(target, GL_TEXTURE_MAX_LEVEL_,
+                           (GlInt)CLAMP(s->top, base, MAX(t->t.levels, 1) - 1u));
+        set_sampler(c->samplers[unit], s, t->t.format >= FORMAT_DEPTH_FIRST);
+    }
+}
+
+/**
+ * Turn a part of the state on or off.
+ * @param what (GlEnum)
+ * @param on (bool)
+ * @return (void)
+ */
+static void toggle(GlEnum what, bool on) {
+    if (on)
+        gl.enable(what);
+    else
+        gl.disable(what);
+}
+
+/**
+ * Set how colours are put together.
+ * @param r (const GpuRaster*)
+ * @return (void)
+ */
+static void bind_blend(const GpuRaster* r) {
+    static const GlEnum factors[]   = {0,     1,     0x300, 0x301,  0x302,  0x303,  0x306, 0x307,
+                                       0x304, 0x305, 0x308, 0x8001, 0x8002, 0x8003, 0x8004};
+    static const GlEnum equations[] = {0x8006, 0x800A, 0x800B, 0x8007, 0x8008};
+    toggle(GL_BLEND_, r->blend);
+    gl.blend_func_separate(factors[r->src_rgb % 15], factors[r->dst_rgb % 15],
+                           factors[r->src_alpha % 15], factors[r->dst_alpha % 15]);
+    gl.blend_equation_separate(equations[r->blend_rgb % 5], equations[r->blend_alpha % 5]);
+    gl.blend_color(r->blend_color[0], r->blend_color[1], r->blend_color[2], r->blend_color[3]);
+}
+
+/**
+ * Set the tests of depth and stencil.
+ * @param r (const GpuRaster*)
+ * @return (void)
+ */
+static void bind_tests(const GpuRaster* r) {
+    static const GlEnum ops[]   = {0x1E00, 0, 0x1E01, 0x1E02, 0x1E03, 0x150A, 0x8507, 0x8508};
+    static const GlEnum sides[] = {GL_FRONT_, GL_BACK_};
+    toggle(GL_DEPTH_TEST_, r->depth_test);
+    gl.depth_mask(r->depth_write);
+    gl.depth_func(GL_NEVER_ + (r->depth_func & 7));
+    toggle(GL_STENCIL_TEST_, r->stencil_test);
+    for (int i = 0; i < 2; i++) {
+        const GpuFace* f = &r->face[i];
+        gl.stencil_func_face(sides[i], GL_NEVER_ + (f->func & 7),
+                             (GlInt)(i ? r->ref_back : r->ref_front), f->read);
+        gl.stencil_op_face(sides[i], ops[f->fail & 7], ops[f->zfail & 7], ops[f->pass & 7]);
+        gl.stencil_mask_face(sides[i], f->write);
     }
 }
 
@@ -535,31 +628,23 @@ static void bind_arrays(Chip* c) {
  * @return (void)
  */
 static void bind_raster(Chip* c) {
-    const GpuRaster* r        = &c->raster;
-    static const GlEnum cmp[] = {0x0200, 0x0201, 0x0202, 0x0203, 0x0204, 0x0205, 0x0206, 0x0207};
+    const GpuRaster* r = &c->raster;
+    draw_into(c, r->write);
     gl.viewport((GlInt)r->viewport[0], (GlInt)r->viewport[1], (GlSize)r->viewport[2],
                 (GlSize)r->viewport[3]);
     gl.depth_range((GlFloat)r->near_z, (GlFloat)r->far_z);
     gl.enable(GL_SCISSOR_TEST_);
     gl.scissor((GlInt)r->scissor[0], (GlInt)r->scissor[1], (GlSize)r->scissor[2],
                (GlSize)r->scissor[3]);
-    gl.color_mask(r->write[0] & 1, r->write[0] & 2, r->write[0] & 4, r->write[0] & 8);
-    if (r->depth_test)
-        gl.enable(GL_DEPTH_TEST_);
-    else
-        gl.disable(GL_DEPTH_TEST_);
-    gl.depth_mask(r->depth_write);
-    gl.depth_func(cmp[r->depth_func & 7]);
-    if (r->cull) {
-        gl.enable(GL_CULL_FACE_);
-        gl.cull_face(r->cull == 1 ? GL_FRONT_ : GL_BACK_);
-    } else
-        gl.disable(GL_CULL_FACE_);
+    bind_tests(r);
+    bind_blend(r);
+    toggle(GL_CULL_FACE_, r->cull);
+    gl.cull_face(r->cull == 1 ? GL_FRONT_ : GL_BACK_);
     gl.front_face(r->clockwise ? GL_CW_ : GL_CCW_);
-    if (r->blend)
-        gl.enable(GL_BLEND_);
-    else
-        gl.disable(GL_BLEND_);
+    toggle(GL_POLYGON_OFFSET_FILL_, r->slope != 0 || r->bias != 0);
+    gl.polygon_offset(r->slope, r->bias);
+    toggle(GL_RASTERIZER_DISCARD_, r->discard);
+    toggle(GL_SAMPLE_ALPHA_TO_COVERAGE_, r->coverage);
 }
 
 /**
@@ -574,6 +659,69 @@ static GlEnum primitive_of(u32 p) {
 }
 
 /**
+ * Bind the indices of a draw: those of a buffer, or those that came with it.
+ * @param c (Chip*)
+ * @param g (const GpuDraw*)
+ * @param indices (const u8*)
+ * @param at (u64*) where they begin
+ * @return (bool) false: they are not all there
+ */
+static bool bind_indices(Chip* c, const GpuDraw* g, const u8* indices, u64* at) {
+    const u64 n = (u64)g->count * g->index_bytes;
+    *at         = 0;
+    if (g->index_buffer) {
+        const Thing* b = chip_thing(c, g->index_buffer, THING_BUFFER);
+        if (!b || !b->name || g->index_at > b->size || n > b->size - g->index_at)
+            return false;
+        *at = g->index_at;
+        gl.bind_buffer(GL_ELEMENT_ARRAY_BUFFER_, b->name);
+        return true;
+    }
+    if (n > g->h.ndata)
+        return false;
+    gl.bind_buffer(GL_ELEMENT_ARRAY_BUFFER_, c->indices);
+    gl.buffer_data(GL_ELEMENT_ARRAY_BUFFER_, (GlSizePtr)n, indices, GL_STREAM_DRAW_);
+    return true;
+}
+
+/**
+ * Draw what is bound, keeping the outputs of the vertices and counting what is seen if asked.
+ * @param c (Chip*)
+ * @param g (const GpuDraw*)
+ * @param at (u64) where the indices begin
+ * @return (void)
+ */
+static void issue(Chip* c, const GpuDraw* g, u64 at) {
+    const GlEnum kind   = primitive_of(g->primitive);
+    const GlSize count  = (GlSize)g->count;
+    const GlSize copies = (GlSize)g->instances;
+    Thing* query        = chip_thing(c, g->query, THING_QUERY);
+    GlUint q            = 0;
+    for (u32 i = 0; g->captures && i < GLSL_FEEDBACKS; i++)
+        bind_part(c, GL_TRANSFORM_FEEDBACK_BUFFER_, i, g->capture[i], g->capture_at[i]);
+    if (query) {
+        gl.gen_queries(1, &q);
+        vec_push(&query->queries, q);
+        gl.begin_query(GL_ANY_SAMPLES_PASSED_, q);
+    }
+    if (g->captures)
+        gl.begin_feedback(kind);
+    toggle(GL_PRIMITIVE_RESTART_, g->index_bytes != 0);
+    if (g->index_bytes)
+        gl.draw_elements(kind, count, g->index_bytes == 4 ? GL_UNSIGNED_INT_ : GL_UNSIGNED_SHORT_,
+                         (const void*)(uintptr_t)at, copies);
+    else
+        gl.draw_arrays(kind, (GlInt)g->first, count, copies);
+    if (g->captures) {
+        gl.end_feedback();
+        for (u32 i = 0; i < GLSL_FEEDBACKS; i++)
+            gl.bind_buffer_range(GL_TRANSFORM_FEEDBACK_BUFFER_, i, 0, 0, 0);
+    }
+    if (query)
+        gl.end_query(GL_ANY_SAMPLES_PASSED_);
+}
+
+/**
  * Draw.
  * @param c (Chip*)
  * @param g (const GpuDraw*)
@@ -581,33 +729,43 @@ static GlEnum primitive_of(u32 p) {
  * @return (void)
  */
 void chip_draw(Chip* c, const GpuDraw* g, const u8* indices) {
-    Thing* t = chip_thing(c, g->program, THING_PROGRAM);
-    if (!t || t->failed || !t->name || !c->target_known ||
-        !chip_spend(c, (u64)g->count * MAX(g->instances, 1)))
+    const Thing* t = chip_thing(c, g->program, THING_PROGRAM);
+    u64 at         = 0;
+    if (!t || t->failed || !t->name || !chip_spend(c, (u64)g->count * MAX(g->instances, 1)) ||
+        !chip_bind_target(c))
         return;
-    chip_bind_target(c);
     bind_raster(c);
     gl.use_program(t->name);
-    bind_uniforms(c, t);
-    bind_arrays(c);
-    if (g->index_bytes) {
-        const Thing* b  = chip_thing(c, g->index_buffer, THING_BUFFER);
-        const GlEnum ty = g->index_bytes == 4 ? GL_UNSIGNED_INT_ : GL_UNSIGNED_SHORT_;
-        if (b && b->name)
-            gl.bind_buffer(GL_ELEMENT_ARRAY_BUFFER_, b->name);
-        if (g->instances > 1 && gl.draw_elements_inst)
-            gl.draw_elements_inst(primitive_of(g->primitive), (GlSize)g->count, ty,
-                                  (const void*)(uintptr_t)g->index_at, (GlSize)g->instances);
-        else
-            gl.draw_elements(primitive_of(g->primitive), (GlSize)g->count, ty,
-                             (const void*)(uintptr_t)g->index_at);
-        UNUSED(indices);
+    if (t->draw_id >= 0)
+        gl.uniform_iv[0](t->draw_id, 1, (const GlInt*)&g->number);
+    if (!bind_uniforms(c, t) || (g->index_bytes && !bind_indices(c, g, indices, &at)))
         return;
+    bind_arrays(c, t);
+    bind_textures(c);
+    issue(c, g, at);
+}
+
+/**
+ * Begin a query anew.
+ * @param c (Chip*)
+ * @param g (const GpuQuery*)
+ * @return (void)
+ */
+void chip_query_new(Chip* c, const GpuQuery* g) { chip_new_thing(c, g->id, THING_QUERY); }
+
+/**
+ * Put how many of the draws of a query were seen into the room of answers.
+ * @param c (Chip*)
+ * @param g (const GpuQuery*)
+ * @return (void)
+ */
+void chip_query_read(Chip* c, const GpuQuery* g) {
+    const Thing* t = chip_thing(c, g->id, THING_QUERY);
+    u64 sum        = 0;
+    for (size_t i = 0; t && i < t->queries.n; i++) {
+        GlUint seen = 0;
+        gl.query_uiv(t->queries.p[i], GL_QUERY_RESULT_, &seen);
+        sum += seen;
     }
-    if (g->instances > 1 && gl.draw_arrays_inst)
-        gl.draw_arrays_inst(primitive_of(g->primitive), (GlInt)g->first, (GlSize)g->count,
-                            (GlSize)g->instances);
-    else
-        gl.draw_arrays(primitive_of(g->primitive), (GlInt)g->first, (GlSize)g->count);
-    UNUSED(indices);
+    ipc_shm_write(&c->out, g->room, &sum, sizeof sum);
 }

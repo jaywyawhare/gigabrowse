@@ -48,7 +48,7 @@ What the browser does, mostly on macOS. Keys: [SHORTCUTS.md](SHORTCUTS.md). Gaps
 - PDF reader of our own, with search, forms and passwords. Scripts in PDF files never run.
 - Reader view, print preview with PDF output, "Take Picture of Page", "Save Page as Markdown".
 - Kept pages (⌘D) store a text copy, note and highlights, searchable and readable when the page is gone. Collections can fill themselves by a saved search; export as a bookmarks file or Markdown.
-- AVIF. Video and audio on macOS and Linux. On Android they are built, untested on a phone. Web Audio on macOS and Linux; on Android it is built, untested on a phone. WebGL 1 and 2 on macOS. WebRTC calls and recording on macOS, Linux and Android, when a camera or microphone and an encoder of the system are there; on Android they are untested on a phone, and on Linux they need libx264, libopus and VA-API H.264 decoding at run time. On Linux and Android, WebGL 1 can create a context, clear, read pixels and draw a triangle when EGL and OpenGL ES are present. Media Source and HLS on macOS.
+- AVIF. Video and audio on macOS and Linux. On Android they are built, untested on a phone. Web Audio on macOS and Linux; on Android it is built, untested on a phone. WebGL 1 and 2 on macOS and Linux. WebRTC calls and recording on macOS, Linux and Android, when a camera or microphone and an encoder of the system are there; on Android they are untested on a phone, and on Linux they need libx264, libopus and VA-API H.264 decoding at run time. Linux and Android draw WebGL with EGL and OpenGL ES 3; on Android it has not been run. Media Source and HLS on macOS.
 - Game controllers, Pointer Lock and full screen; Esc always gets out.
 
 ## Other

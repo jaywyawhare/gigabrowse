@@ -973,19 +973,55 @@ static void put_str(Buf* b, Str s) {
 }
 
 /**
+ * Put a shader as a GL driver takes it, with gl_DrawID as a uniform.
+ * @param b (Buf*)
+ * @param s (Str)
+ * @return (void)
+ */
+static void put_source(Buf* b, Str s) {
+    const Str directive = S("#extension"), name = S("GL_ANGLE_multi_draw"), id = S("gl_DrawID");
+    for (size_t at = 0; at < s.n;) {
+        size_t end = at;
+        while (end < s.n && s.p[end] != '\n')
+            end++;
+        const Str line = str_n(s.p + at, end - at);
+        if (str_find(line, directive) >= 0 && str_find(line, name) >= 0)
+            buf_puts(b, S("uniform highp int webgl_DrawID_;"));
+        else
+            for (size_t i = 0; i < line.n; i++) {
+                if (str_starts(str_n(line.p + i, line.n - i), id)) {
+                    buf_puts(b, S("webgl_DrawID_"));
+                    i += id.n - 1;
+                } else
+                    buf_putc(b, line.p[i]);
+            }
+        if (end < s.n)
+            buf_putc(b, '\n');
+        at = end + 1;
+    }
+}
+
+/**
  * Write the shaders and the names a GL driver needs, after they were found to link.
  * @param l (Linker*)
  * @return (void)
  */
 static void write_gl(Linker* l) {
     GlslProgram* p = l->p;
-    put_u32(&p->glsl, 0x314C4747);
-    put_u32(&p->glsl, (u32)l->s[0]->source.n);
-    put_u32(&p->glsl, (u32)l->s[1]->source.n);
+    put_u32(&p->glsl, 0x324C4747);
+    Buf text[2] = {0};
+    for (int i = 0; i < 2; i++) {
+        put_source(&text[i], l->s[i]->source);
+        put_u32(&p->glsl, (u32)text[i].n);
+    }
     put_u32(&p->glsl, (u32)p->attribs.n);
     put_u32(&p->glsl, (u32)p->uniforms.n);
+    put_u32(&p->glsl, (u32)p->blocks.n);
+    put_u32(&p->glsl, (u32)p->feedback.n);
+    put_u32(&p->glsl, p->interleaved);
     for (size_t i = 0; i < p->attribs.n; i++) {
         put_u32(&p->glsl, (u32)p->attribs.p[i].location);
+        put_u32(&p->glsl, (u32)p->attribs.p[i].base | (u32)p->attribs.p[i].cols << 8);
         put_str(&p->glsl, p->attribs.p[i].name);
     }
     for (size_t i = 0; i < p->uniforms.n; i++) {
@@ -996,10 +1032,18 @@ static void write_gl(Linker* l) {
         put_u32(&p->glsl, (u32)u->size);
         put_str(&p->glsl, u->name);
     }
-    if (l->s[0]->source.n)
-        buf_put(&p->glsl, l->s[0]->source.p, l->s[0]->source.n);
-    if (l->s[1]->source.n)
-        buf_put(&p->glsl, l->s[1]->source.p, l->s[1]->source.n);
+    for (size_t i = 0; i < p->blocks.n; i++) {
+        put_u32(&p->glsl, (u32)p->blocks.p[i].slot[0]);
+        put_u32(&p->glsl, (u32)p->blocks.p[i].slot[1]);
+        put_str(&p->glsl, p->blocks.p[i].name);
+    }
+    for (size_t i = 0; i < p->feedback.n; i++)
+        put_str(&p->glsl, p->feedback.p[i].name);
+    for (int i = 0; i < 2; i++) {
+        if (text[i].n)
+            buf_put(&p->glsl, text[i].p, text[i].n);
+        buf_free(&text[i]);
+    }
 }
 
 /**

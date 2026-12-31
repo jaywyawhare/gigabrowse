@@ -250,6 +250,8 @@ int utf8_put(char out[4], u32 cp);
 size_t ascii_len(const void* p, size_t n);
 size_t utf8_to_utf16_len(Str s);
 size_t utf8_to_utf16(Str s, u16* out);
+u16 half_of(f32 f);
+u32 small_float_of(f32 v, int mantissa);
 void utf16_to_utf8(const u16* p, size_t n, Buf* out);
 void latin1_to_utf8(const u8* p, size_t n, Buf* out);
 

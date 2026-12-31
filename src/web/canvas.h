@@ -286,7 +286,6 @@ bool img_source_resize(ImgSrc* i);
 Surface* surface_copy(const Surface* s, int x, int y, int w, int h);
 ImageData* image_data_new(WCall* w, u32 sw, u32 sh, u8 cs, bool f16, JSValue data);
 Surface* surface_masked(Web* w, const Surface* s, int x, int y, int cw, int ch);
-u16 half_of(f32 f);
 f32 half_to(u16 h);
 void surface_from_rgba(u32* dst, const u8* src, size_t n);
 void surface_to_rgba(u8* dst, const u32* src, size_t n);

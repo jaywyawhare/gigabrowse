@@ -5,6 +5,8 @@
 #endif
 #include <stdarg.h>
 
+enum { MOST_SIDE = 16384, MOST_LAYERS = 2048, MOST_LEVELS = 15 };
+
 /**
  * Note something for the log of the browser.
  * @param c (Chip*)
@@ -99,6 +101,88 @@ bool chip_copy_span(Chip* c, const GpuBuffer* g, bool out, Thing** from, Thing**
 }
 
 /**
+ * Tell whether a texture is of a size that a page can ask for.
+ * @param g (const GpuTexture*)
+ * @return (bool)
+ */
+static bool texture_fits(const GpuTexture* g) {
+    return g->w <= MOST_SIDE && g->h_ <= MOST_SIDE && g->d <= MOST_LAYERS &&
+           g->levels <= MOST_LEVELS;
+}
+
+/**
+ * Return the layers or faces of a texture, or 1.
+ * @param g (const GpuTexture*)
+ * @return (u32)
+ */
+u32 chip_slices(const GpuTexture* g) {
+    return g->shape == GLSL_CUBE ? 6 : g->shape == GLSL_2D_ARRAY ? g->d : 1;
+}
+
+/**
+ * Tell whether a part is inside a level of a texture.
+ * @param g (const GpuTexture*)
+ * @param level (u32)
+ * @param o (const u32[3]) where it begins; z: layer, face or plane
+ * @param s (const u32[3]) its size
+ * @return (bool)
+ */
+bool chip_inside(const GpuTexture* g, u32 level, const u32 o[3], const u32 s[3]) {
+    if (level >= g->levels)
+        return false;
+    const u32 all[3] = {MAX(g->w >> level, 1), MAX(g->h_ >> level, 1),
+                        g->shape == GLSL_3D ? MAX(g->d >> level, 1) : chip_slices(g)};
+    for (int i = 0; i < 3; i++)
+        if (!s[i] || o[i] > all[i] || s[i] > all[i] - o[i])
+            return false;
+    return true;
+}
+
+/**
+ * Lower the limits of work; they never rise.
+ * @param c (Chip*)
+ * @param g (const GpuLimit*)
+ * @return (void)
+ */
+static void lower_limits(Chip* c, const GpuLimit* g) {
+    c->most_draw   = MIN(c->most_draw, g->draw);
+    c->most_submit = MIN(c->most_submit, g->submit);
+    if (g->ms)
+        c->most_ms = MIN(c->most_ms, (f64)g->ms);
+}
+
+/**
+ * Tell whether both parts of a copy between textures are inside them.
+ * @param c (Chip*)
+ * @param g (const GpuCopy*)
+ * @param from (Thing**)
+ * @param to (Thing**)
+ * @return (bool)
+ */
+bool chip_copy_inside(Chip* c, const GpuCopy* g, Thing** from, Thing** to) {
+    const u32 a[] = {(u32)g->sx, (u32)g->sy, g->from_z}, b[] = {(u32)g->x, (u32)g->y, g->to_z};
+    const u32 size[] = {g->w, g->h_, 1};
+    *from            = chip_thing(c, g->from, THING_TEXTURE);
+    *to              = chip_thing(c, g->to, THING_TEXTURE);
+    return *from && *to && chip_inside(&(*from)->t, g->from_level, a, size) &&
+           chip_inside(&(*to)->t, g->to_level, b, size);
+}
+
+/**
+ * Return the texture that a read names, if the part is inside it and its answer has room.
+ * @param c (Chip*)
+ * @param g (const GpuRegion*)
+ * @return (const Thing*) or NULL
+ */
+const Thing* chip_read_from(Chip* c, const GpuRegion* g) {
+    const Thing* t = chip_thing(c, g->id, THING_TEXTURE);
+    const u32 o[] = {g->x, g->y, g->z}, size[] = {g->w, g->h_, 1};
+    const bool fits = t && chip_inside(&t->t, g->level, o, size) && g->room <= c->out.n &&
+                      g->image_bytes <= c->out.n - g->room;
+    return fits ? t : NULL;
+}
+
+/**
  * Do a command that every chip does the same way.
  * @param c (Chip*)
  * @param h (const GpuHead*)
@@ -107,6 +191,9 @@ bool chip_copy_span(Chip* c, const GpuBuffer* g, bool out, Thing** from, Thing**
  */
 bool chip_command(Chip* c, const GpuHead* h, const u8* data) {
     switch ((GpuOp)h->op) {
+    case GPU_LIMIT:
+        lower_limits(c, (const void*)h);
+        break;
     case GPU_BUFFER_NEW:
         chip_buffer_new(c, (const void*)h, data);
         break;
@@ -123,7 +210,8 @@ bool chip_command(Chip* c, const GpuHead* h, const u8* data) {
         chip_new_thing(c, ((const GpuFree*)h)->id, THING_NONE);
         break;
     case GPU_TEXTURE_NEW:
-        chip_texture_new(c, (const void*)h);
+        if (texture_fits((const void*)h))
+            chip_texture_new(c, (const void*)h);
         break;
     case GPU_TEXTURE_PUT:
         chip_texture_put(c, (const void*)h, data);
@@ -160,6 +248,18 @@ bool chip_command(Chip* c, const GpuHead* h, const u8* data) {
         break;
     case GPU_RESOLVE:
         chip_resolve(c, (const void*)h);
+        break;
+    case GPU_TEXTURE_COPY:
+        chip_texture_copy(c, (const void*)h);
+        break;
+    case GPU_TEXTURE_DRAW:
+        chip_texture_draw(c, (const void*)h);
+        break;
+    case GPU_MIPMAPS:
+        chip_mipmaps(c, (const void*)h);
+        break;
+    case GPU_BLOCKS:
+        c->blocks = *(const GpuBlocks*)h;
         break;
     default:
         return false;
