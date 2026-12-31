@@ -14,12 +14,12 @@ typedef struct Texts {
 } Texts;
 
 static const char* const wordless[] = {
-    "popular",   "credits",   "standins",    "scriptlet",  "softkey",     "selftest",
-    "drive",     "ctap",      "ext_",        "filter",     "linux_ax",    "linux_proxy",
-    "appicon",   "debugport", "import_read", "sqlite",     "plat_null",   "resume",
-    "ranges",    "webax",     "live_net",    "agents_t",   "agents_door", "keydown",
-    "crash",     "capture_",  "encode_",     "shell/dev_", "shell/heads", "palette_words",
-    "shell/seek"};
+    "popular",    "credits",   "standins",    "scriptlet",  "softkey",     "selftest",
+    "drive",      "ctap",      "ext_",        "filter",     "linux_ax",    "linux_proxy",
+    "appicon",    "debugport", "import_read", "sqlite",     "plat_null",   "resume",
+    "ranges",     "webax",     "live_net",    "agents_t",   "agents_door", "keydown",
+    "crash",      "capture_",  "encode_",     "shell/dev_", "shell/heads", "palette_words",
+    "shell/seek", "services_linux", "android"};
 
 /**
  * Append what a literal stands for, in small letters; a macro of a format becomes that format.

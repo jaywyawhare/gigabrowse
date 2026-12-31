@@ -138,7 +138,7 @@ POSIX   := tests/shell/test_drive.c tests/shell/test_lists_update.c tests/shell/
            tests/rtc/test_relay.c tests/shell/test_call.c tests/base/shrink_test.c tests/base/simd_test.c tests/base/simd_plain_test.c tests/sandbox/test_slow_start.c
 # These have the window layer of macOS in them, a browser that only macOS has, or its PDF reader to check ours with.
 MACTESTS := tests/gpu/gpu_test.c tests/engine/webgl_test.c tests/engine/webgpu_test.c tests/engine/webgpu_run_test.c tests/engine/print_test.c tests/shell/test_fullpage.c tests/shell/test_arc.c tests/shell/test_first.c tests/shell/test_keys.c tests/shell/test_reveal.c \
-            tests/shell/test_webax_mac.c
+            tests/shell/test_webax_mac.c tests/shell/test_pick.c tests/shell/test_ptrlock.c
 FILLED  := $(foreach f,$(wildcard src/*/*_none.c),$(if $(wildcard $(foreach m,$(filter-out none,$(MINE)),$(f:_none.c=_$(m).c))),$(f)))
 here = $(filter-out $(LAYERS) $(FILLED) $(if $(filter mac,$(OS)),,$(MACTESTS)) $(foreach o,$(OTHERS),%/$(o).c %_$(o).c) $(if $(filter windows,$(OS)),$(POSIX)),$(1))
 srcs = $(call here,$(wildcard src/$(1)/*.c))
@@ -361,7 +361,7 @@ package: $(OUT)/browser.exe
 	@$(HERE)/pack_zip $(OUT)/packed-browser.exe $(OUT)/packed-browser-child.exe $(BUILD)/dist
 else
 package: $(PACK) $(OUT)/pack_linux
-	@$(STRIP) -o $(OUT)/packed $< && $(STRIP) -o $(OUT)/packed-child $<-child && $(STRIP) -o $(OUT)/packed-child-net $<-child-net && $(OUT)/pack_linux $(OUT)/packed $(OUT)/packed-child $(OUT)/packed-child-net $(BUILD)/dist
+	@$(STRIP) -o $(OUT)/packed $< && $(STRIP) -o $(OUT)/packed-child $<-child && $(STRIP) -o $(OUT)/packed-child-jit $<-child-jit && $(STRIP) -o $(OUT)/packed-child-net $<-child-net && $(OUT)/pack_linux $(OUT)/packed $(OUT)/packed-child $(OUT)/packed-child-jit $(OUT)/packed-child-net $(BUILD)/dist
 endif
 # The app for Android: the browser as a library, which the system's own NativeActivity starts, and the program of its children under a name that is
 # unpacked with the libraries. APK_KEY is the key it is signed with; a new one is made where there is none, and updates have to have the same.

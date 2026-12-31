@@ -594,12 +594,10 @@ static void run_ws(Str in) {
  * @return (void)
  */
 static void look_at_record(void* ud, Str rr) {
-    u32 priority;
-    Str ech;
-    bool h3;
+    HttpsRecord r;
     ++*(int*)ud;
-    if (https_rr_read(rr, S("a.test"), 443, &priority, &ech, &h3) &&
-        (!priority || (ech.n && (ech.p < rr.p || ech.p + ech.n > rr.p + rr.n))))
+    if (https_rr_read(rr, 443, &r) && r.ech.n &&
+        (r.ech.p < rr.p || r.ech.p + r.ech.n > rr.p + rr.n))
         panic("keys that are not in the record");
 }
 

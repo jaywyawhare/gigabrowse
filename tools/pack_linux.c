@@ -69,6 +69,11 @@ static const char apparmor[] =
     "profile " PROGRAM " /usr{,/local}/bin/" PROGRAM " flags=(unconfined) {\n"
     "  userns,\n"
     "  include if exists <local/" PROGRAM ">\n"
+    "}\n"
+    "\n"
+    "profile " PROGRAM "-child /usr{,/local}/lib/" PROGRAM
+    "/browser-child{,-jit,-net} flags=(unconfined) {\n"
+    "  userns,\n"
     "}\n";
 
 /**
@@ -151,14 +156,16 @@ static Buf icon(int px) {
  * @param f (Files*)
  * @param program (Str) its bytes
  * @param child (Str)
+ * @param jitchild (Str)
  * @param netchild (Str)
  * @return (void)
  */
-static void collect(Files* f, Str program, Str child, Str netchild) {
+static void collect(Files* f, Str program, Str child, Str jitchild, Str netchild) {
     static const int sizes[] = {16, 24, 32, 48, 64, 128, 256, 512};
     char path[200];
     add(f, "bin/" PROGRAM, 0755, copy(program));
     add(f, "lib/" PROGRAM "/browser-child", 0755, copy(child));
+    add(f, "lib/" PROGRAM "/browser-child-jit", 0755, copy(jitchild));
     add(f, "lib/" PROGRAM "/browser-child-net", 0755, copy(netchild));
     add(f, "share/applications/" ID ".desktop", 0644, copy(str_c(desktop)));
     add(f, "share/metainfo/" ID ".metainfo.xml", 0644, copy(str_c(about)));
@@ -386,33 +393,36 @@ static void app_dir(const char* out, const Files* f) {
  * @return (int)
  */
 int main(int argc, char** argv) {
-    Buf program = {0}, child = {0}, netchild = {0};
+    Buf program = {0}, child = {0}, jitchild = {0}, netchild = {0};
     Files f = {0};
     char name[200], prefix[80];
-    if (argc != 5 || strlen(argv[4]) > 1000) {
-        fprintf(stderr, "usage: pack_linux BINARY CHILD NETCHILD DIRECTORY\n");
+    if (argc != 6 || strlen(argv[5]) > 1000) {
+        fprintf(stderr, "usage: pack_linux BINARY CHILD JITCHILD NETCHILD DIRECTORY\n");
         return 2;
     }
     if (!file_read(argv[1], &program) || program.n < 64)
         die("cannot read", argv[1]);
     if (!file_read(argv[2], &child) || child.n < 64)
         die("cannot read", argv[2]);
-    if (!file_read(argv[3], &netchild) || netchild.n < 64)
+    if (!file_read(argv[3], &jitchild) || jitchild.n < 64)
         die("cannot read", argv[3]);
-    const char* to = argv[4];
+    if (!file_read(argv[4], &netchild) || netchild.n < 64)
+        die("cannot read", argv[4]);
+    const char* to = argv[5];
     int machine    = (u8)program.p[18];
     bool elf = !memcmp(program.p, "\177ELF\2\1", 6), arm = machine == 183;
     errno = 0;
     if (!elf || (!arm && machine != 62) || memcmp(program.p, child.p, 20) != 0 ||
-        memcmp(program.p, netchild.p, 20) != 0)
+        memcmp(program.p, jitchild.p, 20) != 0 || memcmp(program.p, netchild.p, 20) != 0)
         die("not a program for Linux on x86_64 or arm64:", argv[1]);
     const char *arch = arm ? "aarch64" : "x86_64", *debian = arm ? "arm64" : "amd64";
     if (mkdir(to, 0755) && errno != EEXIST)
         die("cannot make", to);
-    collect(&f, buf_str(&program), buf_str(&child), buf_str(&netchild));
+    collect(&f, buf_str(&program), buf_str(&child), buf_str(&jitchild), buf_str(&netchild));
     snprintf(prefix, sizeof prefix, PROGRAM "-" APP_VERSION "/");
     const int libc = MAX(libc_needed(buf_str(&program)),
-                         MAX(libc_needed(buf_str(&child)), libc_needed(buf_str(&netchild))));
+                         MAX(libc_needed(buf_str(&child)), MAX(libc_needed(buf_str(&jitchild)),
+                                                               libc_needed(buf_str(&netchild)))));
     Buf tar = tar_gz(&f, prefix), package = deb(&f, debian, libc);
     snprintf(name, sizeof name, PROGRAM "-" APP_VERSION "-linux-%s.tar.gz", arch);
     put_file(to, name, buf_str(&tar), 0644);
@@ -426,6 +436,7 @@ int main(int argc, char** argv) {
     buf_free(&package);
     buf_free(&program);
     buf_free(&child);
+    buf_free(&jitchild);
     buf_free(&netchild);
     files_free(&f);
     return 0;

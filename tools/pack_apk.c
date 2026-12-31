@@ -83,6 +83,7 @@ typedef enum {
     A_EXTRACT_LIBS,
     A_RESIZEABLE,
     A_HEAP_TAGS,
+    A_REQUIRED,
     A_PACKAGE,
     A__N
 } AttrName;
@@ -114,6 +115,7 @@ static const struct {
                       {"extractNativeLibs", 0x010104ea},
                       {"resizeableActivity", 0x010104f6},
                       {"allowNativeHeapPointerTagging", 0x01010612},
+                      {"required", 0x0101028e},
                       {"package", 0}};
 
 typedef struct XmlAttr {
@@ -159,6 +161,14 @@ static const XmlTag manifest[] = {
     {1, "uses-sdk", {NUM(A_MIN_SDK, 30), NUM(A_TARGET_SDK, 34)}, 2},
     {1, "uses-permission", {TEXT(A_NAME, "android.permission.INTERNET")}, 1},
     {1, "uses-permission", {TEXT(A_NAME, "android.permission.ACCESS_NETWORK_STATE")}, 1},
+    {1, "uses-permission", {TEXT(A_NAME, "android.permission.CAMERA")}, 1},
+    {1, "uses-permission", {TEXT(A_NAME, "android.permission.RECORD_AUDIO")}, 1},
+    {1, "uses-permission", {TEXT(A_NAME, "android.permission.ACCESS_FINE_LOCATION")}, 1},
+    {1, "uses-permission", {TEXT(A_NAME, "android.permission.ACCESS_COARSE_LOCATION")}, 1},
+    {1, "uses-permission", {TEXT(A_NAME, "android.permission.POST_NOTIFICATIONS")}, 1},
+    {1, "uses-feature", {TEXT(A_NAME, "android.hardware.camera"), NO(A_REQUIRED)}, 2},
+    {1, "uses-feature", {TEXT(A_NAME, "android.hardware.microphone"), NO(A_REQUIRED)}, 2},
+    {1, "uses-feature", {TEXT(A_NAME, "android.hardware.location"), NO(A_REQUIRED)}, 2},
     {1, "queries", {{0}}, 0},
     {2, "intent", {{0}}, 0},
     {3, "action", {TEXT(A_NAME, "android.intent.action.VIEW")}, 1},
