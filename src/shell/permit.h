@@ -114,7 +114,7 @@ void ax_android_start(void);
 void ax_android_pump(void);
 void pip_android_pump(void);
 bool pip_android_on(void);
-void android_play_key(int key);
+void android_play_key(int key, f64 v);
 void service_fix(const GeoFix* f);
 void service_notice(u32 key, NoticeEvent e);
 

@@ -15,6 +15,8 @@ typedef enum {
     SOFT_PASSWORD
 } SoftKind;
 
+enum { SDK_TIRAMISU = 33, NOT_EXPORTED = 4 };
+
 typedef void SoftSink(const u16* text, size_t n, int from, int to, int round);
 
 void java_start(ANativeActivity* a, SoftSink* typed);
@@ -57,6 +59,8 @@ jobject java_ask_class(JNIEnv* e, const char* class, const char* name, const cha
 jstring java_text(JNIEnv* e, Str s);
 bool java_from_text(JNIEnv* e, jstring s, Buf* out);
 jobject java_service(JNIEnv* e, jobject activity, const char* name);
+jint java_sdk(JNIEnv* e);
+bool java_listen(JNIEnv* e, jobject activity, const char* action, jobject* kept);
 
 bool java_dex(JNIEnv* e, jobject activity);
 jclass java_cls(JNIEnv* e, const char* name);

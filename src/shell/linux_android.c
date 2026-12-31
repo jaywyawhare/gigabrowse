@@ -1188,7 +1188,7 @@ static void on_change(Note* n) {
         }
         break;
     case NOTE_PLAY:
-        playing_key((PlayKey)n->code, 0);
+        playing_key((PlayKey)n->code, n->t);
         break;
     default:
         break;
@@ -1326,9 +1326,10 @@ static bool pump(void) {
 /**
  * Leave a media key for the browser.
  * @param key (int) PlayKey
+ * @param v (f64) seconds: where to seek; 0 for the other keys
  * @return (void)
  */
-void android_play_key(int key) { leave((Note){.kind = NOTE_PLAY, .code = key}); }
+void android_play_key(int key, f64 v) { leave((Note){.kind = NOTE_PLAY, .code = key, .t = v}); }
 
 /**
  * Tell when a finger that rests becomes a long press.

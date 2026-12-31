@@ -2024,6 +2024,46 @@ void java_end(const ANativeActivity* a) {
 }
 
 /**
+ * Return the SDK of the phone.
+ * @param e (JNIEnv*)
+ * @return (jint)
+ */
+jint java_sdk(JNIEnv* e) {
+    jclass k   = (*e)->FindClass(e, "android/os/Build$VERSION");
+    jfieldID f = k ? (*e)->GetStaticFieldID(e, k, "SDK_INT", "I") : NULL;
+    return f ? (*e)->GetStaticIntField(e, k, f) : 0;
+}
+
+/**
+ * Hand the broadcasts of one action to a new Clicks object of our dex.
+ * @param e (JNIEnv*)
+ * @param activity (jobject)
+ * @param action (const char*)
+ * @param kept (jobject*) the object, held as long as the caller likes
+ * @return (bool) false when it could not be made
+ */
+bool java_listen(JNIEnv* e, jobject activity, const char* action, jobject* kept) {
+    jobject clicks = (*e)->NewObject(e, java_cls(e, "Clicks"),
+                                     (*e)->GetMethodID(e, java_cls(e, "Clicks"), "<init>", "()V"));
+    jobject filter = java_make(e, "android/content/IntentFilter", "(Ljava/lang/String;)V",
+                               java_text(e, str_c(action)));
+    if (!clicks || !filter)
+        return false;
+    if (java_sdk(e) >= SDK_TIRAMISU)
+        java_ask(e, activity, "registerReceiver",
+                 "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)"
+                 "Landroid/content/Intent;",
+                 clicks, filter, NOT_EXPORTED);
+    else
+        java_ask(e, activity, "registerReceiver",
+                 "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)"
+                 "Landroid/content/Intent;",
+                 clicks, filter);
+    *kept = (*e)->NewGlobalRef(e, clicks);
+    return true;
+}
+
+/**
  * Return a JNI environment for this thread, attaching it when it is not the user interface.
  * @return (JNIEnv*) NULL when no activity is there
  */

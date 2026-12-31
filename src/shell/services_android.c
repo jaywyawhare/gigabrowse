@@ -19,8 +19,6 @@ enum {
     PCM16          = 2,
     CAM_BACK       = 0,
     CAM_FRONT      = 1,
-    SDK_TIRAMISU   = 33,
-    NOT_EXPORTED   = 4,
     ASK_WAIT_MS    = 1500
 };
 
@@ -55,17 +53,6 @@ static const char* perm_name(Permission what) {
                                         [PERM_CAMERA]   = "android.permission.CAMERA",
                                         [PERM_MICROPHONE] = "android.permission.RECORD_AUDIO"};
     return what < ARRAY_LEN(names) ? names[what] : NULL;
-}
-
-/**
- * Return the SDK of the phone.
- * @param e (JNIEnv*)
- * @return (jint)
- */
-static jint sdk_of(JNIEnv* e) {
-    jclass k   = (*e)->FindClass(e, "android/os/Build$VERSION");
-    jfieldID f = k ? (*e)->GetStaticFieldID(e, k, "SDK_INT", "I") : NULL;
-    return f ? (*e)->GetStaticIntField(e, k, f) : 0;
 }
 
 /**
@@ -117,7 +104,7 @@ static void do_access(JNIEnv* e, jobject activity, void* ud) {
     const char* name = perm_name(a->what);
     if (!name)
         return;
-    if (a->what == PERM_NOTIFY && sdk_of(e) < SDK_TIRAMISU) {
+    if (a->what == PERM_NOTIFY && java_sdk(e) < SDK_TIRAMISU) {
         a->granted = true;
         return;
     }
@@ -359,30 +346,13 @@ static void on_click(JNIEnv* e, jobject self, jobject context, jobject intent) {
 static void do_clicks(JNIEnv* e, jobject activity, void* ud) {
     JNINativeMethod n = {"onReceive", "(Landroid/content/Context;Landroid/content/Intent;)V",
                          (void*)on_click};
-    jobject filter, clicks;
     UNUSED(ud);
     if (g_svc.clicks || !java_dex(e, activity) || !java_cls(e, "Clicks"))
         return;
     if ((*e)->RegisterNatives(e, java_cls(e, "Clicks"), &n, 1))
         return;
-    clicks = (*e)->NewObject(e, java_cls(e, "Clicks"),
-                             (*e)->GetMethodID(e, java_cls(e, "Clicks"), "<init>", "()V"));
-    filter = java_make(e, "android/content/IntentFilter", "(Ljava/lang/String;)V",
-                       java_text(e, S("gb.notice")));
-    if (!clicks || !filter)
-        return;
-    if (sdk_of(e) >= SDK_TIRAMISU)
-        java_ask(e, activity, "registerReceiver",
-                 "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)"
-                 "Landroid/content/Intent;",
-                 clicks, filter, NOT_EXPORTED);
-    else
-        java_ask(e, activity, "registerReceiver",
-                 "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)"
-                 "Landroid/content/Intent;",
-                 clicks, filter);
-    g_svc.receiver = (*e)->NewGlobalRef(e, clicks);
-    g_svc.clicks   = true;
+    if (java_listen(e, activity, "gb.notice", &g_svc.receiver))
+        g_svc.clicks = true;
 }
 
 /**
