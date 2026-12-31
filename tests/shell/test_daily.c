@@ -130,7 +130,8 @@ static void naming(Win* w) {
 }
 
 /**
- * Check that a film stops when its space is locked, and one that is in another space does not.
+ * Check that a film stops when its space is locked, also one that starts later, and one that is in
+ * another space does not.
  * @param w (Win*)
  * @return (void)
  */
@@ -153,6 +154,10 @@ static void hushed(Win* w) {
     settle(w);
     CHECK(fake_media(t[1]->page)->paused && t[1]->playing == 1);
     CHECK(!fake_media(t[0]->page)->paused && t[0]->playing == 2);
+    fake_media(t[1]->page)->paused = false;
+    player_changed(t[1]);
+    app_pump(1);
+    CHECK(fake_media(t[1]->page)->paused && t[1]->playing == 1);
 }
 
 /**

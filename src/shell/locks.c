@@ -158,7 +158,7 @@ int locks_next(Win* w, int i) {
 }
 
 /**
- * Stop the videos of a space that is shut now: nobody can see them, and those in the small window
+ * Stop the videos of a space that is shut: nobody can see them, and those in the small window
  * would still show.
  * @param i (int)
  * @return (void)
@@ -353,6 +353,7 @@ f64 locks_pump(f64 now) {
     if (ask >= 0)
         open_up(ask);
     for (int i = 0; i < (int)app.prof.set.spaces.n; i++) {
+        hush(i);
         Space* s = locked(i);
         if (!s || !s->open)
             continue;

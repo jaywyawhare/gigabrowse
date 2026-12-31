@@ -101,7 +101,7 @@ A third party is whoever is not of the site (registrable domain) of the top-leve
 - **Exceptions** (`src/net/partition.c`, file `site-access` in the profile): `net_set_protection(net, url, false)` turns this off for one top-level site,
   `net_set_protection_all` for all; reload its pages afterwards. The switches are in the card about the site and in `about:settings`. `document.requestStorageAccess()`
   asks through `PageHost.storage_access` after a click. A yes holds 30 days and only for requests of frames of that site; a no until the browser ends.
-  It opens the cookies only, as the Storage Access API has it: `localStorage` and the rest stay apart. `Permissions-Policy: storage-access` and the `allow` of the frame are asked first.
+  It opens the cookies only, as the Storage Access API has it: `localStorage` and the rest stay apart. A frame of another site that `Permissions-Policy: storage-access`, its `allow` or its sandbox bars is refused and reads `denied`, also after an earlier yes.
 - **Cookies set by script** last seven days at most, except where the protection is off.
 - **Passing through**: a site is kept (`net_keep_site`) once the user went to it by address, clicked or typed there, turned the wheel when its page had
   been there for three seconds, had its tab go to sleep, or left it other than by what a page

@@ -14,7 +14,7 @@ What the browser does, mostly on macOS. Keys: [SHORTCUTS.md](SHORTCUTS.md). Gaps
 ## Spaces and private windows
 
 - A space shares sign-ins with another space or has its own cookies, storage, cache and connections.
-- A space can have a lock (Touch ID or the Mac password). With its own sign-ins, its site data is encrypted while locked.
+- A space can have a lock (Touch ID or the Mac password). Its videos pause. With its own sign-ins, its site data is encrypted while locked.
 - Private windows keep cookies, storage, history and permissions in memory only. They do not hide your IP address or your traffic from the network. Downloaded files stay.
 
 ## Privacy and safety
