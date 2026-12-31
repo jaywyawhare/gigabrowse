@@ -14,7 +14,7 @@ A module uses only modules to its left in `MODULES` in the Makefile, so a lower 
 
 ## Processes
 
-Pictures, PDF and video files, the network, and (on macOS) pages and frames of other sites run in confined child processes. The browser process checks every message again. A change that adds a message must say which side may send it and what the other side checks. See [SANDBOX.md](SANDBOX.md).
+Pictures, PDF and video files, the network, and (on macOS, Linux and Android) pages and frames of other sites run in confined child processes. The browser process checks every message again. A change that adds a message must say which side may send it and what the other side checks. See [SANDBOX.md](SANDBOX.md).
 
 ## One file per system
 

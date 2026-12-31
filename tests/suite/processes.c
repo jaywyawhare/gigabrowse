@@ -25,7 +25,7 @@ static void apart(void) {
  * @return (bool)
  */
 static bool pages_usual(void) {
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(__APPLE__) || defined(__linux__) || defined(__ANDROID__)
     return true;
 #else
     return false;

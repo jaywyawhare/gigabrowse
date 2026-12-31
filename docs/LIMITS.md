@@ -5,7 +5,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 ## Security
 
 - Not reviewed by an outside party. Use a scratch profile, not for banking or mail.
-- On macOS and Linux, frames of other sites have processes of their own (`BROWSER_FRAMES=0` joins them to their page's); no outside review.
+- On macOS, Linux and Android, frames of other sites have processes of their own (`BROWSER_FRAMES=0` joins them to their page's); no outside review.
 - `BROWSER_PROCESSES=0` turns page processes off, `BROWSER_NETWORK_PROCESS=0` the network process.
 - The script compiler needs executable memory. `JS_JIT=0` turns it off, `JS_WASM=0` for WebAssembly; `make JIT=0` never maps such memory.
 - A space lock that shares sign-ins with an unlocked space only hides. The lock does not protect against a program acting as this one. Downloads, bookmarks, favorites and earlier history stay visible.
@@ -18,7 +18,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 
 - Windows: on a real PC images do not load, and there is no video or sound.
 - Linux: VP9 needs VA-API. Media keys need a session bus. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library. Where a renderer cannot be confined, pages stay in the browser process.
-- Android: video, sound, camera, microphone, location, notifications, TalkBack, picture-in-picture and media keys are built, untested on a phone. Pages of each site run in a renderer unless `BROWSER_PROCESSES=0`. The network process starts only when Landlock holds; otherwise connections stay in the browser process. Frames of other sites stay in the page process.
+- Android: video, sound, camera, microphone, location, notifications, TalkBack, picture-in-picture and media keys are built, untested on a phone. Pages of each site and frames of other sites run in a renderer unless `BROWSER_PROCESSES=0` or `BROWSER_FRAMES=0`. Where a renderer cannot start, frames stay with the page. The network process starts only when Landlock holds; otherwise connections stay in the browser process.
 - Absent: protected video (DRM), translation, Payment Request, WebTransport, background sync, static service worker routes.
 - Push messages are off: no server is set.
 - Service workers do not see synchronous XMLHttpRequest. Push messages over 4 KB do not arrive.

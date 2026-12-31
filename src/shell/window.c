@@ -6689,17 +6689,18 @@ static bool pages_apart(void) {
 }
 
 /**
- * Tell whether frames of other sites live in processes of their own: on the Mac and Linux, unless
- * BROWSER_FRAMES is 0.
+ * Tell whether frames of other sites live in processes of their own: on the Mac, Linux and
+ * Android, unless BROWSER_FRAMES is 0.
  * @return (bool)
  */
 static bool frames_apart(void) {
     const char* say = getenv("BROWSER_FRAMES");
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
-    return !say || strcmp(say, "0") != 0;
+#if defined(__APPLE__) || defined(__linux__) || defined(__ANDROID__)
+    const bool usual = true;
 #else
-    return say && strcmp(say, "0") != 0;
+    const bool usual = false;
 #endif
+    return say ? strcmp(say, "0") != 0 : usual;
 }
 
 /**

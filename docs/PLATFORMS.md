@@ -91,7 +91,7 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 - The package is signed with `build/android.pem` (made if missing, `APK_KEY=`); updates need the same key.
 - Passwords stay in the profile, sealed with a key of the Android Keystore.
 - Without the SDK license, an NDK can be built from AOSP sources (`DL/port-ndk/android-ndk-aosp`: sysroot headers of bionic, frameworks/native, libnativehelper, liblog; system image libraries; clang, lld).
-- The package holds `libbrowser_child.so`, `libbrowser_child-jit.so` and `libbrowser_child-net.so`. Pages of each site run in a renderer unless `BROWSER_PROCESSES=0`. The network process starts when Landlock can hold it; `BROWSER_NETWORK_PROCESS=0` keeps connections in the browser.
+- The package holds `libbrowser_child.so`, `libbrowser_child-jit.so` and `libbrowser_child-net.so`. Pages of each site and frames of other sites run in a renderer unless `BROWSER_PROCESSES=0` or `BROWSER_FRAMES=0`. Where a renderer cannot start, they stay with the page. The network process starts when Landlock can hold it; `BROWSER_NETWORK_PROCESS=0` keeps connections in the browser.
 - Built as an APK; not tried on a real phone. Earlier container runs had no SELinux, no syscall filter, no graphics chip.
 - Spelling and printers stay refused: the phone has neither a system checker nor CUPS.
 
