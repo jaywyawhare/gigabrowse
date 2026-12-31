@@ -195,6 +195,8 @@ void ax_forget(const PWin* p);
 void ax_follow(Win* w);
 int ax_fd(void);
 void ax_pump(void);
+int playing_fd(void);
+void playing_pump(void);
 
 void secret_news(void* message);
 void secret_replaced(void);

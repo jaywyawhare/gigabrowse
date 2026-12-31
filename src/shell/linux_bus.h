@@ -34,6 +34,7 @@ enum {
 #define DBUS_FUNCTIONS(F)                                                                          \
     F(DBusConnection*, connection_open_private, (const char*, DBusError*))                         \
     F(u32, bus_register, (DBusConnection*, DBusError*))                                            \
+    F(int, bus_request_name, (DBusConnection*, const char*, u32, DBusError*))                      \
     F(const char*, bus_get_unique_name, (DBusConnection*))                                         \
     F(DBusMessage*, message_new_method_return, (DBusMessage*))                                     \
     F(DBusMessage*, message_new_error, (DBusMessage*, const char*, const char*))                   \

@@ -61,11 +61,13 @@ Script commands include `nav`, `idle`, `rest`, `shot`, `size`, `dark`, `key`, `t
 | `linux_secret.c` | passwords in the Secret Service |
 | `linux_quick.c`, `linux_open.c`, `release_linux.c` | quick window key (X11 and the Wayland portal), second start, default browser and crash places |
 | `media_linux.c`, `services_linux.c` | video and sound; notifications, camera, microphone, and location when GeoClue2 is there |
+| `nowplaying_linux.c` | media keys and the desktop player, as MPRIS on the session bus |
 
 - `BROWSER_DISPLAY=wayland|x11` chooses the server.
 - In tests set `DBUS_SESSION_BUS_ADDRESS` to a private or missing bus.
 - Passwords need GNOME Keyring, KWallet or KeePassXC, else none are kept. Linux cannot verify who is at the keyboard.
-- Missing: media keys. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library; the browser uses those libraries when they are present and ships none of them. VP9 needs VA-API. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
+- Media keys need a session bus and a desktop that speaks MPRIS. Without the bus the browser leaves the keys alone.
+- H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library; the browser uses those libraries when they are present and ships none of them. VP9 needs VA-API. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
 - `make package` builds `.tar.gz`, `.deb` and AppDir (`tools/pack_linux.c`); build on the oldest C library you support.
 
 ## Android
@@ -113,7 +115,7 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 | Video small window | Linux: X11 or Wayland, when a desktop window is there. Windows: none | `pip_linux.c`, `pip_none.c` |
 | Camera, microphone, location, notifications | Linux: V4L2, Pulse or ALSA, GeoClue2, desktop notifications. Windows: refused | `services_linux.c`, `services.c` |
 | Spelling, printers | none (PDF saving works) | `printer_none.c` |
-| Media keys | none | `nowplaying_none.c` |
+| Media keys | Linux: MPRIS on the session bus. Windows and Android: none | `nowplaying_linux.c`, `nowplaying_none.c` |
 | Calls, recording | not offered (macOS only) | `names_none.c`, `sock_none.c` |
 | Security keys (USB) | Linux: `hidraw`, untried with a real key. Windows: none | `hid_linux.c`, `hid_none.c` |
 | Own passkeys, space locks | Windows: sealed file, Windows Hello. Linux: none | `secret_proves()` |

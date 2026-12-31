@@ -261,15 +261,16 @@ static f64 draw_all(f64 next) {
  * @return (void)
  */
 static void rest_until(f64 until) {
-    enum { SCREEN, PORTAL, OPEN, AX, PLACE, NETS, BELLS = 32, ALL = NETS + BELLS };
+    enum { SCREEN, PORTAL, OPEN, AX, PLACE, PLAYING, NETS, BELLS = 32, ALL = NETS + BELLS };
 
     int bells[BELLS];
 
-    struct pollfd f[ALL] = {[SCREEN] = {g_screen ? g_screen->fd() : -1, POLLIN, 0},
-                            [PORTAL] = {portal_fd(), POLLIN, 0},
-                            [OPEN]   = {open_fd(), POLLIN, 0},
-                            [AX]     = {ax_fd(), POLLIN, 0},
-                            [PLACE]  = {services_fd(), POLLIN, 0}};
+    struct pollfd f[ALL] = {[SCREEN]  = {g_screen ? g_screen->fd() : -1, POLLIN, 0},
+                            [PORTAL]  = {portal_fd(), POLLIN, 0},
+                            [OPEN]    = {open_fd(), POLLIN, 0},
+                            [AX]      = {ax_fd(), POLLIN, 0},
+                            [PLACE]   = {services_fd(), POLLIN, 0},
+                            [PLAYING] = {playing_fd(), POLLIN, 0}};
     const int n          = NETS + apps_bells(bells, BELLS);
     for (int i = NETS; i < n; i++)
         f[i] = (struct pollfd){bells[i - NETS], POLLIN, 0};
@@ -286,6 +287,8 @@ static void rest_until(f64 until) {
         ax_pump();
     if (f[PLACE].revents)
         services_pump();
+    if (f[PLAYING].revents)
+        playing_pump();
 }
 
 /**
@@ -547,6 +550,8 @@ int plat_run(void) {
     if (!drive_file)
         services_linux();
 #endif
+    if (!drive_file)
+        plat_playing_init();
     const struct sigaction end = {.sa_handler = end_signal, .sa_flags = SA_RESETHAND};
     sigaction(SIGTERM, &end, NULL);
     sigaction(SIGINT, &end, NULL);
