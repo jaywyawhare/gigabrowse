@@ -2,6 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../src/shell/shell.h"
+#include "../../src/shell/spell.h"
+#if defined(__linux__) && !defined(__ANDROID__)
+#include "../../src/shell/linux_app.h"
+#endif
 #include "kit/kit.h"
 
 /**
@@ -316,6 +320,36 @@ static void reader_gone(void) {
 }
 
 /**
+ * Count the red spelling marks in the right of the picture.
+ * @return (int)
+ */
+static int spell_red(void) {
+    const Surface* s = picture();
+    int red          = 0;
+    for (int y = 0; y < s->h; y++)
+        for (int x = s->w / 3; x < s->w; x++) {
+            const u32 c = s->px[y * s->stride + x];
+            red += (c >> 16 & 255) > 180 && (c >> 8 & 255) < 130 && (c & 255) < 130;
+        }
+    return red;
+}
+
+/**
+ * Tell whether this system has a checker that can mark a word.
+ * @return (bool)
+ */
+static bool spell_ready(void) {
+#if defined(__APPLE__)
+    return true;
+#elif defined(__linux__) && !defined(__ANDROID__)
+    spell_linux_start();
+    return spell_source != NULL;
+#else
+    return true;
+#endif
+}
+
+/**
  * Misspelled words are marked where the user writes.
  * @return (void)
  */
@@ -325,15 +359,15 @@ static void spelling(void) {
          "caret-color:transparent}</style><textarea lang=en></textarea>");
     click("textarea");
     type("The house xqzzv ");
+    if (!spell_ready()) {
+        for (int i = 0; i <= 20; i++)
+            rest(200);
+        if (spell_red() > 20)
+            fail("a word is marked");
+        return;
+    }
     for (int i = 0;; i++) {
-        const Surface* s = picture();
-        int red          = 0;
-        for (int y = 0; y < s->h; y++)
-            for (int x = s->w / 3; x < s->w; x++) {
-                const u32 c = s->px[y * s->stride + x];
-                red += (c >> 16 & 255) > 180 && (c >> 8 & 255) < 130 && (c & 255) < 130;
-            }
-        if (red > 20)
+        if (spell_red() > 20)
             break;
         if (i > 20)
             fail("no word is marked");

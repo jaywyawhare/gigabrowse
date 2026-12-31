@@ -1,9 +1,12 @@
 #include "spell.h"
 #include "linux_app.h"
+#include "media_nal.h"
 #include "os.h"
 #include "unicode.h"
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <string.h>
 #ifdef __ANDROID__
 #include "java_android.h"
@@ -55,6 +58,7 @@ static struct {
     void (*dict_add)(void*, const char*, ptrdiff_t);
     void (*dict_session)(void*, const char*, ptrdiff_t);
     void (*free_suggest)(void*, char**);
+    void (*broker_free)(void*);
     void* (*hun_create)(const char*, const char*);
     int (*hun_spell)(void*, const char*);
     int (*hun_suggest)(void*, char***, const char*);
@@ -62,24 +66,7 @@ static struct {
     int (*hun_add)(void*, const char*);
 } spell;
 
-/**
- * Load symbols of a library.
- * @param name (const char*)
- * @param to (void**)
- * @param names (const char* const*) ends with NULL
- * @return (void*) the library, or NULL
- */
-static void* load_lib(const char* name, void** to, const char* const* names) {
-    void* lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
-    if (!lib)
-        return NULL;
-    for (size_t i = 0; names[i]; i++)
-        if (!(to[i] = dlsym(lib, names[i]))) {
-            dlclose(lib);
-            return NULL;
-        }
-    return lib;
-}
+static bool can_check(void);
 
 /**
  * Write the language tag of the user with underscores.
@@ -97,6 +84,48 @@ static void lang_tag(char* out, size_t cap) {
         if (*c == '-')
             *c = '_';
     snprintf(out, cap, "%s", here[0] ? here : "en_US");
+}
+
+/**
+ * Tell whether a library of this name can be loaded.
+ * @param names (const char* const*) ends with NULL
+ * @return (bool)
+ */
+static bool lib_loads(const char* const* names) {
+    for (size_t i = 0; names[i]; i++) {
+        void* lib = dlopen(names[i], RTLD_NOW | RTLD_LOCAL);
+        if (lib) {
+            dlclose(lib);
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Send later writes of the process away from the error stream.
+ * @return (int) the saved stream, or -1
+ */
+static int hush_err(void) {
+    const int saved = dup(STDERR_FILENO);
+    const int none  = open("/dev/null", O_WRONLY);
+    if (none >= 0) {
+        dup2(none, STDERR_FILENO);
+        close(none);
+    }
+    return saved;
+}
+
+/**
+ * Put the error stream back.
+ * @param saved (int) from hush_err
+ * @return (void)
+ */
+static void hear_err(int saved) {
+    if (saved < 0)
+        return;
+    dup2(saved, STDERR_FILENO);
+    close(saved);
 }
 
 /**
@@ -132,16 +161,31 @@ static bool load_enchant(void) {
                                         "enchant_dict_add_to_session",
                                         NULL};
     void** to                        = (void**)&spell.broker_init;
+    if (!can_check())
+        return false;
     for (size_t i = 0; i < ARRAY_LEN(libs) && !spell.lib; i++)
-        spell.lib = load_lib(libs[i], to, names);
+        spell.lib = media_dlopen(libs[i], to, names);
     if (!spell.lib)
         return false;
     spell.free_suggest = (void (*)(void*, char**))dlsym(spell.lib, "enchant_dict_free_suggestions");
     if (!spell.free_suggest)
         spell.free_suggest =
             (void (*)(void*, char**))dlsym(spell.lib, "enchant_dict_free_string_list");
-    spell.broker = spell.free_suggest ? spell.broker_init() : NULL;
-    if (!spell.broker || !enchant_dict()) {
+    spell.broker_free = (void (*)(void*))dlsym(spell.lib, "enchant_broker_free");
+    if (!spell.free_suggest) {
+        dlclose(spell.lib);
+        spell.lib = NULL;
+        return false;
+    }
+    const int saved = hush_err();
+    spell.broker    = spell.broker_init();
+    const bool ok   = spell.broker && enchant_dict();
+    hear_err(saved);
+    if (!ok) {
+        if (spell.broker && spell.broker_free)
+            spell.broker_free(spell.broker);
+        spell.broker = NULL;
+        spell.dict   = NULL;
         dlclose(spell.lib);
         spell.lib = NULL;
         return false;
@@ -179,8 +223,9 @@ static bool find_dict(const char* tag, char* aff, char* dic, size_t cap) {
     static const char* const dirs[] = {"/usr/share/hunspell", "/usr/share/myspell",
                                        "/usr/share/myspell/dicts", "/usr/local/share/hunspell"};
     const char* path                = getenv("DICPATH");
+    const char* home                = os_folder(OS_HOME);
+    char dir[300];
     for (const char* p = path; p && *p;) {
-        char dir[256];
         size_t n = strcspn(p, ":");
         snprintf(dir, sizeof dir, "%.*s", (int)MIN(n, sizeof dir - 1), p);
         if (dict_pair(dir, tag, aff, dic, cap))
@@ -190,7 +235,50 @@ static bool find_dict(const char* tag, char* aff, char* dic, size_t cap) {
     for (size_t i = 0; i < ARRAY_LEN(dirs); i++)
         if (dict_pair(dirs[i], tag, aff, dic, cap))
             return true;
+    if (home && *home) {
+        snprintf(dir, sizeof dir, "%s/.local/share/hunspell", home);
+        if (dict_pair(dir, tag, aff, dic, cap))
+            return true;
+    }
     return false;
+}
+
+/**
+ * Find the Hunspell dictionary of the user, else of the language, else en_US.
+ * @param aff (char*)
+ * @param dic (char*)
+ * @param cap (size_t)
+ * @return (bool)
+ */
+static bool user_dict(char* aff, char* dic, size_t cap) {
+    char tag[64], lang[64];
+    lang_tag(tag, sizeof tag);
+    snprintf(lang, sizeof lang, "%s", tag);
+    char* cut = strchr(lang, '_');
+    if (cut)
+        *cut = 0;
+    return find_dict(tag, aff, dic, cap) || find_dict(lang, aff, dic, cap) ||
+           find_dict("en_US", aff, dic, cap);
+}
+
+/**
+ * Tell whether a checker library and a dictionary it can use are both here.
+ * @return (bool)
+ */
+static bool can_check(void) {
+    static const char* const hun[]    = {"libhunspell-1.7.so.0", "libhunspell-1.6.so.0",
+                                         "libhunspell-1.5.so.0", "libhunspell-1.4.so.0",
+                                         "libhunspell-1.3.so.0", "libhunspell.so",
+                                         "libnuspell.so.5",      NULL};
+    static const char* const aspell[] = {"libaspell.so.15", NULL};
+    static const char* const other[]  = {"libvoikko.so.1", "libhspell.so.0", NULL};
+    char aff[300], dic[300];
+    if (lib_loads(hun) && user_dict(aff, dic, sizeof aff))
+        return true;
+    if (lib_loads(aspell) && (os_exists("/usr/lib/aspell-0.60") || os_exists("/usr/lib/aspell") ||
+                              os_exists("/usr/share/aspell")))
+        return true;
+    return lib_loads(other);
 }
 
 /**
@@ -198,14 +286,8 @@ static bool find_dict(const char* tag, char* aff, char* dic, size_t cap) {
  * @return (bool)
  */
 static bool hun_dict(void) {
-    char tag[64], lang[64], aff[300], dic[300];
-    lang_tag(tag, sizeof tag);
-    snprintf(lang, sizeof lang, "%s", tag);
-    char* cut = strchr(lang, '_');
-    if (cut)
-        *cut = 0;
-    if (!find_dict(tag, aff, dic, sizeof aff) && !find_dict(lang, aff, dic, sizeof aff) &&
-        !find_dict("en_US", aff, dic, sizeof aff))
+    char aff[300], dic[300];
+    if (!user_dict(aff, dic, sizeof aff))
         return false;
     spell.hun = spell.hun_create(aff, dic);
     return spell.hun != NULL;
@@ -223,7 +305,7 @@ static bool load_hunspell(void) {
                                         "Hunspell_free_list", "Hunspell_add",   NULL};
     void** to                        = (void**)&spell.hun_create;
     for (size_t i = 0; i < ARRAY_LEN(libs) && !spell.lib; i++)
-        spell.lib = load_lib(libs[i], to, names);
+        spell.lib = media_dlopen(libs[i], to, names);
     if (!spell.lib || !hun_dict()) {
         if (spell.lib)
             dlclose(spell.lib);
