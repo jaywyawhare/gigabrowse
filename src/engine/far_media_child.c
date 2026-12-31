@@ -876,6 +876,7 @@ void far_media_join(IpcHandle h, u32 codecs) {
         there.sound_encode          = sound_encode;
         there.sound_encoder_close   = encoder_close;
     }
+    there.holds = codecs >> CAN_HOLD & 1;
     pthread_t th;
     if (far.c)
         return;

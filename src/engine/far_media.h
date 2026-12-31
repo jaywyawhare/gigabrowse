@@ -131,6 +131,7 @@ enum {
     MEDIA_SLOTS  = 32,
     ENC_SLOTS    = 3,
     CAN_ENCODE   = 31,
+    CAN_HOLD     = 30,
     RING_FRAMES  = 1 << 14,
     RING_HEAD    = 64,
     PACKET_PART  = 512 << 10,

@@ -203,6 +203,7 @@ typedef struct MediaEncode {
 
 typedef struct MediaPlatform {
     bool (*can)(MediaCodec c);
+    bool holds;
     void* (*video_open)(const MediaFormat* f, void (*out)(void* ud, MediaFrame* f), void* ud);
     bool (*video_decode)(void* dec, const MediaPacket* p, bool show);
     void (*video_size)(void* dec, int w, int h);

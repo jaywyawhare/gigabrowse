@@ -141,6 +141,7 @@ u32 far_media_codecs(void) {
         mask |= (u32)p->can((MediaCodec)c) << c;
     if (p->picture_encoder && p->sound_encoder)
         mask |= 1u << CAN_ENCODE;
+    mask |= (u32)p->holds << CAN_HOLD;
     return mask;
 }
 

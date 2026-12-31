@@ -115,6 +115,35 @@ static void test_pictures(int what) {
 }
 
 /**
+ * A decoder that holds pictures back still gets ready and plays to the end.
+ * @param n (int) pictures in the file
+ * @return (void)
+ */
+static void test_held(int n) {
+    static MediaPlatform late;
+    Buf b      = {0};
+    int news   = 0;
+    late       = fake;
+    late.holds = true;
+    fake_holds = 9;
+    media_set_platform(&late);
+    make_file(&b, MAKE_MP4, n);
+    MediaPlayer* p = player(buf_str(&b), &news);
+    MediaState s;
+    CHECK(await(p, 'r', 2000, &s));
+    media_player_play(p, true);
+    CHECK(await(p, 'e', 4000, &s) && !s.failed);
+    f64 next;
+    MediaFrame* f = media_player_frame(p, &next);
+    CHECK(f && f->s->px[0] == (u32)n - 1);
+    media_frame_unref(f);
+    media_player_free(p);
+    buf_free(&b);
+    fake_holds = 0;
+    media_set_platform(&fake);
+}
+
+/**
  * Sound alone: the time follows the output.
  * @return (void)
  */
@@ -382,6 +411,8 @@ int main(int argc, char** argv) {
     test_waiting(30);
     test_waiting(60);
     test_quality();
+    test_held(50);
+    test_held(5);
     test_late_start(0.5, 0);
     test_late_start(0, 3);
     for (int i = 0; i < 400 && (decoders || frames); i++)

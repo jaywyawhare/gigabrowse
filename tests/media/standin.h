@@ -3,16 +3,21 @@
 #include <math.h>
 #include "media.h"
 
+enum { HELD_MOST = 32 };
+
 typedef struct Fake {
     void (*out)(void* ud, MediaFrame* f);
     void* ud;
     int w, h;
     f64 next;
+    MediaFrame* held[HELD_MOST];
+    int n;
 } Fake;
 
 static int decoders, frames, decoded;
 static int astray, broken;
 static void* fake_native;
+static int fake_holds;
 
 /**
  * MediaPlatform.can.
@@ -30,7 +35,7 @@ static bool fake_can(MediaCodec c) { return c == CODEC_H264 || c == CODEC_VP9; }
  */
 static void* fake_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* f), void* ud) {
     Fake* d = xcalloc(1, sizeof *d);
-    *d      = (Fake){out, ud, f->w, f->h, INFINITY};
+    *d      = (Fake){.out = out, .ud = ud, .w = f->w, .h = f->h, .next = INFINITY};
     __atomic_add_fetch(&decoders, 1, __ATOMIC_SEQ_CST);
     return d;
 }
@@ -44,6 +49,20 @@ static void fake_release(MediaFrame* f) {
     surface_free(f->s);
     free(f);
     __atomic_sub_fetch(&frames, 1, __ATOMIC_SEQ_CST);
+}
+
+/**
+ * Hand out the oldest pictures until no more than some are held back.
+ * @param d (Fake*)
+ * @param keep (int)
+ * @return (void)
+ */
+static void fake_give(Fake* d, int keep) {
+    while (d->n > keep) {
+        MediaFrame* f = d->held[0];
+        memmove(d->held, d->held + 1, (size_t)--d->n * sizeof *d->held);
+        d->out(d->ud, f);
+    }
 }
 
 /**
@@ -76,7 +95,8 @@ static bool fake_decode(void* dec, const MediaPacket* p, bool show) {
         f->s->px[i] = 0xff000000u | (u32)(i * 0x050b1d) | (u32)lround(p->pts * 25);
     f->s->px[0] = (fake_native ? 0xff000000u : 0) | (u32)lround(p->pts * 25);
     __atomic_add_fetch(&frames, 1, __ATOMIC_SEQ_CST);
-    d->out(d->ud, f);
+    d->held[d->n++] = f;
+    fake_give(d, fake_holds);
     return true;
 }
 
@@ -85,7 +105,7 @@ static bool fake_decode(void* dec, const MediaPacket* p, bool show) {
  * @param dec (void*)
  * @return (void)
  */
-static void fake_wait(void* dec) { UNUSED(dec); }
+static void fake_wait(void* dec) { fake_give(dec, 0); }
 
 /**
  * MediaPlatform.video_close.

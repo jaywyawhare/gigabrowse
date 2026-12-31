@@ -2,7 +2,7 @@
 #include <pthread.h>
 #include <time.h>
 
-enum { MAX_PICTURES = 24, AHEAD = 5 };
+enum { MAX_PICTURES = 24, AHEAD = 5, HELD = 16 };
 
 #define RING_S 1.0
 #define PRIME_S 0.12
@@ -353,7 +353,7 @@ static bool wants_picture(const MediaPlayer* p, f64 now) {
     const Lane* l = &p->lane[MEDIA_VIDEO];
     if (!l->on || l->end || p->failed || p->nq + p->flying >= MAX_PICTURES - 2)
         return false;
-    return !far_enough(p, now, p->flying);
+    return !far_enough(p, now, media_platform()->holds ? MAX(p->flying - HELD, 0) : p->flying);
 }
 
 /**
@@ -380,6 +380,8 @@ static bool video_step(MediaPlayer* p) {
     l->wait = st == MEDIA_WAIT;
     l->end  = st == MEDIA_END || st == MEDIA_BAD;
     pthread_mutex_unlock(&p->lock);
+    if ((st == MEDIA_END || st == MEDIA_BAD) && p->video && media_platform()->holds)
+        media_platform()->video_wait(p->video);
     if (st != MEDIA_OK)
         return st != MEDIA_WAIT;
     const bool again = k.dts <= l->fed;
@@ -712,7 +714,7 @@ static bool primed(const MediaPlayer* p, f64 t, f64 sound) {
     if (v->on && !v->end) {
         const bool covers = p->nq && (p->q[p->nq - 1]->pts + p->q[p->nq - 1]->dur > t || p->nq > 6);
         const bool stays  = !p->stalled && p->shown && p->shown->pts <= t &&
-                           p->shown->pts + p->shown->dur > t && p->ready;
+                            p->shown->pts + p->shown->dur > t && p->ready;
         if (!covers && !stays)
             return false;
         if (p->stalled && p->until < t + 0.2 * MIN(p->rate, 1) && !far_enough(p, t, 0))
@@ -810,9 +812,9 @@ static void tell(MediaPlayer* p) {
     pthread_mutex_lock(&p->lock);
     const MediaState* o = &p->told;
     const bool same     = s.ready == o->ready && s.ended == o->ended && s.waiting == o->waiting &&
-                      s.failed == o->failed && s.seeking == o->seeking && s.w == o->w &&
-                      s.h == o->h && s.audible == o->audible;
-    p->told = s;
+                          s.failed == o->failed && s.seeking == o->seeking && s.w == o->w &&
+                          s.h == o->h && s.audible == o->audible;
+    p->told             = s;
     if (!same && p->news && !p->dead)
         p->news(p->ud);
     pthread_mutex_unlock(&p->lock);
