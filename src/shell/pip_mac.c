@@ -14,9 +14,6 @@
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 
-#define EDGE 16.0
-#define SNAP 90.0
-
 static struct {
     id panel, view, over;
     CGPoint grab;
@@ -125,7 +122,7 @@ static Rect fitted(f32 w, f32 ratio) {
     const CGRect all = screen_now();
     return pip_fit(
         w, ratio,
-        (Rect){0, 0, (f32)(all.size.width - 2 * EDGE), (f32)(all.size.height - 2 * EDGE)});
+        (Rect){0, 0, (f32)(all.size.width - 2 * PIP_EDGE), (f32)(all.size.height - 2 * PIP_EDGE)});
 }
 
 /**
@@ -135,17 +132,11 @@ static Rect fitted(f32 w, f32 ratio) {
 static void snap(void) {
     const CGRect all = screen_now();
     CGRect r         = MSG_RECT(win.panel, "frame");
-    const f64 left = all.origin.x + EDGE, low = all.origin.y + EDGE,
-              right = all.origin.x + all.size.width - r.size.width - EDGE,
-              high  = all.origin.y + all.size.height - r.size.height - EDGE;
-    const bool nx   = fabs(r.origin.x - left) < SNAP || fabs(r.origin.x - right) < SNAP;
-    const bool ny   = fabs(r.origin.y - low) < SNAP || fabs(r.origin.y - high) < SNAP;
-    if (nx && ny) {
-        r.origin.x = fabs(r.origin.x - left) < fabs(r.origin.x - right) ? left : right;
-        r.origin.y = fabs(r.origin.y - low) < fabs(r.origin.y - high) ? low : high;
-    }
-    r.origin.x = MAX(left - EDGE, MIN(r.origin.x, right + EDGE));
-    r.origin.y = MAX(low - EDGE, MIN(r.origin.y, high + EDGE));
+    const Rect to =
+        pip_snap((Rect){(f32)(r.origin.x - all.origin.x), (f32)(r.origin.y - all.origin.y),
+                        (f32)r.size.width, (f32)r.size.height},
+                 (f32)all.size.width, (f32)all.size.height);
+    r.origin = CGPointMake(all.origin.x + to.x, all.origin.y + to.y);
     MSG(void, win.panel, "setFrame:display:animate:", r, (BOOL)YES,
         (BOOL)!app_home()->reduce_motion);
 }
@@ -285,8 +276,8 @@ void plat_pip_open(Rect r, bool at_place) {
     CGRect f       = CGRectMake(r.x, r.y, fit.w, fit.h);
     if (!at_place) {
         const CGRect all = screen_now();
-        f.origin.x       = all.origin.x + all.size.width - f.size.width - EDGE;
-        f.origin.y       = all.origin.y + EDGE;
+        f.origin.x       = all.origin.x + all.size.width - f.size.width - PIP_EDGE;
+        f.origin.y       = all.origin.y + PIP_EDGE;
     }
     win.panel =
         MSG(id, MSG(id, CLS("NSPanel"), "alloc"), "initWithContentRect:styleMask:backing:defer:", f,

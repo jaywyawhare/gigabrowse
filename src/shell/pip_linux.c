@@ -90,8 +90,6 @@ void pip_wl_touch(int phase, f32 x, f32 y) {}
 #include "linux_xlib.h"
 #include "media.h"
 
-#define EDGE 16.0f
-#define SNAP 90.0f
 #define HIDE_MS 2400.0
 #define ROUND 10.0f
 #define SHADE 14.0f
@@ -361,17 +359,7 @@ static void x_move(void) {
 static void snap(void) {
     Rect all;
     screen_now(&all);
-    Rect r         = win.place;
-    const f32 left = EDGE, low = EDGE, right = all.w - r.w - EDGE, high = all.h - r.h - EDGE;
-    const bool nx = fabsf(r.x - left) < SNAP || fabsf(r.x - right) < SNAP;
-    const bool ny = fabsf(r.y - low) < SNAP || fabsf(r.y - high) < SNAP;
-    if (nx && ny) {
-        r.x = fabsf(r.x - left) < fabsf(r.x - right) ? left : right;
-        r.y = fabsf(r.y - low) < fabsf(r.y - high) ? low : high;
-    }
-    r.x       = CLAMP(r.x, 0, MAX(0, all.w - r.w));
-    r.y       = CLAMP(r.y, 0, MAX(0, all.h - r.h));
-    win.place = r;
+    win.place = pip_snap(win.place, all.w, all.h);
     x_move();
     w_place();
     placed();
@@ -685,11 +673,11 @@ void plat_pip_open(Rect r, bool at_place) {
     win.ratio  = r.w / MAX(r.h, 1);
     win.finger = -1;
     screen_now(&all);
-    fit       = pip_fit(r.w, win.ratio, (Rect){0, 0, all.w - 2 * EDGE, all.h - 2 * EDGE});
+    fit       = pip_fit(r.w, win.ratio, (Rect){0, 0, all.w - 2 * PIP_EDGE, all.h - 2 * PIP_EDGE});
     win.place = (Rect){r.x, r.y, fit.w, fit.h};
     if (!at_place) {
-        win.place.x = all.w - fit.w - EDGE;
-        win.place.y = all.h - fit.h - EDGE;
+        win.place.x = all.w - fit.w - PIP_EDGE;
+        win.place.y = all.h - fit.h - PIP_EDGE;
     }
     win.open = g_screen == &screen_x11 ? x_open(win.place) : w_open();
     if (!win.open)
@@ -709,7 +697,7 @@ void plat_pip_shape(f32 ratio) {
         return;
     win.ratio = ratio;
     screen_now(&all);
-    fit         = pip_fit(win.place.w, ratio, (Rect){0, 0, all.w - 2 * EDGE, all.h - 2 * EDGE});
+    fit = pip_fit(win.place.w, ratio, (Rect){0, 0, all.w - 2 * PIP_EDGE, all.h - 2 * PIP_EDGE});
     win.place.w = fit.w;
     win.place.h = fit.h;
     snap();

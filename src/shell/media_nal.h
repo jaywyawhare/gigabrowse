@@ -3,6 +3,20 @@
 #include "media.h"
 #include "sandbox.h"
 
+typedef struct MediaSets {
+    int nal_len;
+    u8 sps[512], pps[256], vps[256];
+    size_t sps_n, pps_n, vps_n;
+} MediaSets;
+
+typedef void (*MediaHvccSet)(void* ud, int type, Str nal);
+int media_hvcc_each(Str conf, MediaHvccSet set, void* ud);
+void media_sets_take(MediaSets* s, const MediaFormat* f);
+void media_sets_annexb(const MediaSets* s, int codec, const MediaPacket* p, Buf* out);
+Surface* media_yuv_surface(const u8* y, const u8* u, const u8* v, int w, int h, int ys, int us,
+                           int vs, int yp, int up, int vp);
+void media_from_s16(const i16* in, int n, f32* out);
+bool media_sink_works(const MediaPlatform* p);
 void* media_dlopen(const char* name, void** to, const char* const* names);
 MediaFrame* media_frame_make(Surface* s, int w, int h, f64 pts, f64 dur);
 bool media_is_annexb(Str s);

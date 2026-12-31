@@ -7,6 +7,7 @@
 #define PIP_SHOW_MS 2400
 #define PIP_SKIP 10
 #define PIP_KEEP_MS 800
+#define PIP_SNAP 90.f
 
 static struct {
     Tab* tab;
@@ -357,6 +358,26 @@ static Rect pip_first_place(const MediaFrame* f) {
 Rect pip_fit(f32 w, f32 ratio, Rect room) {
     const f32 k = MIN(1, MIN(room.w / w, room.h * ratio / w));
     return (Rect){0, 0, w * k, w * k / ratio};
+}
+
+/**
+ * Bring the small window into the corner that it was dropped near, and in any case onto the screen.
+ * @param r (Rect) its place, the origin at a corner of the screen
+ * @param screen_w (f32)
+ * @param screen_h (f32)
+ * @return (Rect)
+ */
+Rect pip_snap(Rect r, f32 screen_w, f32 screen_h) {
+    const f32 right = screen_w - r.w - PIP_EDGE, far = screen_h - r.h - PIP_EDGE;
+    const bool nx = fabsf(r.x - PIP_EDGE) < PIP_SNAP || fabsf(r.x - right) < PIP_SNAP;
+    const bool ny = fabsf(r.y - PIP_EDGE) < PIP_SNAP || fabsf(r.y - far) < PIP_SNAP;
+    if (nx && ny) {
+        r.x = fabsf(r.x - PIP_EDGE) < fabsf(r.x - right) ? PIP_EDGE : right;
+        r.y = fabsf(r.y - PIP_EDGE) < fabsf(r.y - far) ? PIP_EDGE : far;
+    }
+    r.x = CLAMP(r.x, 0, MAX(0, screen_w - r.w));
+    r.y = CLAMP(r.y, 0, MAX(0, screen_h - r.h));
+    return r;
 }
 
 /**

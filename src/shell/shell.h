@@ -2282,6 +2282,7 @@ typedef enum {
 
 typedef enum { PIP_MOVE, PIP_LEAVE, PIP_DOWN, PIP_DRAG, PIP_UP } PipMouse;
 
+#define PIP_EDGE 16.f
 void pip_paint(Canvas* c, f64* next);
 bool pip_mouse(PipMouse what, f32 x, f32 y);
 void pip_press(PipPart p);
@@ -2292,6 +2293,7 @@ Rect pip_size(void);
 void plat_pip_open(Rect r, bool at_place);
 void plat_pip_shape(f32 ratio);
 Rect pip_fit(f32 w, f32 ratio, Rect room);
+Rect pip_snap(Rect r, f32 screen_w, f32 screen_h);
 void plat_pip_frame(const struct MediaFrame* f);
 void plat_pip_dirty(void);
 void plat_pip_close(void);

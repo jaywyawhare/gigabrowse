@@ -143,9 +143,8 @@ typedef struct SoftVideo {
     AMediaCodec* codec;
     AImageReader* reader;
     bool surface;
-    int w, h, stride, slice, color, nal_len;
-    u8 sps[512], pps[256], vps[256];
-    size_t sps_n, pps_n, vps_n;
+    int w, h, stride, slice, color;
+    MediaSets sets;
     bool started;
 } SoftVideo;
 
@@ -167,104 +166,6 @@ typedef struct Sink {
     f32* fbuf;
     i16* sbuf;
 } Sink;
-
-/**
- * Turn a packet into Annex B, with parameter sets on a key frame.
- * @param v (SoftVideo*)
- * @param p (const MediaPacket*)
- * @param out (Buf*)
- * @return (void)
- */
-static void as_annexb(SoftVideo* v, const MediaPacket* p, Buf* out) {
-    Str data = str_n(p->data, p->n), nal;
-    if (p->key && v->vps_n)
-        media_put_annexb(out, str_n((char*)v->vps, v->vps_n));
-    if (p->key && v->sps_n)
-        media_put_annexb(out, str_n((char*)v->sps, v->sps_n));
-    if (p->key && v->pps_n)
-        media_put_annexb(out, str_n((char*)v->pps, v->pps_n));
-    if (v->fmt->codec == CODEC_VP8 || v->fmt->codec == CODEC_VP9 || v->fmt->codec == CODEC_AV1) {
-        buf_puts(out, data);
-        return;
-    }
-    for (size_t at = 0; media_next_nal(data, &at, v->nal_len, &nal);)
-        media_put_annexb(out, nal);
-}
-
-/**
- * Read H.264 parameter sets out of avcC.
- * @param v (SoftVideo*)
- * @param conf (Str)
- * @return (void)
- */
-static void take_avcc(SoftVideo* v, Str conf) {
-    if (conf.n < 7 || (u8)conf.p[0] != 1)
-        return;
-    v->nal_len = ((u8)conf.p[4] & 3) + 1;
-    size_t at  = 6;
-    int ns     = (u8)conf.p[5] & 31;
-    for (int i = 0; i < ns && at + 2 <= conf.n; i++) {
-        size_t n = (u8)conf.p[at] << 8 | (u8)conf.p[at + 1];
-        at += 2;
-        if (n > conf.n - at)
-            return;
-        if (!v->sps_n && n <= sizeof v->sps) {
-            memcpy(v->sps, conf.p + at, n);
-            v->sps_n = n;
-        }
-        at += n;
-    }
-    if (at >= conf.n)
-        return;
-    int np = (u8)conf.p[at++];
-    for (int i = 0; i < np && at + 2 <= conf.n; i++) {
-        size_t n = (u8)conf.p[at] << 8 | (u8)conf.p[at + 1];
-        at += 2;
-        if (n > conf.n - at)
-            return;
-        if (!v->pps_n && n <= sizeof v->pps) {
-            memcpy(v->pps, conf.p + at, n);
-            v->pps_n = n;
-        }
-        at += n;
-    }
-}
-
-/**
- * Read HEVC parameter sets out of hvcC.
- * @param v (SoftVideo*)
- * @param conf (Str)
- * @return (void)
- */
-static void take_hvcc(SoftVideo* v, Str conf) {
-    if (conf.n < 23)
-        return;
-    v->nal_len   = ((u8)conf.p[21] & 3) + 1;
-    const int na = (u8)conf.p[22];
-    size_t at    = 23;
-    for (int i = 0; i < na && at + 3 <= conf.n; i++) {
-        const int type = (u8)conf.p[at] & 63;
-        int nn         = (u8)conf.p[at + 1] << 8 | (u8)conf.p[at + 2];
-        at += 3;
-        for (int k = 0; k < nn && at + 2 <= conf.n; k++) {
-            size_t n = (u8)conf.p[at] << 8 | (u8)conf.p[at + 1];
-            at += 2;
-            if (n > conf.n - at)
-                return;
-            if (type == 32 && !v->vps_n && n <= sizeof v->vps) {
-                memcpy(v->vps, conf.p + at, n);
-                v->vps_n = n;
-            } else if (type == 33 && !v->sps_n && n <= sizeof v->sps) {
-                memcpy(v->sps, conf.p + at, n);
-                v->sps_n = n;
-            } else if (type == 34 && !v->pps_n && n <= sizeof v->pps) {
-                memcpy(v->pps, conf.p + at, n);
-                v->pps_n = n;
-            }
-            at += n;
-        }
-    }
-}
 
 /**
  * Return the MIME type of a codec, or NULL.
@@ -353,45 +254,6 @@ static void vp9_csd(Buf* out) {
 }
 
 /**
- * Convert a YUV 4:2:0 picture with separate planes to BGRA.
- * @param y (const u8*)
- * @param u (const u8*)
- * @param v (const u8*)
- * @param w (int)
- * @param h (int)
- * @param ys (int)
- * @param us (int)
- * @param vs (int)
- * @param up (int)
- * @param vp (int)
- * @return (Surface*)
- */
-static Surface* yuv_planes(const u8* y, const u8* u, const u8* v, int w, int h, int ys, int us,
-                           int vs, int up, int vp) {
-    Surface* s = surface_new(w, h);
-    if (!s || !y || !u || !v)
-        return s;
-    if (ys < w)
-        ys = w;
-    if (up < 1)
-        up = 1;
-    if (vp < 1)
-        vp = 1;
-    for (int row = 0; row < h; row++)
-        for (int col = 0; col < w; col++) {
-            const int Y = y[row * ys + col] - 16;
-            const int U = u[(row / 2) * us + (col / 2) * up] - 128;
-            const int V = v[(row / 2) * vs + (col / 2) * vp] - 128;
-            const int C = 298 * Y;
-            int r = (C + 409 * V + 128) >> 8, g = (C - 100 * U - 208 * V + 128) >> 8,
-                b                        = (C + 516 * U + 128) >> 8;
-            s->px[row * s->stride + col] = 0xff000000u | (u32)CLAMP(r, 0, 255) << 16 |
-                                           (u32)CLAMP(g, 0, 255) << 8 | (u32)CLAMP(b, 0, 255);
-        }
-    return s;
-}
-
-/**
  * Turn one AImage of YUV 4:2:0 into a BGRA surface.
  * @param im (AImage*)
  * @return (Surface*)
@@ -408,7 +270,7 @@ static Surface* yuv_image(AImage* im) {
         return NULL;
     g_im.pix_stride(im, 1, &up);
     g_im.pix_stride(im, 2, &vp);
-    return yuv_planes(y, u, v, w, h, ys, us, vs, up, vp);
+    return media_yuv_surface(y, u, v, w, h, ys, us, vs, 1, up, vp);
 }
 
 /**
@@ -431,9 +293,9 @@ static Surface* yuv_surface(const u8* src, int w, int h, int stride, int slice, 
     const u8* y  = src;
     const u8* uv = src + stride * slice;
     if (color == 21 || color == 0x7f420888 || color == 39)
-        return yuv_planes(y, uv, uv + 1, w, h, stride, stride, stride, 2, 2);
-    return yuv_planes(y, uv, uv + (stride / 2) * (slice / 2), w, h, stride, stride / 2, stride / 2,
-                      1, 1);
+        return media_yuv_surface(y, uv, uv + 1, w, h, stride, stride, stride, 1, 2, 2);
+    return media_yuv_surface(y, uv, uv + (stride / 2) * (slice / 2), w, h, stride, stride / 2,
+                             stride / 2, 1, 1, 1);
 }
 
 /**
@@ -540,8 +402,8 @@ static bool configure_video(SoftVideo* v, ANativeWindow* window) {
     if (!window)
         g_mc.fmt_set_i32(f, "color-format", 0x7f420888);
     Buf csd0 = {0}, csd1 = {0};
-    if (v->sps_n) {
-        media_put_annexb(&csd0, str_n((char*)v->sps, v->sps_n));
+    if (v->sets.sps_n) {
+        media_put_annexb(&csd0, str_n((char*)v->sets.sps, v->sets.sps_n));
         g_mc.fmt_set_buf(f, "csd-0", csd0.p, csd0.n);
     } else if (v->fmt->codec == CODEC_VP9) {
         if (v->fmt->config.n)
@@ -552,8 +414,8 @@ static bool configure_video(SoftVideo* v, ANativeWindow* window) {
         }
     } else if (v->fmt->config.n)
         g_mc.fmt_set_buf(f, "csd-0", v->fmt->config.p, v->fmt->config.n);
-    if (v->pps_n) {
-        media_put_annexb(&csd1, str_n((char*)v->pps, v->pps_n));
+    if (v->sets.pps_n) {
+        media_put_annexb(&csd1, str_n((char*)v->sets.pps, v->sets.pps_n));
         g_mc.fmt_set_buf(f, "csd-1", csd1.p, csd1.n);
     }
     const bool ok = !g_mc.configure(v->codec, f, window, NULL, 0) && !g_mc.start(v->codec);
@@ -622,11 +484,7 @@ static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* 
     v->fmt       = media_format_ref((MediaFormat*)f);
     v->out       = out;
     v->ud        = ud;
-    v->nal_len   = 4;
-    if (f->codec == CODEC_H264)
-        take_avcc(v, buf_str(&f->config));
-    else if (f->codec == CODEC_HEVC)
-        take_hvcc(v, buf_str(&f->config));
+    media_sets_take(&v->sets, f);
     if ((f->codec == CODEC_VP8 || f->codec == CODEC_AV1) && !codec_has(f->codec))
         v->soft = decoder_video_open(f->codec == CODEC_VP8 ? IMAGE_VP8 : IMAGE_AV1);
     else if (!start_video(v)) {
@@ -660,7 +518,7 @@ static bool video_decode(void* dec, const MediaPacket* p, bool show) {
     if (v->soft)
         return media_soft_decode(v->soft, v->fmt, v->out, v->ud, p, show);
     Buf annex = {0};
-    as_annexb(v, p, &annex);
+    media_sets_annexb(&v->sets, v->fmt->codec, p, &annex);
     const ssize_t ix = g_mc.in_ix(v->codec, 8000);
     if (ix < 0 || !annex.n) {
         buf_free(&annex);
@@ -792,10 +650,8 @@ static int audio_decode(void* dec, Str packet, f32* out, int cap) {
     uint8_t* pcm = g_mc.out_buf(a->codec, (size_t)ox, &got);
     int frames   = 0;
     if (pcm && info.size > 0 && a->channels > 0) {
-        frames        = MIN(cap, info.size / (int)(sizeof(i16) * (size_t)a->channels));
-        const i16* in = (const i16*)(pcm + info.offset);
-        for (int i = 0; i < frames * a->channels; i++)
-            out[i] = (f32)in[i] / 32768.f;
+        frames = MIN(cap, info.size / (int)(sizeof(i16) * (size_t)a->channels));
+        media_from_s16((const i16*)(pcm + info.offset), frames * a->channels, out);
     }
     g_mc.release(a->codec, (size_t)ox, false);
     return frames;
@@ -1013,18 +869,6 @@ static void load_android(void) {
 }
 
 /**
- * Fill a buffer with silence, for the probe of the sink.
- * @param ud (void*)
- * @param out (f32*)
- * @param n (int)
- * @return (void)
- */
-static void hush(void* ud, f32* out, int n) {
-    UNUSED(ud);
-    memset(out, 0, (size_t)n * 2 * sizeof(f32));
-}
-
-/**
  * Give the playback of video and sound the means of this system.
  * @return (void)
  */
@@ -1054,12 +898,7 @@ void plat_media_init(void) {
         phone.sound_encode         = android_sound_encode;
         phone.sound_encoder_close  = android_sound_encoder_close;
     }
-    f64 latency    = 20;
-    void* sink     = sink_open(48000, 2, hush, NULL, &latency);
-    const bool snd = sink != NULL;
-    if (snd)
-        sink_close(sink);
-    if (!snd && !can(CODEC_VP8) && !codec_has(CODEC_H264)) {
+    if (!media_sink_works(&phone) && !can(CODEC_VP8) && !codec_has(CODEC_H264)) {
         media_absent = true;
         return;
     }

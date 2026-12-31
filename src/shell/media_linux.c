@@ -451,9 +451,7 @@ typedef struct SoftVideo {
     H264Pps pic;
     H264Dpb dpb;
     H264Slice slice, head;
-    u8 sps[512], pps[256];
-    size_t sps_n, pps_n;
-    int nal_len;
+    MediaSets sets;
     u32 refresh;
     VaPicParamH264 hp;
     VaIqH264 hiq;
@@ -504,70 +502,25 @@ static void video_close(void* dec);
 static void audio_close(void* dec);
 
 /**
- * Read H.264 parameter sets out of an avcC record.
- * @param v (SoftVideo*)
- * @param conf (Str)
- * @return (bool)
- */
-static bool take_avcc(SoftVideo* v, Str conf) {
-    if (conf.n < 7 || (u8)conf.p[0] != 1)
-        return false;
-    v->nal_len = ((u8)conf.p[4] & 3) + 1;
-    size_t at  = 6;
-    int ns     = (u8)conf.p[5] & 31;
-    for (int i = 0; i < ns && at + 2 <= conf.n; i++) {
-        size_t n = (u8)conf.p[at] << 8 | (u8)conf.p[at + 1];
-        at += 2;
-        if (n > conf.n - at)
-            return false;
-        if (!v->sps_n && n <= sizeof v->sps) {
-            memcpy(v->sps, conf.p + at, n);
-            v->sps_n = n;
-        }
-        at += n;
-    }
-    if (at >= conf.n)
-        return v->sps_n > 0;
-    int np = (u8)conf.p[at++];
-    for (int i = 0; i < np && at + 2 <= conf.n; i++) {
-        size_t n = (u8)conf.p[at] << 8 | (u8)conf.p[at + 1];
-        at += 2;
-        if (n > conf.n - at)
-            return false;
-        if (!v->pps_n && n <= sizeof v->pps) {
-            memcpy(v->pps, conf.p + at, n);
-            v->pps_n = n;
-        }
-        at += n;
-    }
-    return v->sps_n && v->pps_n;
-}
-
-/**
  * Turn the visible window of an NV12 or P010 picture into BGRA; of 10 bits the top 8 are shown.
  * @param v (const SoftVideo*)
  * @param im (const VaImage*)
  * @param map (const void*)
- * @param s (Surface*)
- * @return (void)
+ * @return (Surface*)
  */
-static void paint_yuv(const SoftVideo* v, const VaImage* im, const void* map, Surface* s) {
-    const int step = im->format.fourcc == VA_FOURCC_P010_ ? 2 : 1;
-    const u8* y    = (const u8*)map + im->offsets[0] + step - 1;
-    const u8* uv   = (const u8*)map + im->offsets[1] + step - 1;
-    for (int row = 0; row < s->h; row++)
-        for (int col = 0; col < s->w; col++) {
-            const int at = v->crop_x + col, line = v->crop_y + row;
-            const u8* c = uv + (line / 2) * (int)im->pitches[1] + (at & ~1) * step;
-            const int Y = y[line * (int)im->pitches[0] + at * step] - 16;
-            const int U = c[0] - 128;
-            const int V = c[step] - 128;
-            const int C = 298 * Y;
-            int r = (C + 409 * V + 128) >> 8, g = (C - 100 * U - 208 * V + 128) >> 8,
-                b                        = (C + 516 * U + 128) >> 8;
-            s->px[row * s->stride + col] = 0xff000000u | (u32)CLAMP(r, 0, 255) << 16 |
-                                           (u32)CLAMP(g, 0, 255) << 8 | (u32)CLAMP(b, 0, 255);
-        }
+static Surface* va_surface(const SoftVideo* v, const VaImage* im, const void* map) {
+    const int step   = im->format.fourcc == VA_FOURCC_P010_ ? 2 : 1;
+    const bool known = map && (step == 2 || im->format.fourcc == VA_FOURCC_NV12_);
+    const int ys = (int)im->pitches[0], cs = (int)im->pitches[1];
+    const u8* y  = NULL;
+    const u8* uv = NULL;
+    if (known) {
+        y  = (const u8*)map + im->offsets[0] + v->crop_y * ys + v->crop_x * step + step - 1;
+        uv = (const u8*)map + im->offsets[1] + v->crop_y / 2 * cs + (v->crop_x & ~1) * step + step -
+             1;
+    }
+    return media_yuv_surface(y, uv, known ? uv + step : NULL, v->out_w ? v->out_w : v->w,
+                             v->out_h ? v->out_h : v->h, ys, cs, cs, step, 2 * step, 2 * step);
 }
 
 /**
@@ -614,9 +567,7 @@ static bool va_paint(SoftVideo* v, VaId surface, VaId* bufs, int n, bool show, f
     bool ok      = d2 == 0;
     if (!ok && !va_copy(v, surface, &im, &map))
         return false;
-    Surface* s = surface_new(v->out_w ? v->out_w : v->w, v->out_h ? v->out_h : v->h);
-    if (s && map && (im.format.fourcc == VA_FOURCC_NV12_ || im.format.fourcc == VA_FOURCC_P010_))
-        paint_yuv(v, &im, map, s);
+    Surface* s = va_surface(v, &im, map);
     g_va.unmap(g_va.dpy, im.buf);
     g_va.rm_image(g_va.dpy, im.image_id);
     const int fw  = v->fmt->w > 0 ? v->fmt->w : v->w;
@@ -732,8 +683,8 @@ static void h264_fill(SoftVideo* v) {
  * @return (bool)
  */
 static bool h264_sets(SoftVideo* v) {
-    if (!h264_sps(str_n((char*)v->sps, v->sps_n), &v->seq) ||
-        !h264_pps(str_n((char*)v->pps, v->pps_n), &v->seq, &v->pic))
+    if (!h264_sps(str_n((char*)v->sets.sps, v->sets.sps_n), &v->seq) ||
+        !h264_pps(str_n((char*)v->sets.pps, v->sets.pps_n), &v->seq, &v->pic))
         return false;
     v->w = (int)v->seq.mb_w * 16;
     v->h = (int)v->seq.mb_h * 16;
@@ -904,16 +855,16 @@ static bool va_begin(SoftVideo* v, int profile) {
 static void h264_gather(SoftVideo* v, const MediaPacket* p, Slices* slices) {
     Str data     = str_n(p->data, p->n), nal;
     bool changed = false;
-    for (size_t at = 0; media_next_nal(data, &at, v->nal_len, &nal);) {
+    for (size_t at = 0; media_next_nal(data, &at, v->sets.nal_len, &nal);) {
         const int type = nal.n ? (u8)nal.p[0] & 31 : 0;
-        if (type == 7 && nal.n <= sizeof v->sps) {
-            memcpy(v->sps, nal.p, nal.n);
-            v->sps_n = nal.n;
-            changed  = true;
-        } else if (type == 8 && nal.n <= sizeof v->pps) {
-            memcpy(v->pps, nal.p, nal.n);
-            v->pps_n = nal.n;
-            changed  = true;
+        if (type == 7 && nal.n <= sizeof v->sets.sps) {
+            memcpy(v->sets.sps, nal.p, nal.n);
+            v->sets.sps_n = nal.n;
+            changed       = true;
+        } else if (type == 8 && nal.n <= sizeof v->sets.pps) {
+            memcpy(v->sets.pps, nal.p, nal.n);
+            v->sets.pps_n = nal.n;
+            changed       = true;
         } else if (type == 1 || type == 5)
             vec_push(slices, nal);
     }
@@ -1366,28 +1317,15 @@ static bool vp9_decode(SoftVideo* v, const MediaPacket* p, bool show) {
 }
 
 /**
- * Keep the parameter sets of an hvcC record.
- * @param v (SoftVideo*)
- * @param conf (Str)
+ * Keep one parameter set of the hvcC record; MediaHvccSet.
+ * @param ud (void*) the HevcSets
+ * @param type (int)
+ * @param nal (Str)
  * @return (void)
  */
-static void take_hvcc(SoftVideo* v, Str conf) {
-    if (conf.n < 23)
-        return;
-    v->nal_len = ((u8)conf.p[21] & 3) + 1;
-    size_t at  = 23;
-    for (int i = 0; i < (u8)conf.p[22] && at + 3 <= conf.n; i++) {
-        const int count = (u8)conf.p[at + 1] << 8 | (u8)conf.p[at + 2];
-        at += 3;
-        for (int k = 0; k < count && at + 2 <= conf.n; k++) {
-            const size_t n = (u8)conf.p[at] << 8 | (u8)conf.p[at + 1];
-            at += 2;
-            if (n > conf.n - at)
-                return;
-            hevc_params(&v->hevc->sets, str_n(conf.p + at, n));
-            at += n;
-        }
-    }
+static void hevc_set(void* ud, int type, Str nal) {
+    UNUSED(type);
+    hevc_params(ud, nal);
 }
 
 /**
@@ -1603,7 +1541,7 @@ static bool hevc_buffers(SoftVideo* v, const Slices* slices, const HevcPic* curr
  */
 static void hevc_gather(SoftVideo* v, const MediaPacket* p, Slices* slices) {
     Str data = str_n(p->data, p->n), nal;
-    for (size_t at = 0; media_next_nal(data, &at, v->nal_len, &nal);) {
+    for (size_t at = 0; media_next_nal(data, &at, v->sets.nal_len, &nal);) {
         if (nal.n < 3 || (nal.p[0] & 1) || (u8)nal.p[1] >> 3)
             continue;
         const int type = (u8)nal.p[0] >> 1 & 63;
@@ -1732,7 +1670,7 @@ static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* 
     v->ud        = ud;
     v->w         = f->w;
     v->h         = f->h;
-    v->nal_len   = 4;
+    media_sets_take(&v->sets, f);
     for (int i = 0; i < 8; i++)
         v->vp_ref[i] = VA_INVALID;
     v->vp9_show = -1;
@@ -1743,7 +1681,6 @@ static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* 
                             : f->codec == CODEC_HEVC ? VA_PROFILE_HEVC
                                                      : VA_PROFILE_VP9;
         if (f->codec == CODEC_H264) {
-            take_avcc(v, buf_str(&f->config));
             h264_sets(v);
             if (!va_begin(v, profile) && !va_begin(v, VA_PROFILE_H264_MAIN) &&
                 !va_begin(v, VA_PROFILE_H264_CB)) {
@@ -1752,7 +1689,7 @@ static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* 
             }
         } else if (f->codec == CODEC_HEVC) {
             v->hevc = xcalloc(1, sizeof *v->hevc);
-            take_hvcc(v, buf_str(&f->config));
+            media_hvcc_each(buf_str(&f->config), hevc_set, &v->hevc->sets);
         }
     }
     return v;
@@ -1816,18 +1753,6 @@ static void video_close(void* dec) {
     media_format_unref(v->fmt);
     free(v->hevc);
     free(v);
-}
-
-/**
- * Convert 16-bit PCM to float.
- * @param in (const i16*)
- * @param n (int)
- * @param out (f32*)
- * @return (void)
- */
-static void from_s16(const i16* in, int n, f32* out) {
-    for (int i = 0; i < n; i++)
-        out[i] = (f32)in[i] / 32768.f;
 }
 
 /**
@@ -1978,7 +1903,7 @@ static int audio_decode(void* dec, Str packet, f32* out, int cap) {
             g_snd.aac_decode(a->dec, pcm, (int)ARRAY_LEN(pcm), 0))
             return -1;
         const int frames = MIN(cap, 1024);
-        from_s16(pcm, frames * a->fmt->channels, out);
+        media_from_s16(pcm, frames * a->fmt->channels, out);
         return frames;
     }
     if (a->kind == CODEC_MP3) {
@@ -2000,7 +1925,7 @@ static int audio_decode(void* dec, Str packet, f32* out, int cap) {
         int ch, enc;
         g_snd.mpg_format(a->dec, &rate, &ch, &enc);
         const int frames = (int)(total / (sizeof(i16) * (size_t)MAX(a->fmt->channels, 1)));
-        from_s16((i16*)raw, MIN(frames, cap) * a->fmt->channels, out);
+        media_from_s16((i16*)raw, MIN(frames, cap) * a->fmt->channels, out);
         return MIN(frames, cap);
     }
     if (a->kind == CODEC_FLAC) {
@@ -2256,18 +2181,6 @@ static void codec_probe(void) {
 }
 
 /**
- * Fill a buffer with silence, for the probe of the sink.
- * @param ud (void*)
- * @param out (f32*)
- * @param n (int)
- * @return (void)
- */
-static void hush(void* ud, f32* out, int n) {
-    UNUSED(ud);
-    memset(out, 0, (size_t)n * 2 * sizeof(f32));
-}
-
-/**
  * Give the playback of video and sound the means of this system.
  * @return (void)
  */
@@ -2299,12 +2212,7 @@ void plat_media_init(void) {
         desk.sound_encode         = linux_sound_encode;
         desk.sound_encoder_close  = linux_sound_encoder_close;
     }
-    f64 latency    = 20;
-    void* sink     = sink_open(48000, 2, hush, NULL, &latency);
-    const bool snd = sink != NULL;
-    if (snd)
-        sink_close(sink);
-    if (!snd && !can(CODEC_VP8) && !g_va.h264) {
+    if (!media_sink_works(&desk) && !can(CODEC_VP8) && !g_va.h264) {
         media_absent = true;
         return;
     }

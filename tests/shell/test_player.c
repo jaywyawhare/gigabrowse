@@ -268,7 +268,7 @@ static void behind_a_lock(Win* w) {
 }
 
 /**
- * The size of the small window for pictures of odd shapes.
+ * The size of the small window for pictures of odd shapes, and where it goes when dropped.
  * @return (void)
  */
 static void shapes(void) {
@@ -283,6 +283,14 @@ static void shapes(void) {
     CHECK(r.h <= 800.01f && r.w > 10);
     r = pip_fit(1600, 16, room);
     NEAR(r.w, 1400, .01);
+    r = pip_snap((Rect){40, 50, 300, 200}, 1000, 800);
+    CHECK(r.x == PIP_EDGE && r.y == PIP_EDGE);
+    r = pip_snap((Rect){660, 560, 300, 200}, 1000, 800);
+    CHECK(r.x == 1000 - 300 - PIP_EDGE && r.y == 800 - 200 - PIP_EDGE);
+    r = pip_snap((Rect){400, 50, 300, 200}, 1000, 800);
+    CHECK(r.x == 400 && r.y == 50);
+    r = pip_snap((Rect){900, -40, 300, 200}, 1000, 800);
+    CHECK(r.x == 700 && r.y == 0);
 }
 
 /**
