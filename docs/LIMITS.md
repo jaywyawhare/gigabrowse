@@ -24,7 +24,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Service workers do not see synchronous XMLHttpRequest. Push messages over 4 KB do not arrive.
 - WebSockets and plain http stay on TCP. Behind a proxy there is no HTTP/3 and no calls. With a proxy script there are no calls, and HTTP/3 only to what it answers `DIRECT`. Digest, NTLM and Kerberos logins to proxies do not work.
 - Encrypted DNS has no exceptions: private company or VPN names and hotel sign-in pages fail while it is on.
-- WebGL: macOS only; no ETC or ASTC textures. WebGPU is off (`BROWSER_WEBGPU=1`), macOS only, without video textures, ASTC or subgroups.
+- WebGL: macOS, and on Linux and Android when the system has EGL and OpenGL ES; no ETC or ASTC textures. Without those libraries a canvas has no WebGL context. Linux and Android draw with a smaller set of WebGL 1: a context, clear, readPixels and a triangle. Textures other than RGBA8, cube maps, mipmaps, and WebGL 2 are still macOS. WebGPU is off (`BROWSER_WEBGPU=1`), macOS only, without video textures, ASTC or subgroups.
 - WebGL and WebGPU: 2^27 vertices or invocations in one draw or dispatch, 2^29 in one command buffer; more loses the context, and an indirect draw or dispatch over it does nothing. What each pixel or invocation costs is not counted. A WebGPU submission over 2 seconds loses the device; a single pass cannot be stopped, only given up: the chip ends it when the system's watchdog does. WebGL has no time limit.
 - Without the compiler (x86_64, Windows) WebAssembly and scripts are interpreted and much slower. No 64-bit or multiple memories, no WasmGC.
 - Calls use H.264, Opus and G.711 only. No simulcast. Shared screens have no sound.

@@ -736,13 +736,15 @@ static const char* abi_of(Str elf) {
  */
 int main(int argc, char** argv) {
     static const char* const names[] = {"lib" APP_PROGRAM ".so", "libbrowser_child.so",
-                                        "libbrowser_child-jit.so", "libbrowser_child-net.so"};
+                                        "libbrowser_child-jit.so", "libbrowser_child-gpu.so",
+                                        "libbrowser_child-net.so"};
     Buf file[ARRAY_LEN(names)]       = {0};
     Buf zip = {0}, list = {0}, xml = {0}, art = {0}, icon_xml = {0}, table = {0};
     char path[1200];
     int n = 4;
-    if (argc != 7 || strlen(argv[6]) > 1000) {
-        fprintf(stderr, "usage: pack_apk LIBRARY CHILD CHILD_JIT CHILD_NET KEY DIRECTORY\n");
+    if (argc != 8 || strlen(argv[7]) > 1000) {
+        fprintf(stderr,
+                "usage: pack_apk LIBRARY CHILD CHILD_JIT CHILD_GPU CHILD_NET KEY DIRECTORY\n");
         return 2;
     }
     put_document(manifest, ARRAY_LEN(manifest), &xml);
@@ -762,20 +764,20 @@ int main(int argc, char** argv) {
         snprintf(path, sizeof path, "lib/%s/%s", abi, names[i]);
         add(&zip, &list, str_c(path), buf_str(&file[i]), true);
     }
-    if (!finish(&zip, &list, n, argv[5])) {
-        fprintf(stderr, "pack_apk: %s has no key to sign with\n", argv[5]);
+    if (!finish(&zip, &list, n, argv[6])) {
+        fprintf(stderr, "pack_apk: %s has no key to sign with\n", argv[6]);
         return 1;
     }
-    os_make_dirs(argv[6]);
-    snprintf(path, sizeof path, "%s/" APP_PROGRAM "-" APP_VERSION "-android-%s.apk", argv[6],
+    os_make_dirs(argv[7]);
+    snprintf(path, sizeof path, "%s/" APP_PROGRAM "-" APP_VERSION "-android-%s.apk", argv[7],
              abi_of(buf_str(&file[0])));
     if (!file_write(path, buf_str(&zip))) {
         fprintf(stderr, "pack_apk: cannot write %s\n", path);
         return 1;
     }
     printf("%s\n", path);
-    Buf* const all[] = {&zip,   &list,    &xml,     &art,     &icon_xml,
-                        &table, &file[0], &file[1], &file[2], &file[3]};
+    Buf* const all[] = {&zip,     &list,    &xml,     &art,    &icon_xml, &table,
+                        &file[0], &file[1], &file[2], &file[3], &file[4]};
     for (size_t i = 0; i < ARRAY_LEN(all); i++)
         buf_free(all[i]);
     return 0;

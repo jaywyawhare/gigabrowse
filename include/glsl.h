@@ -103,10 +103,12 @@ typedef struct GlslProgram {
     bool invariant;
     bool strict;
     Buf msl;
+    Buf glsl;
 } GlslProgram;
 
 GlslProgram* glsl_link(const GlslShader* vs, const GlslShader* fs, const GlslLinkIn* in, Buf* log);
 void glsl_program_free(GlslProgram* p);
+const Buf* glsl_chip_text(const GlslProgram* p);
 
 enum {
     GLSL_BUFFER_UNIFORMS = 0,

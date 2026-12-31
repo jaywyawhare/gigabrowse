@@ -950,6 +950,59 @@ static void emit_program(Linker* l) {
 }
 
 /**
+ * Put a 32-bit number into a chip blob, low byte first.
+ * @param b (Buf*)
+ * @param v (u32)
+ * @return (void)
+ */
+static void put_u32(Buf* b, u32 v) {
+    u8 p[4] = {(u8)v, (u8)(v >> 8), (u8)(v >> 16), (u8)(v >> 24)};
+    buf_put(b, p, 4);
+}
+
+/**
+ * Put a length and the bytes of a name or of a shader.
+ * @param b (Buf*)
+ * @param s (Str)
+ * @return (void)
+ */
+static void put_str(Buf* b, Str s) {
+    put_u32(b, (u32)s.n);
+    if (s.n)
+        buf_put(b, s.p, s.n);
+}
+
+/**
+ * Write the shaders and the names a GL driver needs, after they were found to link.
+ * @param l (Linker*)
+ * @return (void)
+ */
+static void write_gl(Linker* l) {
+    GlslProgram* p = l->p;
+    put_u32(&p->glsl, 0x314C4747);
+    put_u32(&p->glsl, (u32)l->s[0]->source.n);
+    put_u32(&p->glsl, (u32)l->s[1]->source.n);
+    put_u32(&p->glsl, (u32)p->attribs.n);
+    put_u32(&p->glsl, (u32)p->uniforms.n);
+    for (size_t i = 0; i < p->attribs.n; i++) {
+        put_u32(&p->glsl, (u32)p->attribs.p[i].location);
+        put_str(&p->glsl, p->attribs.p[i].name);
+    }
+    for (size_t i = 0; i < p->uniforms.n; i++) {
+        const GlslUniform* u = &p->uniforms.p[i];
+        put_u32(&p->glsl, (u32)u->at[0]);
+        put_u32(&p->glsl, (u32)u->at[1]);
+        put_u32(&p->glsl, (u32)u->base | (u32)u->rows << 8 | (u32)u->cols << 16);
+        put_u32(&p->glsl, (u32)u->size);
+        put_str(&p->glsl, u->name);
+    }
+    if (l->s[0]->source.n)
+        buf_put(&p->glsl, l->s[0]->source.p, l->s[0]->source.n);
+    if (l->s[1]->source.n)
+        buf_put(&p->glsl, l->s[1]->source.p, l->s[1]->source.n);
+}
+
+/**
  * Note what of a program its user has to know.
  * @param l (Linker*)
  * @return (void)
@@ -1023,8 +1076,10 @@ GlslProgram* glsl_link(const GlslShader* vs, const GlslShader* fs, const GlslLin
         link_blocks(&l, i);
     }
     note_traits(&l);
-    if (!l.bad)
+    if (!l.bad) {
         emit_program(&l);
+        write_gl(&l);
+    }
     if (l.emit[0].cut || l.emit[1].cut)
         refuse(&l, "the program is too large");
     own_names(l.p);
@@ -1054,6 +1109,7 @@ void glsl_program_free(GlslProgram* p) {
     vec_free(&p->feedback);
     vec_free(&p->outputs);
     buf_free(&p->msl);
+    buf_free(&p->glsl);
     arena_free(&p->mem);
     free(p);
 }

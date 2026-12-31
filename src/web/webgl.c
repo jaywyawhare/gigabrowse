@@ -97,6 +97,10 @@ static GLShare* share_of(Web* w) {
         }
     const bool room = atomic_fetch_add(&g_processes, 1) < PROCESSES_MAX;
     Gpu* gpu        = room ? gpu_open() : NULL;
+    if (gpu && !gpu_wait(gpu, 0)) {
+        gpu_close(gpu);
+        gpu = NULL;
+    }
     if (!gpu) {
         atomic_fetch_sub(&g_processes, 1);
         return NULL;

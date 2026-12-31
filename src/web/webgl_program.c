@@ -402,9 +402,10 @@ static void begin_program(GL* gl, GLProgram* p) {
     p->changed = true;
     if (!p->h.id)
         p->h.id = gpu_new_id(gl->share->gpu);
+    const Buf* text = glsl_chip_text(p->p);
     gpu_put(gl->share->gpu, GPU_PROGRAM_NEW,
             &(GpuProgram){.id = p->h.id, .invariant = p->p->invariant, .strict = p->p->strict},
-            sizeof(GpuProgram), p->p->msl.p, p->p->msl.n);
+            sizeof(GpuProgram), text->p, text->n);
     if (gl->sent_program == p)
         gl->sent_program = NULL;
     if (gl->program == p)

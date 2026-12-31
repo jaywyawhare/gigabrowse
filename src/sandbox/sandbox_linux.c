@@ -309,6 +309,19 @@ static const Call calls_open[] = {
 
 static const Call calls_phone[] = {{SYS_getpid, ANY}};
 
+static const Call calls_gpu[] = {{SYS_ioctl, ANY},
+                                 {SYS_fcntl, ANY},
+                                 {SYS_fstat, ANY},
+                                 {SYS_lseek, ANY},
+                                 {SYS_uname, ANY},
+#ifdef SYS_newfstatat
+                                 {SYS_newfstatat, ANY},
+#endif
+#ifdef SYS_poll
+                                 {SYS_poll, ANY},
+#endif
+                                 {SYS_getdents64, ANY}};
+
 static const Call calls_network[] = {
     {SYS_socket, INTERNET},
     {SYS_connect, ANY},
@@ -383,6 +396,7 @@ static const CallList kind_calls[SB_KINDS][4] = {
                          LIST(calls_network)},
     [SB_MEDIA]        = {LIST(calls_base), LIST(calls_no_code)},
     [SB_PDF]          = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads)},
+    [SB_GPU] = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads), LIST(calls_gpu)},
     [SB_VIDEO]        = {LIST(calls_base), LIST(calls_no_code)},
     [SB_PHONE]        = {LIST(calls_base), LIST(calls_no_code), LIST(calls_phone)},
     [SB_PAC]          = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads)},

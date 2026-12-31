@@ -1,6 +1,5 @@
 #include "metal.h"
 #include <dlfcn.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <unistd.h>
 
@@ -30,22 +29,6 @@ void gpu_before(void) {
 }
 
 /**
- * Note something for the log of the browser.
- * @param c (Chip*)
- * @param fmt (const char*)
- * @return (void)
- */
-void chip_say(Chip* c, const char* fmt, ...) {
-    char text[1024];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(text, sizeof text, fmt, ap);
-    va_end(ap);
-    if (c->say.n + strlen(text) + 1 < GPU_SAY_MAX)
-        buf_printf(&c->say, "%s%s", c->say.n ? "\n" : "", text);
-}
-
-/**
  * Note an error of Metal.
  * @param c (Chip*)
  * @param what (const char*)
@@ -69,38 +52,6 @@ void chip_say_error(Chip* c, const char* what, id error) {
 id cf_text(const char* p, size_t n) {
     return (id)CFStringCreateWithBytes(NULL, (const UInt8*)p, (CFIndex)n, kCFStringEncodingUTF8,
                                        false);
-}
-
-/**
- * Return the object of a number.
- * @param c (Chip*)
- * @param number (u32)
- * @param kind (ThingKind)
- * @return (Thing*)
- */
-Thing* chip_thing(Chip* c, u32 number, ThingKind kind) {
-    return number && number < c->things.n && c->things.p[number].kind == kind ? &c->things.p[number]
-                                                                              : NULL;
-}
-
-/**
- * Let go of an object.
- * @param t (Thing*)
- * @return (void)
- */
-static void drop(Thing* t) {
-    if (t->main)
-        ASK(void, t->main, "release");
-    if (t->depth)
-        ASK(void, t->depth, "release");
-    free(t->pipeline);
-    chip_forget_views(t);
-    for (size_t i = 0; i < t->pipelines.n; i++)
-        chip_forget_pipeline(&t->pipelines.p[i]);
-    vec_free(&t->views);
-    vec_free(&t->pipelines);
-    vec_free(&t->slots);
-    *t = (Thing){0};
 }
 
 /**
@@ -145,24 +96,37 @@ static void leave_target(Chip* c, u32 number) {
 }
 
 /**
- * Make room for an object; what had the number goes.
+ * Let go of an object.
+ * @param t (Thing*)
+ * @return (void)
+ */
+static void drop(Thing* t) {
+    if (t->main)
+        ASK(void, t->main, "release");
+    if (t->depth)
+        ASK(void, t->depth, "release");
+    free(t->pipeline);
+    chip_forget_views(t);
+    for (size_t i = 0; i < t->pipelines.n; i++)
+        chip_forget_pipeline(&t->pipelines.p[i]);
+    vec_free(&t->views);
+    vec_free(&t->pipelines);
+    vec_free(&t->slots);
+    *t = (Thing){0};
+}
+
+/**
+ * Empty the object of a number before the number is taken again.
  * @param c (Chip*)
  * @param number (u32)
- * @param kind (ThingKind)
- * @return (Thing*)
+ * @return (void)
  */
-Thing* chip_new_thing(Chip* c, u32 number, ThingKind kind) {
-    if (!number || number > 1 << 24)
-        return NULL;
-    while (c->things.n <= number)
-        vec_push(&c->things, (Thing){0});
+void chip_drop(Chip* c, u32 number) {
     Thing* t = &c->things.p[number];
     if (t->kind == THING_TEXTURE)
         leave_target(c, number);
     leave_views(c, t);
     drop(t);
-    t->kind = kind;
-    return t;
 }
 
 /**
@@ -248,22 +212,6 @@ id chip_blit(Chip* c) {
         ASK(id, c->blit, "retain");
     }
     return c->blit;
-}
-
-/**
- * Count the vertices or invocations of a draw or dispatch; too many end the work.
- * @param c (Chip*)
- * @param work (u64)
- * @return (bool)
- */
-bool chip_spend(Chip* c, u64 work) {
-    if (work > c->most_draw || c->spent + work > c->most_submit) {
-        chip_say(c, "too much work: %llu", (unsigned long long)work);
-        c->lost = true;
-        return false;
-    }
-    c->spent += work;
-    return true;
 }
 
 /**
@@ -361,7 +309,7 @@ Slice chip_stream(Chip* c, const void* p, size_t n) {
  * @param data (const u8*)
  * @return (void)
  */
-static void buffer_new(Chip* c, const GpuBuffer* g, const u8* data) {
+void chip_buffer_new(Chip* c, const GpuBuffer* g, const u8* data) {
     Thing* t = chip_new_thing(c, g->id, THING_BUFFER);
     if (!t)
         return;
@@ -383,7 +331,7 @@ static void buffer_new(Chip* c, const GpuBuffer* g, const u8* data) {
  * @param data (const u8*)
  * @return (void)
  */
-static void buffer_put(Chip* c, const GpuBuffer* g, const u8* data) {
+void chip_buffer_put(Chip* c, const GpuBuffer* g, const u8* data) {
     Thing* t       = chip_thing(c, g->id, THING_BUFFER);
     const u64 n    = g->h.ndata;
     const u64 busy = t ? MAX(t->used, t->written) : 0;
@@ -422,18 +370,15 @@ static void buffer_put(Chip* c, const GpuBuffer* g, const u8* data) {
  * @param out (bool)
  * @return (void)
  */
-static void buffer_copy(Chip* c, const GpuBuffer* g, bool out) {
-    const Thing* from = chip_thing(c, g->from, THING_BUFFER);
-    Thing* to         = out ? NULL : chip_thing(c, g->id, THING_BUFFER);
-    const u64 room    = out ? c->out.n : to ? to->size : 0;
-    const u64 at      = out ? g->room : g->at;
-    if (!from || !from->main || g->from_at > from->size || g->size > from->size - g->from_at ||
-        at > room || g->size > room - at || !g->size)
+void chip_buffer_copy(Chip* c, const GpuBuffer* g, bool out) {
+    Thing *from, *to;
+    u64 at;
+    if (!chip_copy_span(c, g, out, &from, &to, &at) || !from->main)
         return;
     SEND(void, (id, NSUInt, id, NSUInt, NSUInt), chip_blit(c),
          "copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:", from->main, g->from_at,
          out ? c->out_buffer : to->main, at, g->size);
-    ((Thing*)from)->used = c->batch;
+    from->used = c->batch;
     if (to)
         to->used = to->written = c->batch;
 }
@@ -464,23 +409,6 @@ static void query_new(Chip* c, const GpuQuery* g) {
     chip_new_thing(c, g->id, THING_QUERY);
     c->slot_query = 0;
 }
-
-/**
- * Remember data that draws use.
- * @param c (Chip*)
- * @param g (const GpuUniforms*)
- * @param data (const u8*)
- * @return (void)
- */
-static void uniforms(Chip* c, const GpuUniforms* g, const u8* data) {
-    if (g->stage > 1)
-        return;
-    c->uniforms[g->stage].n = 0;
-    buf_put(&c->uniforms[g->stage], data, g->h.ndata);
-    c->dirty |= DIRTY_UNIFORMS;
-}
-
-static void run_commands(Chip* c, const u8* p, u64 bytes, bool inside);
 
 /**
  * Return the time for a budget.
@@ -562,7 +490,7 @@ static void run_work(Chip* c, const GpuHead* h, const u8* data) {
     chip_commit(c, true);
     gpu_budget_start(&budget, &timed, c->most_ms);
     c->budget = &budget;
-    run_commands(c, data, h->ndata, true);
+    chip_run_commands(c, data, h->ndata, true);
     c->budget = NULL;
     if (!c->lost)
         end_piece(c, &budget);
@@ -574,34 +502,14 @@ static void run_work(Chip* c, const GpuHead* h, const u8* data) {
  * @param c (Chip*)
  * @param h (const GpuHead*)
  * @param data (const u8*)
+ * @param next (const u8*) the commands after it
+ * @param end (const u8*)
  * @return (void)
  */
-static void perform(Chip* c, const GpuHead* h, const u8* data) {
+void chip_perform(Chip* c, const GpuHead* h, const u8* data, const u8* next, const u8* end) {
+    c->ahead     = next;
+    c->ahead_end = end;
     switch ((GpuOp)h->op) {
-    case GPU_BUFFER_NEW:
-        buffer_new(c, (const void*)h, data);
-        break;
-    case GPU_BUFFER_PUT:
-        buffer_put(c, (const void*)h, data);
-        break;
-    case GPU_BUFFER_COPY:
-        buffer_copy(c, (const void*)h, false);
-        break;
-    case GPU_BUFFER_READ:
-        buffer_copy(c, (const void*)h, true);
-        break;
-    case GPU_FREE:
-        chip_new_thing(c, ((const GpuFree*)h)->id, THING_NONE);
-        break;
-    case GPU_TEXTURE_NEW:
-        chip_texture_new(c, (const void*)h);
-        break;
-    case GPU_TEXTURE_PUT:
-        chip_texture_put(c, (const void*)h, data);
-        break;
-    case GPU_TEXTURE_READ:
-        chip_texture_read(c, (const void*)h);
-        break;
     case GPU_TEXTURE_COPY:
         chip_texture_copy(c, (const void*)h);
         break;
@@ -611,39 +519,9 @@ static void perform(Chip* c, const GpuHead* h, const u8* data) {
     case GPU_MIPMAPS:
         chip_mipmaps(c, (const void*)h);
         break;
-    case GPU_RESOLVE:
-        chip_resolve(c, (const void*)h);
-        break;
-    case GPU_PROGRAM_NEW:
-        chip_program_new(c, (const void*)h, (const char*)data);
-        break;
-    case GPU_TARGET:
-        chip_target(c, (const void*)h);
-        break;
-    case GPU_RASTER:
-        c->raster = *(const GpuRaster*)h;
-        c->dirty |= DIRTY_RASTER;
-        break;
-    case GPU_TEXTURES:
-        c->textures = *(const GpuTextures*)h;
-        c->dirty |= DIRTY_TEXTURES;
-        break;
-    case GPU_UNIFORMS:
-        uniforms(c, (const void*)h, data);
-        break;
     case GPU_BLOCKS:
         c->blocks = *(const GpuBlocks*)h;
         c->dirty |= DIRTY_BLOCKS;
-        break;
-    case GPU_ARRAYS:
-        c->arrays = *(const GpuArrays*)h;
-        c->dirty |= DIRTY_ARRAYS;
-        break;
-    case GPU_CLEAR:
-        chip_clear(c, (const void*)h);
-        break;
-    case GPU_DRAW:
-        chip_draw(c, (const void*)h, data);
         break;
     case GPU_QUERY:
         query_new(c, (const void*)h);
@@ -655,74 +533,20 @@ static void perform(Chip* c, const GpuHead* h, const u8* data) {
         run_work(c, h, data);
         break;
     default:
-        chip_work_command(c, h, data);
+        if (!chip_command(c, h, data))
+            chip_work_command(c, h, data);
+        else if (h->op == GPU_RASTER)
+            c->dirty |= DIRTY_RASTER;
+        else if (h->op == GPU_TEXTURES)
+            c->dirty |= DIRTY_TEXTURES;
+        else if (h->op == GPU_UNIFORMS && ((const GpuUniforms*)h)->stage < 2)
+            c->dirty |= DIRTY_UNIFORMS;
+        else if (h->op == GPU_ARRAYS)
+            c->dirty |= DIRTY_ARRAYS;
         break;
     }
-}
-
-/**
- * Do commands that lie one after the other.
- * @param c (Chip*)
- * @param p (const u8*)
- * @param bytes (u64)
- * @param inside (bool) they are inside another one
- * @return (void)
- */
-static void run_commands(Chip* c, const u8* p, u64 bytes, bool inside) {
-    static const u16 sizes[GPU_OPS] = {[GPU_BUFFER_NEW]   = sizeof(GpuBuffer),
-                                       [GPU_BUFFER_PUT]   = sizeof(GpuBuffer),
-                                       [GPU_BUFFER_COPY]  = sizeof(GpuBuffer),
-                                       [GPU_BUFFER_READ]  = sizeof(GpuBuffer),
-                                       [GPU_FREE]         = sizeof(GpuFree),
-                                       [GPU_TEXTURE_NEW]  = sizeof(GpuTexture),
-                                       [GPU_TEXTURE_PUT]  = sizeof(GpuRegion),
-                                       [GPU_TEXTURE_READ] = sizeof(GpuRegion),
-                                       [GPU_TEXTURE_COPY] = sizeof(GpuCopy),
-                                       [GPU_TEXTURE_DRAW] = sizeof(GpuCopy),
-                                       [GPU_MIPMAPS]      = sizeof(GpuFree),
-                                       [GPU_RESOLVE]      = sizeof(GpuCopy),
-                                       [GPU_PROGRAM_NEW]  = sizeof(GpuProgram),
-                                       [GPU_TARGET]       = sizeof(GpuTarget),
-                                       [GPU_RASTER]       = sizeof(GpuRaster),
-                                       [GPU_TEXTURES]     = sizeof(GpuTextures),
-                                       [GPU_UNIFORMS]     = sizeof(GpuUniforms),
-                                       [GPU_BLOCKS]       = sizeof(GpuBlocks),
-                                       [GPU_ARRAYS]       = sizeof(GpuArrays),
-                                       [GPU_CLEAR]        = sizeof(GpuClear),
-                                       [GPU_DRAW]         = sizeof(GpuDraw),
-                                       [GPU_QUERY]        = sizeof(GpuQuery),
-                                       [GPU_QUERY_READ]   = sizeof(GpuQuery),
-                                       [GPU_WORK]         = sizeof(GpuWork),
-                                       [GPU_VIEW_NEW]     = sizeof(GpuView),
-                                       [GPU_SAMPLER_NEW]  = sizeof(GpuSamplerNew),
-                                       [GPU_PIPELINE_NEW] = sizeof(GpuPipeline),
-                                       [GPU_STATUS]       = sizeof(GpuStatus),
-                                       [GPU_PASS]         = sizeof(GpuPass),
-                                       [GPU_COMPUTE]      = sizeof(GpuWork),
-                                       [GPU_END]          = sizeof(GpuWork),
-                                       [GPU_STATE]        = sizeof(GpuState),
-                                       [GPU_USE]          = sizeof(GpuUse),
-                                       [GPU_BIND]         = sizeof(GpuBinds),
-                                       [GPU_SHAPES]       = sizeof(GpuShapes),
-                                       [GPU_DISPATCH]     = sizeof(GpuDispatch),
-                                       [GPU_PICTURE]      = sizeof(GpuPicture),
-                                       [GPU_FILL]         = sizeof(GpuFill),
-                                       [GPU_LIMIT]        = sizeof(GpuLimit)};
-    for (u64 at = 0; at + sizeof(GpuHead) <= bytes && !c->lost;) {
-        const GpuHead* h = (const GpuHead*)(p + at);
-        if (h->op >= GPU_OPS || h->fixed != sizes[h->op] || h->bytes > bytes - at ||
-            (u64)h->fixed + h->ndata > h->bytes || (inside && h->op == GPU_WORK)) {
-            chip_say(c, "a damaged command: %u", h->op);
-            c->lost = true;
-            break;
-        }
-        c->ahead     = p + at + h->bytes;
-        c->ahead_end = p + bytes;
-        perform(c, h, (const u8*)h + h->fixed);
-        at += h->bytes;
-        if (c->budget && h->op == GPU_END && at < bytes && !c->lost)
-            end_piece(c, c->budget);
-    }
+    if (c->budget && h->op == GPU_END && next < end && !c->lost)
+        end_piece(c, c->budget);
 }
 
 /**
@@ -731,7 +555,7 @@ static void run_commands(Chip* c, const u8* p, u64 bytes, bool inside) {
  * @param m (const GpuRoom*)
  * @return (bool)
  */
-static bool take_room(Chip* c, const GpuRoom* m) {
+bool chip_take_room(Chip* c, const GpuRoom* m) {
     IpcShm* s = m->out ? &c->out : &c->in;
     if (m->out && c->out_buffer) {
         ASK(void, c->out_buffer, "release");
@@ -759,67 +583,36 @@ static void run_batch(Chip* c, u64 bytes) {
     bytes = MIN(bytes, c->in.n);
     buf_reserve(&c->own, (size_t)bytes + 1);
     memcpy(c->own.p, c->in.p, (size_t)bytes);
-    run_commands(c, (const u8*)c->own.p, bytes, false);
+    chip_run_commands(c, (const u8*)c->own.p, bytes, false);
     if (c->own.cap > KEEP)
         buf_free(&c->own);
 }
 
 /**
- * Tell the browser that this process still works, once a second.
- * @param c (Chip*)
- * @return (void)
+ * Hand out the chip that was opened before the sandbox closed.
+ * @return (Chip*)
  */
-void chip_alive(Chip* c) {
-    if (now_ms() - c->told < 1000)
-        return;
-    c->told = now_ms();
-    ipc_send(c->channel, GPU_MSG_ALIVE, 0, &(GpuAlive){.yes = true});
-    ipc_flush(c->channel, 100);
+Chip* chip_open(void) {
+    g_chip->batch = 1;
+    g_chip->dirty = DIRTY_ALL;
+    g_chip->lost  = !g_chip->queue;
+    return g_chip;
 }
 
 /**
- * Do what the browser asks until it goes away.
- * @param channel (IpcChannel*)
+ * Do a batch of commands and give them to the chip.
+ * @param c (Chip*)
+ * @param run (const GpuRun*)
  * @return (void)
  */
-void gpu_run(IpcChannel* channel) {
-    Chip* c = g_chip;
-    IpcIncoming in;
-    c->batch       = 1;
-    c->most_draw   = DRAW_WORK_MAX;
-    c->most_submit = SUBMIT_WORK_MAX;
-    c->most_ms     = SUBMIT_MS_MAX;
-    c->channel     = channel;
-    c->in.peer     = IPC_NO_HANDLE;
-    c->out.peer    = IPC_NO_HANDLE;
-    c->dirty       = DIRTY_ALL;
-    c->lost        = !c->queue;
-    if (c->lost)
-        chip_say(c, "there is no chip");
-    while (ipc_recv(channel, &in, -1) == IPC_GOT) {
-        if (in.id == GPU_MSG_ROOM) {
-            if (!c->lost && !take_room(c, in.body)) {
-                chip_say(c, "no room for %s", ((const GpuRoom*)in.body)->out ? "answers" : "work");
-                c->lost = true;
-            }
-            continue;
-        }
-        const GpuRun run = *(const GpuRun*)in.body;
-        void* pool       = objc_autoreleasePoolPush();
-        c->told          = now_ms();
-        if (!c->lost)
-            run_batch(c, run.bytes);
-        if (!c->lost)
-            chip_commit(c, run.wait);
-        else
-            chip_end_encoder(c);
-        objc_autoreleasePoolPop(pool);
-        c->stream_left = 0;
-        const Str say  = str_cut(buf_str(&c->say), GPU_SAY_MAX - 1);
-        if (!ipc_send(channel, GPU_MSG_DONE, 0,
-                      &(GpuDone){.lost = c->lost, .slow = c->slow, .say = say}) ||
-            !ipc_flush(channel, 1000))
-            break;
-        c->say.n = 0;
-    }
+void chip_batch(Chip* c, const GpuRun* run) {
+    void* pool = objc_autoreleasePoolPush();
+    if (!c->lost)
+        run_batch(c, run->bytes);
+    if (!c->lost)
+        chip_commit(c, run->wait);
+    else
+        chip_end_encoder(c);
+    objc_autoreleasePoolPop(pool);
+    c->stream_left = 0;
 }

@@ -40,7 +40,7 @@ static Page* open_lab(Browser* b, const char* host) {
  * @param js (const char*) an expression that is a promise
  * @return (Str)
  */
-static Str wait_for(Page* p, const char* js) {
+static inline Str wait_for(Page* p, const char* js) {
     Buf b = {0};
     buf_printf(&b, "say(async () => %s)", js);
     buf_putc(&b, 0);

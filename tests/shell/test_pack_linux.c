@@ -160,8 +160,9 @@ static bool disk_file(const char* path, Buf* out) {
 static void check_profile(Str profile) {
     CHECK(has(profile, "browser-child"));
     CHECK(has(profile, "browser-child-jit"));
+    CHECK(has(profile, "browser-child-gpu"));
     CHECK(has(profile, "browser-child-net"));
-    CHECK(has(profile, "/usr{,/local}/lib/" APP_PROGRAM "/browser-child{,-jit,-net}"));
+    CHECK(has(profile, "/usr{,/local}/lib/" APP_PROGRAM "/browser-child{,-jit,-gpu,-net}"));
     CHECK(has(profile, "userns"));
     CHECK(has(profile, "abi <abi/4.0>"));
     CHECK(!has(profile, "flags=(unconfined)"));
@@ -276,7 +277,7 @@ static void check_appdir(const char* outdir) {
  * @return (void)
  */
 static void test_packages(const char* pack, const char* dir) {
-    char bin[600], child[600], jit[600], net[600], outdir[600];
+    char bin[600], child[600], jit[600], gpu[600], net[600], outdir[600];
     u8 machine       = 62;
     const char* arch = "x86_64";
     OsChild proc;
@@ -288,12 +289,13 @@ static void test_packages(const char* pack, const char* dir) {
     snprintf(bin, sizeof bin, "%s/browser", dir);
     snprintf(child, sizeof child, "%s/browser-child", dir);
     snprintf(jit, sizeof jit, "%s/browser-child-jit", dir);
+    snprintf(gpu, sizeof gpu, "%s/browser-child-gpu", dir);
     snprintf(net, sizeof net, "%s/browser-child-net", dir);
     snprintf(outdir, sizeof outdir, "%s/out", dir);
     CHECK(fake_elf(bin, machine) && fake_elf(child, machine) && fake_elf(jit, machine) &&
-          fake_elf(net, machine));
+          fake_elf(gpu, machine) && fake_elf(net, machine));
     const bool spawned =
-        os_spawn((const char*[]){pack, bin, child, jit, net, outdir, NULL}, false, &proc);
+        os_spawn((const char*[]){pack, bin, child, jit, gpu, net, outdir, NULL}, false, &proc);
     CHECK(spawned);
     CHECK(spawned && os_child_done(&proc, 20000, &code) && code == 0);
     check_deb(outdir);

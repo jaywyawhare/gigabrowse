@@ -37,9 +37,11 @@ static void make_program(Gpu* g) {
                                        true, &caps, &log);
     GlslProgram* p      = glsl_ok(vs) && glsl_ok(fs) ? glsl_link(vs, fs, &in, &log) : NULL;
     check(p != NULL, "the program links");
-    if (p)
-        gpu_put(g, GPU_PROGRAM_NEW, &(GpuProgram){.id = PROGRAM}, sizeof(GpuProgram), p->msl.p,
-                p->msl.n);
+    if (p) {
+        const Buf* text = glsl_chip_text(p);
+        gpu_put(g, GPU_PROGRAM_NEW, &(GpuProgram){.id = PROGRAM}, sizeof(GpuProgram), text->p,
+                text->n);
+    }
     glsl_free(vs);
     glsl_free(fs);
     glsl_program_free(p);
@@ -270,8 +272,10 @@ int main(int argc, char** argv) {
     damage(g);
     gpu_close(g);
     limits();
+#ifdef __APPLE__
     limits_indirect();
     pieces();
+#endif
     printf("gpu: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

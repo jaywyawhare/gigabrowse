@@ -137,7 +137,7 @@ POSIX   := tests/shell/test_drive.c tests/shell/test_lists_update.c tests/shell/
            tests/shell/test_archive.c tests/shell/test_live.c tests/shell/test_resume.c tests/shell/test_saving.c tests/shell/test_print.c tests/shell/test_native.c tests/shell/test_dl_login.c tests/shell/test_ranges.c tests/shell/test_dev_data.c tests/shell/test_heads.c tests/engine/av_test.c tests/sandbox/test_hostile.c tests/sandbox/test_work.c tests/sandbox/test_network.c tests/sandbox/test_demuxer.c tests/sandbox/test_far_media.c tests/sandbox/test_frames.c tests/sandbox/test_pages.c tests/sandbox/test_pdffile.c tests/sandbox/test_phones.c tests/sandbox/test_pac.c \
            tests/rtc/test_relay.c tests/shell/test_call.c tests/base/shrink_test.c tests/base/simd_test.c tests/base/simd_plain_test.c tests/sandbox/test_slow_start.c
 # These have the window layer of macOS in them, a browser that only macOS has, or its PDF reader to check ours with.
-MACTESTS := tests/gpu/gpu_test.c tests/engine/webgl_test.c tests/engine/webgpu_test.c tests/engine/webgpu_run_test.c tests/engine/print_test.c tests/shell/test_fullpage.c tests/shell/test_arc.c tests/shell/test_first.c tests/shell/test_keys.c tests/shell/test_reveal.c \
+MACTESTS := tests/engine/webgl_test.c tests/engine/webgpu_test.c tests/engine/webgpu_run_test.c tests/engine/print_test.c tests/shell/test_fullpage.c tests/shell/test_arc.c tests/shell/test_first.c tests/shell/test_keys.c tests/shell/test_reveal.c \
             tests/shell/test_webax_mac.c tests/shell/test_pick.c tests/shell/test_ptrlock.c
 FILLED  := $(foreach f,$(wildcard src/*/*_none.c),$(if $(wildcard $(foreach m,$(filter-out none,$(MINE)),$(f:_none.c=_$(m).c))),$(f)))
 here = $(filter-out $(LAYERS) $(FILLED) $(if $(filter mac,$(OS)),,$(MACTESTS)) $(foreach o,$(OTHERS),%/$(o).c %_$(o).c) $(if $(filter windows,$(OS)),$(POSIX)),$(1))
@@ -168,7 +168,10 @@ link = $(CC) $(1) $(LDFLAGS) $(LDLIBS) -o $@.new && mv -f $@.new $@
 
 TOOLS := $(filter-out prcheck,$(patsubst tools/%.c,%,$(call here,$(wildcard tools/*.c))))
 ifneq ($(OS),mac)
-TOOLS := $(filter-out bundle release harden gen_cldr gen_tznames train pdfcmp browser-child-gpu browser-child-net gltest,$(TOOLS))
+TOOLS := $(filter-out bundle release harden gen_cldr gen_tznames train pdfcmp browser-child-net gltest,$(TOOLS))
+ifeq ($(OS),windows)
+TOOLS := $(filter-out browser-child-gpu,$(TOOLS))
+endif
 endif
 ifeq ($(OS),windows)
 TOOLS := $(filter browser browser-child fetch lint sandbox-probe,$(TOOLS))
@@ -265,11 +268,11 @@ endif
 # signed so that they cannot run code they wrote; the -jit copy may compile. A debug build has to load its sanitizers and is not signed. sandbox-probe itself
 # is the ordinary process beside its children.
 CHILDLIBS := $(if $(filter mac,$(OS)),$(SSL)/lib/libssl.a $(SSL)/lib/libcrypto.a -lm -lpthread -Wl$(comma)-dead_strip$(comma)-S -lsandbox,$(SSL)/lib/libssl.a $(SSL)/lib/libcrypto.a $(BASELIBS))
-# The graphics chip has a program of its own, on macOS only.
-GPUCHILD  := $(if $(filter mac,$(OS)),$(OUT)/browser-child-gpu)
+# The graphics chip has a program of its own, on macOS, Linux and Android.
+GPUCHILD  := $(if $(filter mac linux android,$(OS)),$(OUT)/browser-child-gpu)
 # So have the connections of a Net and what phones send, on macOS and Linux.
 NETCHILD  := $(if $(filter mac linux android,$(OS)),$(OUT)/browser-child-net)
-$(OUT)/browser-child-gpu: CHILDLIBS += -lobjc -framework CoreFoundation
+$(OUT)/browser-child-gpu: CHILDLIBS += $(if $(filter mac,$(OS)),-lobjc -framework CoreFoundation)
 CONFINED  := $(OUT)/browser-child$(EXE) $(OUT)/browser-child-jit$(EXE) $(GPUCHILD) $(NETCHILD) $(OUT)/sandbox-probe$(EXE)
 HARDEN    := $(if $(filter mac,$(OS)),$(OUT)/harden)
 $(CONFINED): LDLIBS := $(CHILDLIBS)
@@ -362,7 +365,7 @@ package: $(OUT)/browser.exe
 	@$(HERE)/pack_zip $(OUT)/packed-browser.exe $(OUT)/packed-browser-child.exe $(BUILD)/dist
 else
 package: $(PACK) $(OUT)/pack_linux
-	@$(STRIP) -o $(OUT)/packed $< && $(STRIP) -o $(OUT)/packed-child $<-child && $(STRIP) -o $(OUT)/packed-child-jit $<-child-jit && $(STRIP) -o $(OUT)/packed-child-net $<-child-net && $(OUT)/pack_linux $(OUT)/packed $(OUT)/packed-child $(OUT)/packed-child-jit $(OUT)/packed-child-net $(BUILD)/dist
+	@$(STRIP) -o $(OUT)/packed $< && $(STRIP) -o $(OUT)/packed-child $<-child && $(STRIP) -o $(OUT)/packed-child-jit $<-child-jit && $(STRIP) -o $(OUT)/packed-child-gpu $<-child-gpu && $(STRIP) -o $(OUT)/packed-child-net $<-child-net && $(OUT)/pack_linux $(OUT)/packed $(OUT)/packed-child $(OUT)/packed-child-jit $(OUT)/packed-child-gpu $(OUT)/packed-child-net $(BUILD)/dist
 endif
 # The app for Android: the browser as a library, which the system's own NativeActivity starts, and the programs of its children under names that are
 # unpacked with the libraries. APK_KEY is the key it is signed with; a new one is made where there is none, and updates have to have the same.
@@ -371,10 +374,10 @@ APK_KEY ?= $(BUILD)/android.pem
 $(OUT)/libgigabrowse.so: $(call objs,shell) $(call libs,$(MODULES)) $(SSL_LIB) | langcheck
 	$(call link,-shared -Wl$(comma)-soname$(comma)$(@F) -Wl$(comma)--no-undefined -Wl$(comma)--gc-sections -Wl$(comma)-u$(comma)ANativeActivity_onCreate $(call libs,$(MODULES)))
 .PHONY: apk
-apk: $(OUT)/libgigabrowse.so $(OUT)/browser-child $(OUT)/browser-child-jit $(OUT)/browser-child-net
+apk: $(OUT)/libgigabrowse.so $(OUT)/browser-child $(OUT)/browser-child-jit $(OUT)/browser-child-gpu $(OUT)/browser-child-net
 	$(MAKE) OS=$(HOST_OS) ARCH=$(HOST_ARCH) CFG=release tool-pack_apk
-	@$(TOOLBIN)/llvm-strip -o $(OUT)/packed.so $(OUT)/libgigabrowse.so && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child $(OUT)/browser-child && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child-jit $(OUT)/browser-child-jit && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child-net $(OUT)/browser-child-net
-	@$(BUILD)/$(if $(filter-out mac,$(HOST_OS)),$(HOST_OS)-$(HOST_ARCH)/)release/pack_apk $(OUT)/packed.so $(OUT)/packed-child $(OUT)/packed-child-jit $(OUT)/packed-child-net $(APK_KEY) $(BUILD)/dist
+	@$(TOOLBIN)/llvm-strip -o $(OUT)/packed.so $(OUT)/libgigabrowse.so && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child $(OUT)/browser-child && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child-jit $(OUT)/browser-child-jit && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child-gpu $(OUT)/browser-child-gpu && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child-net $(OUT)/browser-child-net
+	@$(BUILD)/$(if $(filter-out mac,$(HOST_OS)),$(HOST_OS)-$(HOST_ARCH)/)release/pack_apk $(OUT)/packed.so $(OUT)/packed-child $(OUT)/packed-child-jit $(OUT)/packed-child-gpu $(OUT)/packed-child-net $(APK_KEY) $(BUILD)/dist
 endif
 clean:
 	rm -rf $(BUILD)/release $(BUILD)/debug $(BUILD)/app $(BUILD)/train

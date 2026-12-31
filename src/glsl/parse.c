@@ -1521,6 +1521,7 @@ GlslShader* glsl_compile(Str source, bool fragment, const GlslCaps* caps, Buf* l
     GlslShader* s = xcalloc(1, sizeof *s);
     s->fragment   = fragment;
     s->caps       = *caps;
+    s->source     = arena_str(&s->mem, source);
     Compiler* c   = arena_new(&s->mem, Compiler);
     c->s          = s;
     c->mem        = &s->mem;

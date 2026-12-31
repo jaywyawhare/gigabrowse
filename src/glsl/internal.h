@@ -210,6 +210,7 @@ struct GStmt {
 struct GlslShader {
     Arena mem;
     GlslCaps caps;
+    Str source;
     bool fragment, ok, es3, strict;
     bool all_invariant;
     bool draw_id;

@@ -136,34 +136,22 @@ enum {
     DIRTY_ALL      = 31
 };
 
-PRINTF_LIKE(2, 3) void chip_say(Chip* c, const char* fmt, ...);
+#include "chip.h"
 void chip_say_error(Chip* c, const char* what, id error);
-Thing* chip_thing(Chip* c, u32 id, ThingKind kind);
-Thing* chip_new_thing(Chip* c, u32 id, ThingKind kind);
 Slice chip_stream(Chip* c, const void* p, size_t n);
 Slice chip_room(Chip* c, size_t n);
-void chip_alive(Chip* c);
 id chip_commands(Chip* c);
 id chip_blit(Chip* c);
-bool chip_spend(Chip* c, u64 work);
 void chip_end_encoder(Chip* c);
 void chip_commit(Chip* c, bool wait);
 void chip_wait_for(Chip* c, u64 batch);
 id cf_text(const char* p, size_t n);
-void chip_texture_new(Chip* c, const GpuTexture* g);
-void chip_texture_put(Chip* c, const GpuRegion* g, const u8* data);
-void chip_texture_read(Chip* c, const GpuRegion* g);
 void chip_texture_copy(Chip* c, const GpuCopy* g);
 void chip_mipmaps(Chip* c, const GpuFree* g);
 id chip_view(Chip* c, Thing* t, u8 base, u8 top, bool stencil);
 id chip_empty(Chip* c, GlslSampler s);
 void chip_forget_views(Thing* t);
-void chip_program_new(Chip* c, const GpuProgram* g, const char* text);
-void chip_target(Chip* c, const GpuTarget* g);
-void chip_clear(Chip* c, const GpuClear* g);
-void chip_draw(Chip* c, const GpuDraw* g, const u8* indices);
 void chip_texture_draw(Chip* c, const GpuCopy* g);
-void chip_resolve(Chip* c, const GpuCopy* g);
 void chip_flush_clear(Chip* c);
 void chip_forget_pipeline(Pipeline* p);
 id chip_compile(Chip* c, const char* text, size_t n, bool invariant, bool strict);
