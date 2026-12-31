@@ -2,7 +2,10 @@
 #include "linux_bus.h"
 #include "vault.h"
 #include <math.h>
+#include <poll.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
 
 #define SERVICE "org.freedesktop.secrets"
 #define ROOT "/org/freedesktop/secrets"
@@ -10,6 +13,11 @@
 #define PATH_CAP 256
 #define CALL_MS 60000
 #define PROMPT_MS 180000
+#define POLKIT "org.freedesktop.PolicyKit1"
+#define POLKIT_PATH "/org/freedesktop/PolicyKit1/Authority"
+#define POLKIT_FACE "org.freedesktop.PolicyKit1.Authority"
+#define OWNER_ACTION APP_ID ".owner"
+#define T_U64 't'
 
 #ifdef __ANDROID__
 #define IN_FILE(name) true
@@ -25,7 +33,14 @@ static struct {
     bool answered, agreed;
     void (*locked)(void);
     f64 uncopy_at;
-} on;
+    DBusConnection* sys;
+    int sysfd, ready;
+    u32 proving, cancel;
+    DBusMessage* proved;
+    bool prove_done;
+} on = {.sysfd = -1, .ready = -1};
+
+static bool proof_ready(void);
 
 /**
  * Have secrets go to the store of the user from now on.
@@ -40,11 +55,10 @@ void secrets_go_live(void) { on.live = true; }
 bool secrets_live(void) { return on.live; }
 
 /**
- * Tell whether secret_owner proves that the owner is there: programs cannot ask
- * for the password of the user here, so it is a question that anybody can answer.
+ * Tell whether secret_owner proves that the owner is there.
  * @return (bool)
  */
-bool secret_proves(void) { return !on.live; }
+bool secret_proves(void) { return !on.live || proof_ready(); }
 
 /**
  * Begin a call of the service.
@@ -552,6 +566,256 @@ f64 secret_pump(void) {
 }
 
 /**
+ * Connect to the system bus.
+ * @return (bool)
+ */
+static bool sys_open(void) {
+    DBusError e;
+    if (on.sys)
+        return true;
+    if (!bus_load())
+        return false;
+    g_dbus.error_init(&e);
+    on.sys = g_dbus.bus_get_private(1, &e);
+    g_dbus.error_free(&e);
+    if (!on.sys)
+        return false;
+    g_dbus.connection_set_exit_on_disconnect(on.sys, 0);
+    if (!g_dbus.connection_get_unix_fd(on.sys, &on.sysfd))
+        on.sysfd = -1;
+    return true;
+}
+
+/**
+ * Take replies of the system bus.
+ * @return (void)
+ */
+static void sys_take(void) {
+    DBusMessage* m;
+    if (!on.sys)
+        return;
+    if (!g_dbus.connection_read_write(on.sys, 0)) {
+        on.prove_done = true;
+        return;
+    }
+    while ((m = g_dbus.connection_pop_message(on.sys))) {
+        const int type = g_dbus.message_get_type(m);
+        if (on.proving && (type == T_REPLY || type == T_ERROR) &&
+            g_dbus.message_get_reply_serial(m) == on.proving) {
+            on.proved     = g_dbus.message_ref(m);
+            on.prove_done = true;
+        }
+        g_dbus.message_unref(m);
+    }
+}
+
+/**
+ * Send a call on the system bus and wait for the answer.
+ * @param m (DBusMessage*)
+ * @param ms (int)
+ * @return (DBusMessage*) to be freed; NULL when it failed
+ */
+static DBusMessage* sys_call(DBusMessage* m, int ms) {
+    if (!m || !sys_open()) {
+        if (m)
+            g_dbus.message_unref(m);
+        return NULL;
+    }
+    on.prove_done = false;
+    on.proved     = NULL;
+    on.proving    = 0;
+    g_dbus.connection_send(on.sys, m, &on.proving);
+    g_dbus.connection_flush(on.sys);
+    g_dbus.message_unref(m);
+    for (f64 end = now_ms() + ms; !on.prove_done && on.sys && now_ms() < end;) {
+        sys_take();
+        if (on.prove_done)
+            break;
+        if (portal_bus()) {
+            if (!portal_wait(50))
+                break;
+        } else {
+            struct pollfd f = {on.sysfd, POLLIN, 0};
+            poll(&f, 1, 50);
+        }
+    }
+    DBusMessage* r = on.proved;
+    on.proving     = 0;
+    on.proved      = NULL;
+    if (r && g_dbus.message_get_type(r) == T_REPLY)
+        return r;
+    if (r)
+        g_dbus.message_unref(r);
+    return NULL;
+}
+
+/**
+ * Tell whether a name has an owner on the system bus.
+ * @param name (const char*)
+ * @return (bool)
+ */
+static bool sys_has(const char* name) {
+    DBusIter it;
+    DBusMessage* m = g_dbus.message_new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                                    "org.freedesktop.DBus", "NameHasOwner");
+    if (!m)
+        return false;
+    g_dbus.message_iter_init_append(m, &it);
+    bus_put_text(&it, name);
+    return bus_take_bool(sys_call(m, 5000));
+}
+
+/**
+ * Read the start time of this process, in ticks after boot.
+ * @param out (u64*)
+ * @return (bool)
+ */
+static bool start_ticks(u64* out) {
+    char line[512];
+    FILE* f = fopen("/proc/self/stat", "r");
+    char* p;
+    if (!f || !fgets(line, sizeof line, f)) {
+        if (f)
+            fclose(f);
+        return false;
+    }
+    fclose(f);
+    p = strrchr(line, ')');
+    if (!p)
+        return false;
+    p++;
+    for (int field = 3; field <= 22; field++) {
+        while (*p == ' ')
+            p++;
+        if (field == 22) {
+            *out = strtoull(p, NULL, 10);
+            return *out != 0;
+        }
+        while (*p && *p != ' ')
+            p++;
+    }
+    return false;
+}
+
+/**
+ * Append the polkit subject of this process.
+ * @param it (DBusIter*)
+ * @return (bool)
+ */
+static bool put_subject(DBusIter* it) {
+    DBusIter sub, dict;
+    u32 pid     = (u32)getpid();
+    u64 started = 0;
+    if (!start_ticks(&started))
+        return false;
+    g_dbus.message_iter_open_container(it, T_STRUCT, NULL, &sub);
+    bus_put_text(&sub, "unix-process");
+    g_dbus.message_iter_open_container(&sub, T_ARRAY, "{sv}", &dict);
+    bus_put_option(&dict, "pid", T_U32, &pid);
+    bus_put_option(&dict, "start-time", T_U64, &started);
+    g_dbus.message_iter_close_container(&sub, &dict);
+    g_dbus.message_iter_close_container(it, &sub);
+    return true;
+}
+
+/**
+ * Append one polkit detail.
+ * @param it (DBusIter*)
+ * @param key (const char*)
+ * @param value (const char*)
+ * @return (void)
+ */
+static void put_detail(DBusIter* it, const char* key, const char* value) {
+    DBusIter pair;
+    g_dbus.message_iter_open_container(it, T_PAIR, NULL, &pair);
+    bus_put_text(&pair, key);
+    bus_put_text(&pair, value);
+    g_dbus.message_iter_close_container(it, &pair);
+}
+
+/**
+ * Stop a polkit check that is still waiting for the user.
+ * @param cancel (const char*)
+ * @return (void)
+ */
+static void cancel_auth(const char* cancel) {
+    DBusIter stop;
+    DBusMessage* c = g_dbus.message_new_method_call(POLKIT, POLKIT_PATH, POLKIT_FACE,
+                                                    "CancelCheckAuthorization");
+    DBusMessage* r;
+    if (!c)
+        return;
+    g_dbus.message_iter_init_append(c, &stop);
+    bus_put_text(&stop, cancel);
+    r = sys_call(c, 5000);
+    if (r)
+        g_dbus.message_unref(r);
+}
+
+/**
+ * Ask polkit whether this process may act, optionally with a password prompt.
+ * @param flags (u32) 1 to allow the authentication agent
+ * @param why (const char*) or NULL
+ * @param known (bool*) set when polkit answered for our action; may be NULL
+ * @return (int) 1 authorized, 0 not, -1 when polkit cannot say
+ */
+static int authority(u32 flags, const char* why, bool* known) {
+    DBusIter it, details, result;
+    u32 yes = 0;
+    char cancel[32];
+    if (known)
+        *known = false;
+    if (!sys_open() || !sys_has(POLKIT))
+        return -1;
+    DBusMessage* m =
+        g_dbus.message_new_method_call(POLKIT, POLKIT_PATH, POLKIT_FACE, "CheckAuthorization");
+    if (!m)
+        return -1;
+    g_dbus.message_iter_init_append(m, &it);
+    if (!put_subject(&it)) {
+        g_dbus.message_unref(m);
+        return -1;
+    }
+    bus_put_text(&it, OWNER_ACTION);
+    g_dbus.message_iter_open_container(&it, T_ARRAY, "{ss}", &details);
+    if (why && bus_clean(why))
+        put_detail(&details, "polkit.message", why);
+    g_dbus.message_iter_close_container(&it, &details);
+    g_dbus.message_iter_append_basic(&it, T_U32, &flags);
+    snprintf(cancel, sizeof cancel, "g%u", ++on.cancel);
+    bus_put_text(&it, flags ? cancel : "");
+    DBusMessage* r = sys_call(m, flags ? PROMPT_MS : 5000);
+    if (!r && flags)
+        cancel_auth(cancel);
+    if (!r || !g_dbus.message_iter_init(r, &it) ||
+        g_dbus.message_iter_get_arg_type(&it) != T_STRUCT) {
+        if (r)
+            g_dbus.message_unref(r);
+        return -1;
+    }
+    g_dbus.message_iter_recurse(&it, &result);
+    if (g_dbus.message_iter_get_arg_type(&result) == T_BOOL)
+        g_dbus.message_iter_get_basic(&result, &yes);
+    g_dbus.message_unref(r);
+    if (known)
+        *known = true;
+    return yes ? 1 : 0;
+}
+
+/**
+ * Tell whether polkit knows the action that asks for the owner.
+ * @return (bool)
+ */
+static bool proof_ready(void) {
+    bool known = false;
+    if (on.ready < 0) {
+        authority(0, NULL, &known);
+        on.ready = known;
+    }
+    return on.ready;
+}
+
+/**
  * Ask before a password is shown.
  * @param why (const char*) goes on after "Browser is trying to"
  * @return (bool)
@@ -559,6 +823,8 @@ f64 secret_pump(void) {
 bool secret_owner(const char* why) {
     if (!on.live)
         return secret_stand_ask(why);
+    if (secret_proves())
+        return authority(1, why, NULL) > 0;
     Buf b = {0};
     buf_printf(&b, "Do you want to %s?", why);
     const bool yes =

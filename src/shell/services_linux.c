@@ -184,19 +184,12 @@ static DBusMessage* bus_call(DBusConnection* c, DBusMessage* m, int ms) {
  */
 static bool bus_has(DBusConnection* c, const char* name) {
     DBusIter it;
-    u32 yes        = 0;
     DBusMessage* m = g_dbus.message_new_method_call(BUS_NAME, BUS_PATH, BUS_NAME, "NameHasOwner");
-    DBusMessage* r;
     if (!m)
         return false;
     g_dbus.message_iter_init_append(m, &it);
     bus_put_text(&it, name);
-    r = bus_call(c, m, CALL_MS);
-    if (r && g_dbus.message_iter_init(r, &it) && g_dbus.message_iter_get_arg_type(&it) == T_BOOL)
-        g_dbus.message_iter_get_basic(&it, &yes);
-    if (r)
-        g_dbus.message_unref(r);
-    return yes != 0;
+    return bus_take_bool(bus_call(c, m, CALL_MS));
 }
 
 /**

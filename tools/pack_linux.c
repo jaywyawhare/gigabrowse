@@ -49,6 +49,24 @@ static const char desktop[] =
     "Name=New Private Window\n"
     "Exec=" PROGRAM " --private\n";
 
+static const char policy[] =
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    "<!DOCTYPE policyconfig PUBLIC \"-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN\"\n"
+    " \"http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd\">\n"
+    "<policyconfig>\n"
+    "  <vendor>" NAME "</vendor>\n"
+    "  <action id=\"" ID ".owner\">\n"
+    "    <description>Confirm that you are the owner</description>\n"
+    "    <message>Authentication is required to confirm that you are the owner of this "
+    "computer</message>\n"
+    "    <defaults>\n"
+    "      <allow_any>no</allow_any>\n"
+    "      <allow_inactive>no</allow_inactive>\n"
+    "      <allow_active>auth_self</allow_active>\n"
+    "    </defaults>\n"
+    "  </action>\n"
+    "</policyconfig>\n";
+
 static const char about[] =
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
     "<component type=\"desktop-application\">\n"
@@ -295,6 +313,7 @@ static void collect(Files* f, Str program, Str child, Str jitchild, Str netchild
     add(f, "lib/" PROGRAM "/browser-child-net", 0755, copy(netchild));
     add(f, "share/applications/" ID ".desktop", 0644, copy(str_c(desktop)));
     add(f, "share/metainfo/" ID ".metainfo.xml", 0644, copy(str_c(about)));
+    add(f, "share/polkit-1/actions/" ID ".policy", 0644, copy(str_c(policy)));
     for (size_t i = 0; i < ARRAY_LEN(sizes); i++) {
         snprintf(path, sizeof path, "share/icons/hicolor/%dx%d/apps/" ID ".png", sizes[i],
                  sizes[i]);
@@ -422,7 +441,7 @@ static Buf deb(const Files* f, const char* arch, int libc) {
              "Installed-Size: %zu\n"
              "Depends: libc6 (>= 2.%d)\n"
              "Recommends: ca-certificates, libdbus-1-3, libxkbcommon0, xdg-utils, "
-             "xdg-desktop-portal\n"
+             "xdg-desktop-portal, polkitd\n"
              "Suggests: libx11-6, libxext6, libxi6, libxcursor1\n"
              "Provides: www-browser\n"
              "Section: web\n"

@@ -98,3 +98,18 @@ bool bus_load(void) {
             return false;
     return loaded = lib != NULL;
 }
+
+/**
+ * Read the yes or no of a reply and free it.
+ * @param r (DBusMessage*) may be NULL
+ * @return (bool)
+ */
+bool bus_take_bool(DBusMessage* r) {
+    DBusIter it;
+    u32 yes = 0;
+    if (r && g_dbus.message_iter_init(r, &it) && g_dbus.message_iter_get_arg_type(&it) == T_BOOL)
+        g_dbus.message_iter_get_basic(&it, &yes);
+    if (r)
+        g_dbus.message_unref(r);
+    return yes != 0;
+}

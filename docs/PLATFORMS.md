@@ -66,7 +66,7 @@ Script commands include `nav`, `idle`, `rest`, `shot`, `size`, `dark`, `key`, `t
 
 - `BROWSER_DISPLAY=wayland|x11` chooses the server.
 - In tests set `DBUS_SESSION_BUS_ADDRESS` to a private or missing bus.
-- Passwords need GNOME Keyring, KWallet or KeePassXC, else none are kept. Linux cannot verify who is at the keyboard.
+- Passwords need GNOME Keyring, KWallet or KeePassXC, else none are kept. Own passkeys and space locks ask polkit for the user's password. The `.deb` installs the action under `/usr/share/polkit-1/actions`. A tar or AppDir run needs that file copied there. Without polkit, a desktop authentication agent, or the action, they stay off.
 - Media keys need a session bus and a desktop that speaks MPRIS. Without the bus the browser leaves the keys alone.
 - H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library; the browser uses those libraries when they are present and ships none of them. VP9 needs VA-API. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
 - `make package` builds `.tar.gz`, `.deb` and AppDir (`tools/pack_linux.c`); build on the oldest C library you support. The `.deb` installs `/etc/apparmor.d/gigabrowse`, a confined profile for the browser and `browser-child`, `-jit` and `-net`.
@@ -120,7 +120,7 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 | Media keys | Linux: MPRIS on the session bus. Windows and Android: none | `nowplaying_linux.c`, `nowplaying_none.c` |
 | Calls, recording | not offered (macOS only) | `names_none.c`, `sock_none.c` |
 | Security keys (USB) | Linux: `hidraw`, untried with a real key. Windows: none | `hid_linux.c`, `hid_none.c` |
-| Own passkeys, space locks | Windows: sealed file, Windows Hello. Linux: none | `secret_proves()` |
+| Own passkeys, space locks | Windows: sealed file, Windows Hello. Linux: polkit, when the action and an authentication agent are there | `secret_proves()` |
 | Script compiler | interpreted | `os_code_reserve` |
 | Updates | none | `update_stage_none.c` |
 

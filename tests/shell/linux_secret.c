@@ -291,10 +291,13 @@ int main(void) {
     OwnBus own;
     CHECK(secret_write("x", S("in memory")) == SECRET_OK);
     CHECK(read_is("x", S("in memory")) == SECRET_OK);
+    CHECK(secret_proves());
     CHECK(secret_owner("test"));
     fake = mmap(NULL, sizeof *fake, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (own_bus_start(&own) && bus_load()) {
         secrets_go_live();
+        if (!secret_proves())
+            CHECK(!secret_owner("show a password"));
         CHECK(read_is("one", S("")) == SECRET_NO_STORE);
         portal_start();
         CHECK(portal_bus() != NULL);
