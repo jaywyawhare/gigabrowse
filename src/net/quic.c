@@ -20,6 +20,8 @@ enum {
     MAX_CIDS       = 2,
     MAX_RETIRE     = 64,
     MAX_PEER_UNI   = 103,
+    MAX_PEER_BIDI  = 100,
+    MAX_DATAGRAMS  = 256,
     MAX_TOKEN      = 512,
     DATAGRAM       = 2048
 };
@@ -167,7 +169,9 @@ void quic_connect(Conn* c) {
                              .ssthresh  = UINT64_MAX,
                              .srtt      = RTT_START_MS,
                              .rttvar    = RTT_START_MS / 2,
-                             .next_uni  = 2};
+                             .next_uni  = 2,
+                             .let_uni   = MAX_PEER_UNI,
+                             .let_bidi  = c->g->wt ? MAX_PEER_BIDI : 0};
     for (int i = 0; i < QS_COUNT; i++) {
         QuicSpace* sp     = &q->space[i];
         sp->next_pn       = 1;
@@ -240,6 +244,9 @@ void quic_free(Quic* q, bool say_goodbye) {
         str_free(&q->cids.p[i].id);
     for (size_t i = 0; i < q->parked.n; i++)
         str_free(&q->parked.p[i]);
+    for (size_t i = 0; i < q->datagrams.n; i++)
+        str_free(&q->datagrams.p[i]);
+    vec_free(&q->datagrams);
     vec_free(&q->streams);
     vec_free(&q->cids);
     vec_free(&q->parked);
@@ -321,6 +328,37 @@ QuicStream* quic_stream_new(Conn* c, bool uni) {
 }
 
 /**
+ * Give up sending on a stream.
+ * @param c (Conn*)
+ * @param s (QuicStream*)
+ * @param code (u64)
+ * @return (void)
+ */
+void quic_reset(Conn* c, QuicStream* s, u64 code) {
+    if (s->out.fin_acked || s->reset || (s->id & 3) == 3)
+        return;
+    s->code  = code;
+    s->reset = s->tell_reset = true;
+    s->out.lost.n            = 0;
+    c->net->pump             = true;
+}
+
+/**
+ * Ask the server to send no more on a stream.
+ * @param c (Conn*)
+ * @param s (QuicStream*)
+ * @param code (u64)
+ * @return (void)
+ */
+void quic_stop(Conn* c, QuicStream* s, u64 code) {
+    if (s->rx_done || s->stop)
+        return;
+    s->stop_code = code;
+    s->stop = s->tell_stop = true;
+    c->net->pump           = true;
+}
+
+/**
  * Leave a stream: nothing more is sent on it, nor wanted from it.
  * @param c (Conn*)
  * @param s (QuicStream*)
@@ -328,31 +366,33 @@ QuicStream* quic_stream_new(Conn* c, bool uni) {
  * @return (void)
  */
 void quic_abandon(Conn* c, QuicStream* s, u64 code) {
-    s->ud   = NULL;
-    s->code = code;
-    if (!s->out.fin_acked && !s->reset && !(s->id & 1)) {
-        s->reset = s->tell_reset = true;
-        s->out.lost.n            = 0;
-    }
-    if (!s->rx_done && !s->stop)
-        s->stop = s->tell_stop = true;
+    s->ud = NULL;
+    quic_reset(c, s, code);
+    quic_stop(c, s, code);
     c->net->pump = true;
 }
 
 /**
- * Free the streams that are over in both directions.
+ * Free the streams that are over in both directions; a session's server may then open more.
  * @param q (Quic*)
- * @return (void)
+ * @return (bool) true: there is a new limit to tell
  */
-static void sweep(Quic* q) {
+static bool sweep(Quic* q) {
+    bool raised = false;
     for (size_t i = q->streams.n; i-- > 0;) {
         QuicStream* s = q->streams.p[i];
         bool sent     = s->out.fin_acked || (s->id & 3) == 3;
         if (s->ud || !sent || !s->rx_done)
             continue;
+        if ((s->id & 1) && q->c->g->wt) {
+            bool uni = s->id & 2;
+            (*(uni ? &q->let_uni : &q->let_bidi))++;
+            *(uni ? &q->tell_uni : &q->tell_bidi) = raised = true;
+        }
         stream_free(s);
         vec_remove(&q->streams, i);
     }
+    return raised;
 }
 
 /**
@@ -367,9 +407,9 @@ static void credit(Quic* q, QuicStream* s) {
         q->tell_max = true;
     }
     if (s->paused || s->rx_final != NO_END || s->stop ||
-        s->rx_max - s->in.off >= QUIC_STREAM_WIN * 3 / 4)
+        s->rx_max - (s->in.off - s->held) >= QUIC_STREAM_WIN * 3 / 4)
         return;
-    s->rx_max   = s->in.off + QUIC_STREAM_WIN;
+    s->rx_max   = s->in.off - s->held + QUIC_STREAM_WIN;
     s->tell_max = true;
 }
 
@@ -383,6 +423,63 @@ static void credit(Quic* q, QuicStream* s) {
 void quic_pause(Conn* c, QuicStream* s, bool pause) {
     s->paused = pause;
     credit(c->q, s);
+}
+
+/**
+ * Count bytes of a stream as not yet used, though they were as they came.
+ * @param c (Conn*)
+ * @param s (QuicStream*)
+ * @param n (u64)
+ * @return (void)
+ */
+void quic_hold(Conn* c, QuicStream* s, u64 n) {
+    s->held += n;
+    c->q->rx_used -= n;
+}
+
+/**
+ * Give the server room for bytes of a stream that have now been used.
+ * @param c (Conn*)
+ * @param s (QuicStream*)
+ * @param n (u64)
+ * @return (void)
+ */
+void quic_consumed(Conn* c, QuicStream* s, u64 n) {
+    n = MIN(n, s->held);
+    s->held -= n;
+    c->q->rx_used += n;
+    credit(c->q, s);
+    c->net->pump = true;
+}
+
+/**
+ * Return how long a datagram may be.
+ * @param c (const Conn*)
+ * @return (size_t) 0: the server takes none
+ */
+size_t quic_datagram_room(const Conn* c) {
+    const Quic* q = c->q;
+    size_t head   = 1 + q->cids.p[0].id.n + 4 + QUIC_TAG + 3;
+    u64 most      = q->peer_datagram > 3 ? q->peer_datagram - 3 : 0;
+    return (size_t)MIN(most, (u64)(QUIC_MTU - head));
+}
+
+/**
+ * Queue a datagram, which is sent once and may be lost; the oldest goes when too many wait.
+ * @param c (Conn*)
+ * @param data (Str)
+ * @return (void)
+ */
+void quic_datagram(Conn* c, Str data) {
+    Quic* q = c->q;
+    if (data.n > quic_datagram_room(c))
+        return;
+    if (q->datagrams.n >= MAX_DATAGRAMS) {
+        str_free(&q->datagrams.p[0]);
+        vec_remove(&q->datagrams, 0);
+    }
+    vec_push(&q->datagrams, str_own(data));
+    c->net->pump = true;
 }
 
 /**
@@ -408,7 +505,7 @@ bool quic_heard(const Conn* c) { return c->q->heard; }
 void quic_early_limits(const Conn* c, QuicLimits* out) { *out = c->q->peer; }
 
 /**
- * Hand a piece of a stream over to HTTP/3, or drop it when nobody wants it any more.
+ * Hand a piece of a stream over to HTTP/3 or its session, or drop it when nobody wants it any more.
  * @param q (Quic*)
  * @param s (QuicStream*)
  * @param data (Str)
@@ -416,11 +513,16 @@ void quic_early_limits(const Conn* c, QuicLimits* out) { *out = c->q->peer; }
  */
 static void hand_over(Quic* q, QuicStream* s, Str data) {
     bool end = s->rx_final == s->in.off;
-    q->rx_used += data.n;
+    if (s->wt)
+        s->held += data.n;
+    else
+        q->rx_used += data.n;
     credit(q, s);
     if (end)
         s->rx_done = true;
-    if (s->ud || (s->id & 1))
+    if (s->wt)
+        wt_data(q->c, s, data, end);
+    else if (s->ud || (s->id & 1))
         h3_data(q->c, s, data, end);
 }
 
@@ -447,13 +549,17 @@ static bool stream_of(Quic* q, u64 id, bool to_us, QuicStream** s) {
         quic_abort(q->c, QE_STATE, false, "quic: frame for a stream that was not opened");
         return false;
     }
-    if (!uni || id / 4 >= MAX_PEER_UNI) {
-        quic_abort(q->c, uni ? QE_STREAMS : QE_STATE, false, "quic: a stream too many");
+    if (id / 4 >= (uni ? q->let_uni : q->let_bidi)) {
+        quic_abort(q->c, uni || q->let_bidi ? QE_STREAMS : QE_STATE, false,
+                   "quic: a stream too many");
         return false;
     }
-    for (u64 next = q->peer_uni; next <= id / 4; next++)
-        *s = stream_add(q, next * 4 + 3);
-    q->peer_uni = MAX(q->peer_uni, id / 4 + 1);
+    u64* seen = uni ? &q->peer_uni : &q->peer_bidi;
+    for (u64 next = *seen; next <= id / 4; next++) {
+        *s           = stream_add(q, next * 4 + (uni ? 3 : 1));
+        (*s)->tx_max = uni ? 0 : q->peer.bidi_theirs;
+    }
+    *seen = MAX(*seen, id / 4 + 1);
     return true;
 }
 
@@ -537,7 +643,9 @@ static bool on_reset(Quic* q, Str* p) {
     s->in.high = size;
     s->rx_done = true;
     credit(q, s);
-    if (s->ud || (s->id & 1))
+    if (s->wt)
+        wt_reset(q->c, s, code);
+    else if (s->ud || (s->id & 1))
         h3_reset(q->c, s, code);
     return true;
 }
@@ -557,7 +665,9 @@ static bool on_stop(Quic* q, Str* p) {
         s->reset = s->tell_reset = true;
         s->code                  = code;
         s->out.lost.n            = 0;
-        if (s->id & 2)
+        if (s->wt)
+            wt_stopped(q->c, s, code);
+        else if (s->id & 2)
             quic_abort(q->c, 0x104, true, "http: the server closed a stream it needs");
     }
     return true;
@@ -729,6 +839,23 @@ static void on_confirmed(Quic* q) {
 }
 
 /**
+ * Handle a DATAGRAM frame, which only a session has a use for.
+ * @param q (Quic*)
+ * @param type (u64) 0x31 says how long it is
+ * @param p (Str*)
+ * @return (bool)
+ */
+static bool on_datagram_frame(Quic* q, u64 type, Str* p) {
+    u64 n = p->n;
+    Str data;
+    if ((type == 0x31 && !wire_varint(p, &n)) || !wire_take(p, n, &data))
+        return false;
+    if (q->c->wt)
+        wt_datagram(q->c, data);
+    return true;
+}
+
+/**
  * Handle one frame of a packet.
  * @param q (Quic*)
  * @param id (QuicSpaceId)
@@ -772,10 +899,8 @@ static bool on_frame(Quic* q, QuicSpaceId id, int fd, u64 type, Str* p) {
         on_confirmed(q);
         return true;
     case 0x30:
-        p->n = 0;
-        return true;
     case 0x31:
-        return wire_varint(p, &n) && wire_take(p, n, &skip);
+        return on_datagram_frame(q, type, p);
     default:
         return type >= 0x10 && type <= 0x17 && on_limit(q, type, p);
     }
@@ -1086,10 +1211,12 @@ void quic_run(Conn* c) {
         return;
     if (c->h3)
         h3_fill(c);
+    if (!c->dead && c->wt)
+        wt_turn(c);
     if (!c->dead)
         quic_send(c->q);
-    if (!c->dead)
-        sweep(c->q);
+    if (!c->dead && sweep(c->q))
+        quic_send(c->q);
 }
 
 /**

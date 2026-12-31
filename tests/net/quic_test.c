@@ -264,7 +264,7 @@ static void test_early(Net* n) {
     int port, sink = udp_socket(&port);
     Group g = {.host = S("localhost"), .port = 443, .tls = true};
     Conn* c = kit_open(n, &g, port);
-    kit_shake(c, &(QuicLimits){1 << 20, 1 << 18, 1 << 18, 100, 3});
+    kit_shake(c, &(QuicLimits){1 << 20, 1 << 18, 1 << 18, 100, 3, 0});
 
     static const struct {
         const char *method, *body;
@@ -317,7 +317,7 @@ static void test_move(Net* n) {
     Quic* q = c->q;
     u8 id[8], frame[9] = {0x1b};
     f64 wake = INFINITY;
-    kit_shake(c, &(QuicLimits){1 << 20, 1 << 18, 1 << 18, 100, 3});
+    kit_shake(c, &(QuicLimits){1 << 20, 1 << 18, 1 << 18, 100, 3, 0});
     int old = c->fd;
     quic_move(q);
     CHECK(q->new_fd < 0);
@@ -378,7 +378,7 @@ static void test_joined(Net* n) {
     CHECK(quic_keys_set(&q->rx[QK_APP], 0x1301, str_n(key, sizeof key), false));
     CHECK(quic_keys_set(&q->tx[QK_APP], 0x1301, str_n(key, sizeof key), true));
     q->shook = q->heard = true;
-    q->peer             = (QuicLimits){1 << 20, 1 << 18, 1 << 18, 100, 3};
+    q->peer             = (QuicLimits){1 << 20, 1 << 18, 1 << 18, 100, 3, 0};
     on_datagram(q, (u8*)p.p, p.n, c->fd);
     CHECK(q->parked.n == 1 && !q->peer_uni);
     on_shook(q);
@@ -491,7 +491,7 @@ static QuicStream* lone_open(Net* n, Lone* l, u64 uni_data) {
     *l      = (Lone){.g = {.host = S("localhost"), .port = 443, .tls = true}};
     l->sink = udp_socket(&port);
     l->c    = kit_open(n, &l->g, port);
-    kit_shake(l->c, &(QuicLimits){1 << 20, 1 << 18, uni_data, 100, 3});
+    kit_shake(l->c, &(QuicLimits){1 << 20, 1 << 18, uni_data, 100, 3, 0});
     l->x = (Xfer){.net       = n,
                   .g         = &l->g,
                   .c         = l->c,
@@ -598,9 +598,9 @@ static void test_lowered(Net* n) {
         QuicLimits now;
         bool fits;
     } said[] = {
-        {{5000, 3000, 2000, 1, 3}, true},  {{5000, 3000, 2000, 0, 3}, false},
-        {{5000, 3000, 2000, 1, 2}, false}, {{5000, 10, 2000, 1, 3}, false},
-        {{5000, 3000, 0, 1, 3}, false},    {{10, 3000, 2000, 1, 3}, false},
+        {{5000, 3000, 2000, 1, 3, 0}, true},  {{5000, 3000, 2000, 0, 3, 0}, false},
+        {{5000, 3000, 2000, 1, 2, 0}, false}, {{5000, 10, 2000, 1, 3, 0}, false},
+        {{5000, 3000, 0, 1, 3, 0}, false},    {{10, 3000, 2000, 1, 3, 0}, false},
     };
 
     for (size_t i = 0; i < ARRAY_LEN(said); i++) {

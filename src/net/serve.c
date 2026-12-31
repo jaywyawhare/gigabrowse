@@ -178,7 +178,7 @@ static void on_headers(Xfer* x, int status, Str reason, Headers* h) {
     *h                           = (Headers){0};
     s->coded    = x->decode && netwire_has_body(status, false) && body_encoded(&s->h);
     s->next_try = 1024;
-    if (status == 101)
+    if (status == 101 || (x->wt && status < 300))
         s->w = ws_serve(x->net, x, s);
 }
 
@@ -481,6 +481,7 @@ static void start(struct Server* v, const WmStart* m) {
                   .port        = (int)m->port,
                   .cred        = m->cred,
                   .ws          = m->ws,
+                  .wt          = m->wt,
                   .no_retry    = m->no_retry,
                   .unused      = m->fresh,
                   .outside     = (u8)m->outside,
@@ -527,13 +528,13 @@ static void change(struct Server* v, Served* s, const IpcIncoming* in) {
     } else if (in->id == WM_SOCKET_CLOSE) {
         const WmClose* m = in->body;
         WsConn* w        = s->w;
-        if (m->orphan) {
+        const bool gone  = m->orphan;
+        if (gone)
             s->w = NULL;
-            served_free(v, s);
-        }
         if (w)
-            ws_serve_send(w, m->orphan ? CMD_WS_FREE : CMD_WS_CLOSE, m->reason, (int)m->code,
-                          false);
+            ws_serve_send(w, gone ? CMD_WS_FREE : CMD_WS_CLOSE, m->reason, (int)m->code, false);
+        if (gone)
+            served_free(v, s);
     }
 }
 

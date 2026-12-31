@@ -915,12 +915,13 @@ int csp_peek(View* v, Str dest, Str url, Str nonce, Str integrity) {
  * @return (bool)
  */
 static bool host_allows(Page* p, Str dest, Str url) {
-    if (p && p->b->get_only && (str_starts(url, S("ws")) || str_eq(dest, S("beacon"))))
+    if (p && p->b->get_only &&
+        (str_starts(url, S("ws")) || str_eq(dest, S("beacon")) || str_eq(dest, S("webtransport"))))
         return false;
     Page* top = p && !p->dead ? root_of(p) : NULL;
     if (top && top->h.block && top->h.block(top->h.ud, url, dest))
         return false;
-    return !(top && p->b->hooks.socket && p->b->hooks.socket(p->b->hooks.ud, p, url));
+    return !(top && p->b->hooks.socket && p->b->hooks.socket(p->b->hooks.ud, p, url, dest));
 }
 
 /**
@@ -936,16 +937,17 @@ bool page_csp_url(Page* p, Str dest, Str url) {
 }
 
 /**
- * Tell whether a page, or a worker by way of it, may open a WebSocket.
+ * Tell whether a page, or a worker by way of it, may open a WebSocket or a WebTransport session.
  * @param p (Page*)
  * @param who (const CspWorker*) the worker, or NULL
  * @param url (Str)
+ * @param dest (Str) "webtransport", or empty for a WebSocket
  * @return (bool)
  */
-bool page_csp_socket(Page* p, const CspWorker* who, Str url) {
+bool page_csp_socket(Page* p, const CspWorker* who, Str url, Str dest) {
     if (!who || !p || p->dead)
-        return page_csp_url(p, S(""), url);
-    return host_allows(p, S(""), url) && csp_worker_url(p->v, who, S(""), url, S(""));
+        return page_csp_url(p, dest, url);
+    return host_allows(p, dest, url) && csp_worker_url(p->v, who, dest, url, S(""));
 }
 
 /**

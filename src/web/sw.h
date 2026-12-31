@@ -315,7 +315,7 @@ void sw_client_info_free(SwClientInfo* c);
 void sw_news_of(const SwReg* r, SwNews* out);
 void sw_news_free(SwNews* n);
 void sw_note_free(SwNote* n);
-Net* sw_socket(WebInbox* host, u64 version, Str url, Str* top, u8* beyond);
+Net* sw_socket(WebInbox* host, u64 version, Str url, Str dest, Str* top, u8* beyond);
 NetRequest* sw_net(WebInbox* host, u64 version, const NetFetch* f, const NetCallbacks* cb);
 
 typedef struct SwJob SwJob;

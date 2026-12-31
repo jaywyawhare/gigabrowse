@@ -183,6 +183,8 @@ static bool take_param(Quic* q, u64 id, Str v, Echo* e) {
     default:
         break;
     }
+    if (id == 0x20)
+        return number(v, &q->peer_datagram);
     if (id > 0x0e || !id)
         return true;
     if (!number(v, &n))
@@ -195,6 +197,9 @@ static bool take_param(Quic* q, u64 id, Str v, Echo* e) {
         return n >= 1200;
     case 0x04:
         q->said.data = n;
+        break;
+    case 0x05:
+        q->said.bidi_theirs = n;
         break;
     case 0x06:
         q->said.bidi_data = n;
@@ -239,11 +244,12 @@ bool quic_take_params(Quic* q, Str p) {
             return false;
         seen |= id < 64 ? (u64)1 << id : 0;
     }
-    q->peer = (QuicLimits){.data      = MAX(q->peer.data, q->said.data),
-                           .bidi_data = MAX(q->peer.bidi_data, q->said.bidi_data),
-                           .uni_data  = MAX(q->peer.uni_data, q->said.uni_data),
-                           .bidi      = MAX(q->peer.bidi, q->said.bidi),
-                           .uni       = MAX(q->peer.uni, q->said.uni)};
+    q->peer = (QuicLimits){.data        = MAX(q->peer.data, q->said.data),
+                           .bidi_data   = MAX(q->peer.bidi_data, q->said.bidi_data),
+                           .uni_data    = MAX(q->peer.uni_data, q->said.uni_data),
+                           .bidi        = MAX(q->peer.bidi, q->said.bidi),
+                           .uni         = MAX(q->peer.uni, q->said.uni),
+                           .bidi_theirs = q->said.bidi_theirs};
     for (size_t i = 0; i < q->streams.n; i++) {
         QuicStream* s = q->streams.p[i];
         s->tx_max     = MAX(s->tx_max, s->id & 2 ? q->peer.uni_data : q->peer.bidi_data);
@@ -297,7 +303,7 @@ bool quic_tls_start(Quic* q, const char** err) {
         return false;
     }
     SSL_SESSION* old = SSL_get0_session(c->ssl);
-    if (old && SSL_SESSION_get_max_early_data(old) && c->g->h3_limits.bidi) {
+    if (old && SSL_SESSION_get_max_early_data(old) && c->g->h3_limits.bidi && !c->g->wt) {
         q->peer       = c->g->h3_limits;
         q->early_open = SSL_set_max_early_data(c->ssl, UINT32_MAX) == 1 &&
                         SSL_set_quic_tls_early_data_enabled(c->ssl, 1) == 1;

@@ -580,6 +580,15 @@ static void t_near(void) {
     CHECK(srv_hits == hits + 1);
 
     state[PERM_PROGRAMS] = PERM_ASK;
+    begin(p, "return new WebTransport(location.origin.replace('http:', 'https:') + '/none').ready"
+             ".then(() => 'open', e => e.source)");
+    for (f64 end = now_ms() + 5000; H.asks < 5 && now_ms() < end; os_sleep(5))
+        page_run(p, 20);
+    CHECK(H.asks == 5 && H.what == PERM_BIT(PERM_PROGRAMS));
+    answer(p, false);
+    CHECK_STR(result(p), S("session"));
+
+    state[PERM_PROGRAMS] = PERM_ASK;
     CHECK_STR(later(p, "return (await navigator.permissions.query({name: 'loopback-network'}))"
                        ".state"),
               S("prompt"));

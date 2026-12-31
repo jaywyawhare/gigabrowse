@@ -221,8 +221,8 @@ static void fetch(void* ud, u64 id, const NetFetch* f) {
         away_about(page, &about);
     const u32 flags = f->force_preflight | f->keepalive << 1 | f->discreet << 2 | f->withheld << 3 |
                       f->same_site << 4 | (u32)f->embed << 5;
-    const Str body = far_send_parts(far_child.c, f->body);
-    const u32 by   = v && v->p->serial != f->from ? f->from : 0;
+    const Str body  = far_send_parts(far_child.c, f->body);
+    const u32 by    = v && v->p->serial != f->from ? f->from : 0;
     far_child_send(v, FM_FETCH,
                    &(FmFetch){.id        = id,
                               .url       = f->url,
@@ -261,6 +261,7 @@ static void do_socket(void* ud, const NetSocket* s) {
                                .what      = s->what,
                                .code      = (u32)CLAMP(s->code, 0, 65535),
                                .binary    = s->binary,
+                               .transport = s->transport,
                                .url       = s->what == NET_SOCKET_OPEN ? s->url : S(""),
                                .origin    = s->what == NET_SOCKET_OPEN ? s->origin : S(""),
                                .top       = s->what == NET_SOCKET_OPEN ? s->top : S(""),

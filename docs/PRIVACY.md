@@ -64,7 +64,8 @@ A proxy set in the system (HTTP or SOCKS 5; a script may also name an HTTPS prox
 - Nothing goes past it. If it fails, sites do not open. That covers pages, WebSockets, downloads, extensions, feeds, lists, updates and encrypted DNS.
 - A certificate that a server left out is fetched through the proxy of that server's connection, without asking a script again. For a server that is reached directly, the settings decide by the host of the certificate, and a script is asked about it. Encrypted DNS takes the ways a script names for its server, in their order.
 - The proxy looks up site names; only its own name is asked of the system.
-- HTTP/3 and calls do not work behind a proxy. With a script, HTTP/3 is used only for what it answers `DIRECT`.
+- A WebTransport session sends no cookies and no credentials, and keeps none that the server sets.
+- HTTP/3, WebTransport and calls do not work behind a proxy. With a script, HTTP/3 is used only for what it answers `DIRECT`.
 - `localhost`, `127.0.0.0/8` and `[::1]` are reached without it, as are the exceptions set beside it.
 - The proxy sees site names, amounts, times and all plain http. The connection to an HTTPS proxy is encrypted, and its certificate has to be good for its name, with no exceptions; to the other kinds it is not.
 - A proxy login is kept in memory, can be saved with passwords, and is in no log.

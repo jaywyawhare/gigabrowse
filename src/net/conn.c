@@ -23,7 +23,7 @@ static bool try_h3(Net* n, Group* g);
 static Group* group_get(Net* n, const Xfer* x) {
     bool tls = str_eq(x->scheme, S("https"));
     Buf k    = {0};
-    buf_printf(&k, "%d%d%d%d", tls, x->ws, x->cred, x->outside);
+    buf_printf(&k, "%d%d%d%d%d", tls, x->ws, x->wt, x->cred, x->outside);
     if (x->proxy)
         buf_printf(&k, "p%u", x->proxy->number);
     buf_printf(&k, "|%d|" STR_FMT "|" STR_FMT, x->port, STR_ARG(x->host), STR_ARG(x->partition));
@@ -42,6 +42,8 @@ static Group* group_get(Net* n, const Xfer* x) {
                      .port    = x->port,
                      .tls     = tls,
                      .ws      = x->ws,
+                     .wt      = x->wt,
+                     .h3_port = x->wt ? x->port : 0,
                      .outside = x->outside};
         map_set(&n->groups, g->key, g);
         buf_free(&d);
@@ -477,7 +479,7 @@ static void conn_new(Group* g, Net* n, bool quic) {
     g->nconns++;
     g->nconnecting++;
     if (quic)
-        g->tcp_at = now + (n->h3_silent < SILENT_MOST ? H3_HEAD_START_MS : 0);
+        g->tcp_at = g->wt ? 0 : now + (n->h3_silent < SILENT_MOST ? H3_HEAD_START_MS : 0);
     dns_wait(n, c, g->proxy ? g->proxy->host : g->host, conn_port(c));
     if (g->tls)
         conn_tls_prepare(n);
@@ -888,6 +890,38 @@ static void endpoint_failed(Group* g) {
 }
 
 /**
+ * Fail the WebTransport session that waited for a connection which never carried one.
+ * @param c (Conn*)
+ * @param err (const char*)
+ * @return (void)
+ */
+static void session_refused(Conn* c, const char* err) {
+    Group* g = c->g;
+    if (c->st != CS_OPEN)
+        g->nconnecting--;
+    Xfer* x = g->q;
+    if (x) {
+        g->q = x->next;
+        xfer_finish(x, err);
+    }
+}
+
+/**
+ * Fail what a lost connection that is not one of HTTP/1.1 carries.
+ * @param c (Conn*)
+ * @param err (const char*)
+ * @return (void)
+ */
+static void lost_shared(Conn* c, const char* err) {
+    if (c->proto == P_H2)
+        h2_close(c, err);
+    else if (c->proto == P_H3)
+        h3_close(c, err);
+    else
+        ws_conn_lost(c, err);
+}
+
+/**
  * Mark a connection dead and fail what it carries, or retry it when a reused one got no answer.
  * @param c (Conn*)
  * @param err (const char*)
@@ -901,6 +935,10 @@ void conn_fail(Conn* c, const char* err) {
     Group* g = c->g;
     n->pump  = true;
     LOGI("net", STR_FMT ": %s%s", STR_ARG(g->host), c->quic ? "HTTP/3: " : "", err);
+    if (g->wt && !c->used) {
+        session_refused(c, err);
+        return;
+    }
     if (c->quic && (c->st != CS_OPEN || quic_early(c) || h3_useless(c)))
         alt_failed(g, c->q != NULL);
     if (c->quic && c->st != CS_OPEN) {
@@ -931,16 +969,8 @@ void conn_fail(Conn* c, const char* err) {
         g->hold = g->rounds = 0;
         return;
     }
-    if (c->proto == P_H2) {
-        h2_close(c, err);
-        return;
-    }
-    if (c->proto == P_H3) {
-        h3_close(c, err);
-        return;
-    }
-    if (c->proto == P_WS) {
-        ws_conn_lost(c, err);
+    if (c->proto != P_H1) {
+        lost_shared(c, err);
         return;
     }
     Xfer* x = c->x;
@@ -978,6 +1008,7 @@ static void conn_free(Conn* c) {
     }
     h3_free(c->h3);
     quic_free(c->q, c->st == CS_OPEN && !c->eof);
+    wt_free(c->wt);
     while (c->natt)
         attempt_drop(c, 0);
     if (c->fd >= 0) {
@@ -1053,6 +1084,8 @@ static bool evict_idle(Net* n, const Group* g) {
  */
 static bool can_take(Conn* c, const Xfer* x, bool* wait) {
     bool elsewhere = x->fresh && !x->retried;
+    if (x->wt)
+        return c->proto == P_H3 && !c->used && h3_can_start(c, x);
     if (c->proto == P_H1)
         return !c->x && !(x->fresh && c->used);
     if ((c->proto != P_H2 && c->proto != P_H3) || (elsewhere && c->used))
@@ -1142,6 +1175,39 @@ static int tcp_connecting(const Net* n, const Group* g) {
 }
 
 /**
+ * Give the next WebTransport session of a group a connection of its own.
+ * @param n (Net*)
+ * @param g (Group*)
+ * @return (bool) true: it is off the queue
+ */
+static bool session_pump(Net* n, Group* g) {
+    Xfer* x = g->q;
+    if (g->proxy) {
+        g->q = x->next;
+        xfer_finish(x, "proxy: WebTransport cannot go through one");
+        return true;
+    }
+    bool wait  = false;
+    Conn* best = pick_conn(n, g, x, &wait);
+    if (best) {
+        start_next(g, best);
+        return true;
+    }
+    int spare = 0, queued = 0;
+    for (const Conn* c = n->conns; c; c = c->next)
+        spare += c->g == g && !c->dead && !c->used && !c->retired;
+    for (const Xfer* q = g->q; q; q = q->next)
+        queued++;
+    if (spare >= queued)
+        return false;
+    if (n->nconns >= MAX_CONNS)
+        evict_idle(n, NULL);
+    else
+        conn_new(g, n, true);
+    return false;
+}
+
+/**
  * Assign queued exchanges to usable connections and open new ones within the limits.
  * @param n (Net*)
  * @param g (Group*)
@@ -1149,6 +1215,11 @@ static int tcp_connecting(const Net* n, const Group* g) {
  */
 static void group_pump(Net* n, Group* g) {
     while (g->q && !issuer_waits(g)) {
+        if (g->wt) {
+            if (session_pump(n, g))
+                continue;
+            return;
+        }
         bool wait  = false;
         Conn* best = pick_conn(n, g, g->q, &wait);
         bool hold  = !(best && best->quic) && !g->q->ws && try_h3(n, g);
@@ -1382,7 +1453,7 @@ void conns_forget_site(Net* n, Str site) {
     for (Conn* c = n->conns; c; c = c->next) {
         if (!conns_of_site(c->g->key, site))
             continue;
-        if (c->proto == P_WS)
+        if (c->proto == P_WS || c->wt)
             conn_fail(c, "signed out of the site");
         else
             c->retired = true;

@@ -208,7 +208,7 @@ static void connection(Net* n, int port) {
     Ask a[REQUESTS]          = {0};
     static const char body[3000];
     Conn* c = kit_open(n, &g, port);
-    kit_shake(c, &(QuicLimits){1 << 20, 1 << 18, 1 << 18, REQUESTS, 3});
+    kit_shake(c, &(QuicLimits){1 << 20, 1 << 18, 1 << 18, REQUESTS, 3, 0});
     for (int i = 0; i < REQUESTS && !c->dead; i++) {
         a[i].x = (Xfer){.net       = n,
                         .g         = &g,

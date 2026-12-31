@@ -19,7 +19,8 @@ static const IpcMessage messages[WM_COUNT] = {
                     IPC_NUM(WmStart, port, 65535), IPC_NUM(WmStart, priority, 2 * WIRE_PRIORITY),
                     IPC_NUM(WmStart, urgency, 7), IPC_NUM(WmStart, outside, NEAR_ALL),
                     IPC_NUM(WmStart, decode, DECODE_EARLY), FLAG(WmStart, tls), FLAG(WmStart, cred),
-                    FLAG(WmStart, ws), FLAG(WmStart, no_retry), FLAG(WmStart, incremental),
+                    FLAG(WmStart, ws), FLAG(WmStart, wt), FLAG(WmStart, no_retry),
+                    FLAG(WmStart, incremental),
                     FLAG(WmStart, fresh), FLAG(WmStart, connect)),
     [WM_BODY] = IPC_MESSAGE(WmBytes, IPC_BROKER, ID(WmBytes), IPC_BLOB(WmBytes, bytes, WIRE_PART)),
     [WM_DECODE] =

@@ -90,11 +90,12 @@ static const IpcMessage messages[] = {
                     IPC_NUM(FmFetch, flags, 127), BITS(FmFetch, frame), URL(FmFetch, top),
                     IPC_BLOB(FmFetch, about, 64 << 10), BITS(FmFetch, by),
                     IPC_BLOB(FmFetch, headers, 64 << 10), BLOCK(FmFetch, body)),
-    [FM_SOCKET]      = IPC_MESSAGE(FmSocket, IPC_CHILD, IPC_NUM(FmSocket, id, UINT64_MAX),
-                                   IPC_NUM(FmSocket, what, NET_SOCKET_FREE),
-                                   IPC_NUM(FmSocket, code, 65535), IPC_NUM(FmSocket, binary, 1),
-                                   URL(FmSocket, url), URL(FmSocket, origin), URL(FmSocket, top),
-                                   IPC_BLOB(FmSocket, protocols, 16 << 10), BLOCK(FmSocket, data)),
+    [FM_SOCKET] =
+        IPC_MESSAGE(FmSocket, IPC_CHILD, IPC_NUM(FmSocket, id, UINT64_MAX),
+                    IPC_NUM(FmSocket, what, NET_SOCKET_FREE), IPC_NUM(FmSocket, code, 65535),
+                    IPC_NUM(FmSocket, binary, 1), IPC_NUM(FmSocket, transport, 1),
+                    URL(FmSocket, url), URL(FmSocket, origin), URL(FmSocket, top),
+                    IPC_BLOB(FmSocket, protocols, 16 << 10), BLOCK(FmSocket, data)),
     [FM_SOCKET_NEWS] = IPC_MESSAGE(
         FmSocketNews, IPC_BROKER, IPC_NUM(FmSocketNews, id, UINT64_MAX),
         IPC_NUM(FmSocketNews, n, UINT64_MAX), IPC_NUM(FmSocketNews, what, NET_SOCKET_SENT),

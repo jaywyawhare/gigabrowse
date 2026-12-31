@@ -824,6 +824,8 @@ JSValue web_range_error(WCall* w, const char* fmt, ...) PRINTF_LIKE(2, 3);
 void web_prefix(WCall* w, Buf* out);
 JSValue web_dom_exception(Web* w, Str name, Str message);
 JSValue web_overconstrained(Web* w, Str constraint, Str message);
+JSValue web_transport_error(Web* w, bool session, u64 code, Str message);
+u32 web_transport_code(Web* w, JSValue reason);
 JSValue web_rtc_error(Web* w, const char* detail, int cause, Str message);
 JSValue web_call_report(Web* w, JSValue fn, JSValue this_val, int argc, const JSValue* argv);
 Web* web_fn_realm(Web* w, JSValue fn);

@@ -246,13 +246,26 @@ static ExtKind kind_of(Str dest, Page* p) {
         const char* dest;
         ExtKind kind;
     } all[] = {
-        {"document", KIND_MAIN},  {"iframe", KIND_SUB},           {"frame", KIND_SUB},
-        {"style", KIND_STYLE},    {"script", KIND_SCRIPT},        {"worker", KIND_SCRIPT},
-        {"image", KIND_IMAGE},    {"sharedworker", KIND_SCRIPT},  {"font", KIND_FONT},
-        {"object", KIND_OBJECT},  {"embed", KIND_OBJECT},         {"audio", KIND_MEDIA},
-        {"video", KIND_MEDIA},    {"track", KIND_MEDIA},          {"beacon", KIND_PING},
-        {"report", KIND_CSP},     {"serviceworker", KIND_SCRIPT}, {"websocket", KIND_SOCKET},
+        {"document", KIND_MAIN},
+        {"iframe", KIND_SUB},
+        {"frame", KIND_SUB},
+        {"style", KIND_STYLE},
+        {"script", KIND_SCRIPT},
+        {"worker", KIND_SCRIPT},
+        {"image", KIND_IMAGE},
+        {"sharedworker", KIND_SCRIPT},
+        {"font", KIND_FONT},
+        {"object", KIND_OBJECT},
+        {"embed", KIND_OBJECT},
+        {"audio", KIND_MEDIA},
+        {"video", KIND_MEDIA},
+        {"track", KIND_MEDIA},
+        {"beacon", KIND_PING},
+        {"report", KIND_CSP},
+        {"serviceworker", KIND_SCRIPT},
+        {"websocket", KIND_SOCKET},
         {"manifest", KIND_OTHER},
+        {"webtransport", KIND_TRANSPORT},
     };
 
     if (str_eq(dest, S("document")) && page_parent(p))
@@ -776,21 +789,24 @@ static void on_request(void* ud, NetTap* q) {
  * @param ud (void*)
  * @param p (Page*)
  * @param url (Str)
+ * @param dest (Str) "beacon", "webtransport", or empty for a WebSocket
  * @return (bool) true: it may not
  */
-bool ext_refuses(void* ud, Page* p, Str url) {
+bool ext_refuses(void* ud, Page* p, Str url, Str dest) {
     Url u;
     Buf origin = {0};
     NetTap q   = {.stage = TAP_SEND};
     UNUSED(ud);
     if (!url_parse(url, NULL, &u))
         return false;
-    const bool socket = str_starts(u.scheme, S("ws"));
+    const bool socket = !str_eq(dest, S("beacon"));
     url_origin(page_url(p), &origin);
     q.url = &u;
     Req r = {.url    = &u,
              .method = socket ? S("GET") : S("POST"),
-             .dest   = socket ? S("websocket") : S("beacon"),
+             .dest   = !socket  ? dest
+                       : dest.n ? dest
+                                : S("websocket"),
              .origin = buf_str(&origin)};
     req_open(&r, p);
     rules_decide(&r);
@@ -827,7 +843,7 @@ bool ext_no_connect(void* ud, Page* p, Str url) {
             if (x->listeners.p[k]->blocking)
                 return true;
     }
-    return ext_refuses(ud, p, url);
+    return ext_refuses(ud, p, url, str_starts(url, S("ws")) ? S("") : S("beacon"));
 }
 
 /**

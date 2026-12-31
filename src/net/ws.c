@@ -1,55 +1,14 @@
-#include "wire.h"
+#include "ws.h"
 #include "image.h"
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
 enum { OP_CONT, OP_TEXT, OP_BIN, OP_CLOSE = 8, OP_PING, OP_PONG };
 
-typedef enum { W_CONNECTING, W_OPEN, W_CLOSING, W_CLOSED } WsState;
-
 #define MAX_MESSAGE ((size_t)128 << 20)
 #define HANDSHAKE_MS 60000.0
 #define CLOSE_REPLY_MS 10000.0
 #define CLOSE_TCP_MS 2000.0
-
-typedef struct Mark {
-    u64 end;
-    size_t app;
-} Mark;
-
-struct WsConn {
-    Net* net;
-    struct Served* served;
-    atomic_int refs;
-    atomic_size_t buffered, inbound;
-    atomic_bool paused;
-    WsCallbacks cb;
-    bool freed, over;
-    WsConn *prev, *next;
-    WsConn *nprev, *nnext;
-    WsState st;
-    Url url;
-    bool url_ok;
-    Origin origin, top;
-    Buf origin_s, top_s;
-    Headers protocols;
-    Xfer x;
-    Conn* c;
-    char accept[32];
-    f64 deadline;
-    WsReach reach;
-    bool at_door;
-    bool sent_close, got_close, orphan, deflate, peer_no_context;
-    int code;
-    Buf reason;
-    int msg_op;
-    bool msg_deflated;
-    Buf msg, window;
-    u64 queued;
-    VEC(Mark) marks;
-    size_t mark0;
-    u64 id;
-};
 
 /**
  * Drop one reference to a WebSocket; the last one frees it.
@@ -133,6 +92,39 @@ bool utf8_valid(Str s) {
 }
 
 /**
+ * Post a message, and pause reading when too much is unread.
+ * @param w (WsConn*)
+ * @param m (Buf) taken over
+ * @param binary (bool)
+ * @return (void)
+ */
+static void message_give(WsConn* w, Buf m, bool binary) {
+    size_t n = m.n + sizeof(Event);
+    if (!w->served && atomic_fetch_add(&w->inbound, n) + n > PAUSE_HIGH) {
+        atomic_store(&w->paused, true);
+        if (atomic_load(&w->inbound) <= PAUSE_LOW)
+            atomic_exchange(&w->paused, false);
+        else if (w->x.wire)
+            xfer_pause(&w->x, true);
+    }
+    post(w, EV_WS_MSG, m, NULL, 0, binary);
+}
+
+/**
+ * Post a message of a session, unless it may be lost and too much is unread already.
+ * @param w (WsConn*)
+ * @param m (Buf) taken over
+ * @param may_drop (bool)
+ * @return (void)
+ */
+void ws_give(WsConn* w, Buf m, bool may_drop) {
+    if (may_drop && atomic_load(&w->paused))
+        buf_free(&m);
+    else
+        message_give(w, m, true);
+}
+
+/**
  * End the connection on the network side: post error and close, drop the thread's reference.
  * @param w (WsConn*)
  * @param code (int)
@@ -140,11 +132,13 @@ bool utf8_valid(Str s) {
  * @param error (bool)
  * @return (void)
  */
-static void net_done(WsConn* w, int code, bool clean, bool error) {
+void ws_end(WsConn* w, int code, bool clean, bool error) {
     if (w->st == W_CLOSED)
         return;
     w->st = W_CLOSED;
-    xfer_cancel(&w->x);
+    if (w->wt && w->c)
+        wt_leave(w);
+    xfer_cancel(w->held);
     if (w->c) {
         w->c->ws     = NULL;
         w->c->dead   = true;
@@ -186,6 +180,7 @@ void ws_away(Net* n, const Cmd* c) {
         buf_printf(&protocols, "%s" STR_FMT, i ? "\n" : "", STR_ARG(w->protocols.p[i].name));
     if (c->type != CMD_WS_RESUME)
         n->away->socket(n->away->ud, &(NetSocket){.id        = w->id,
+                                                  .transport = w->wt,
                                                   .what      = all[c->type],
                                                   .url       = w->url.href,
                                                   .origin    = buf_str(&w->origin_s),
@@ -306,7 +301,7 @@ static void fail(WsConn* w, int code, const char* why) {
         send_close(w, code, (Str){0});
         conn_flush(w->c);
     }
-    net_done(w, 1006, false, true);
+    ws_end(w, 1006, false, true);
 }
 
 typedef struct ExtScan {
@@ -404,6 +399,20 @@ static void take_over(WsConn* w, Xfer* x) {
 static void hs_headers(Xfer* x, int status, Str reason, Headers* h) {
     WsConn* w = x->owner;
     UNUSED(reason);
+    if (w->wt) {
+        if (status < 200 || status > 299) {
+            fail(w, 0, "server refused the session");
+            return;
+        }
+        post(w, EV_WS_OPEN, (Buf){0}, NULL, 0, false);
+        if (x->wire) {
+            netwire_socket_take(x, false, false);
+            w->st       = W_OPEN;
+            w->deadline = INFINITY;
+        } else
+            wt_take(w, x);
+        return;
+    }
     CookieCtx ck = cookie_ctx(w);
     ck.answer    = true;
     for (size_t i = 0; i < h->n; i++)
@@ -495,6 +504,11 @@ static const XferOps hs_ops = {.headers = hs_headers, .data = hs_data, .done = h
  */
 static const char* prepare_address(WsConn* w) {
     Url* u = &w->url;
+    if (w->wt) {
+        if (!w->url_ok || !str_eq(u->scheme, S("https")))
+            return "invalid address";
+        return port_blocked(u) ? "port not allowed" : NULL;
+    }
     if (w->url_ok && str_eq(u->scheme, S("http")))
         url_set(u, URL_PROTOCOL, S("ws"));
     if (w->url_ok && str_eq(u->scheme, S("https")))
@@ -602,6 +616,18 @@ static void handshake_headers(WsConn* w, bool tls) {
 }
 
 /**
+ * Add the headers of the request that opens a WebTransport session; no cookies and no credentials.
+ * @param w (WsConn*)
+ * @return (void)
+ */
+static void session_headers(WsConn* w) {
+    Headers* h = &w->x.h;
+    headers_add(h, S("User-Agent"), str_c(w->net->user_agent));
+    headers_add(h, S("Origin"), buf_str(&w->origin_s));
+    headers_add(h, S("Sec-WebTransport-Http3-Draft02"), S("1"));
+}
+
+/**
  * Check the address and queue the opening handshake.
  * @param w (WsConn*)
  * @return (void)
@@ -623,15 +649,22 @@ static void open_conn(WsConn* w) {
     Xfer* x      = &w->x;
     x->ops       = &hs_ops;
     x->owner     = w;
-    x->method    = S("GET");
-    x->scheme    = tls ? S("https") : S("http");
-    x->host      = u->host;
-    x->port      = u->port >= 0 ? u->port : tls ? 443 : 80;
-    x->ws = x->cred = x->no_retry = true;
-    x->outside                    = near_own(&w->origin, u) ? 0 : w->reach.outside;
-    w->id                         = ++n->seq;
+    tls |= w->wt;
+    x->method = w->wt ? S("CONNECT") : S("GET");
+    x->scheme = tls ? S("https") : S("http");
+    x->host   = u->host;
+    x->port   = u->port >= 0 ? u->port : tls ? 443 : 80;
+    x->ws = x->cred = !w->wt;
+    x->wt           = w->wt;
+    x->no_retry     = true;
+    x->urgency      = w->wt ? 3 : 0;
+    x->outside      = near_own(&w->origin, u) ? 0 : w->reach.outside;
+    w->id           = ++n->seq;
     set_target(w);
-    handshake_headers(w, tls);
+    if (w->wt)
+        session_headers(w);
+    else
+        handshake_headers(w, tls);
     xfer_start(n, x);
 }
 
@@ -687,25 +720,6 @@ static bool inflate_message(WsConn* w, Buf* out) {
         out->n -= win;
     }
     return true;
-}
-
-/**
- * Post a message, and pause reading when too much is unread.
- * @param w (WsConn*)
- * @param m (Buf) taken over
- * @param binary (bool)
- * @return (void)
- */
-static void message_give(WsConn* w, Buf m, bool binary) {
-    size_t n = m.n + sizeof(Event);
-    if (!w->served && atomic_fetch_add(&w->inbound, n) + n > PAUSE_HIGH) {
-        atomic_store(&w->paused, true);
-        if (atomic_load(&w->inbound) <= PAUSE_LOW)
-            atomic_exchange(&w->paused, false);
-        else if (w->x.wire)
-            xfer_pause(&w->x, true);
-    }
-    post(w, EV_WS_MSG, m, NULL, 0, binary);
 }
 
 /**
@@ -909,7 +923,7 @@ void ws_conn_lost(Conn* c, const char* err) {
         return;
     LOGI("net", "websocket: %s", err);
     bool clean = w->got_close && w->sent_close;
-    net_done(w, w->got_close ? w->code : 1006, clean, false);
+    ws_end(w, w->got_close ? w->code : 1006, clean, false);
 }
 
 /**
@@ -929,7 +943,7 @@ void ws_timers(Net* n, f64 now, f64* wake) {
         if (w->st == W_CONNECTING)
             fail(w, 0, "handshake timed out");
         else
-            net_done(w, w->got_close ? w->code : 1006, w->got_close && w->sent_close, false);
+            ws_end(w, w->got_close ? w->code : 1006, w->got_close && w->sent_close, false);
         *wake = now;
     }
 }
@@ -994,7 +1008,7 @@ void ws_wire_sent(WsConn* w, u64 n) {
 void ws_wire_end(WsConn* w, u32 code, Str reason, bool clean, bool error) {
     w->reason.n = 0;
     buf_puts(&w->reason, reason);
-    net_done(w, (int)code, clean, error);
+    ws_end(w, (int)code, clean, error);
 }
 
 /**
@@ -1018,7 +1032,7 @@ static void wire_cmd(WsConn* w, Cmd* c) {
     else if (c->type == CMD_WS_FREE) {
         w->orphan = true;
         netwire_socket_close(&w->x, open ? 1001 : 0, S(""), true);
-        net_done(w, 1006, false, false);
+        ws_end(w, 1006, false, false);
     }
 }
 
@@ -1035,11 +1049,16 @@ WsConn* ws_serve(Net* n, Xfer* x, struct Served* to) {
     atomic_init(&w->paused, true);
     w->net    = n;
     w->served = to;
+    w->held   = &w->x;
+    w->wt     = x->wt;
     w->nnext  = n->ws_net;
     if (n->ws_net)
         n->ws_net->nprev = w;
     n->ws_net = w;
-    take_over(w, x);
+    if (w->wt)
+        wt_take(w, x);
+    else
+        take_over(w, x);
     return w;
 }
 
@@ -1095,7 +1114,7 @@ void ws_serve_pause(WsConn* w, bool on) {
 void ws_serve_drop(WsConn* w) {
     w->served = NULL;
     w->orphan = true;
-    net_done(w, 1006, false, false);
+    ws_end(w, 1006, false, false);
 }
 
 /**
@@ -1113,7 +1132,14 @@ void ws_cmd(Net* n, Cmd* c) {
     } else if (w->x.wire && w->st != W_CONNECTING)
         wire_cmd(w, c);
     else if (c->type == CMD_WS_SEND) {
-        if (w->st != W_OPEN) {
+        if (w->wt && w->st == W_OPEN) {
+            const size_t n_sent = c->data.n;
+            wt_command(w, buf_str(&c->data));
+            if (w->served)
+                serve_socket_sent(w->served, n_sent);
+            else
+                atomic_fetch_sub(&w->buffered, MIN(atomic_load(&w->buffered), n_sent));
+        } else if (w->st != W_OPEN) {
         } else {
             send_frame(w, c->flag ? OP_BIN : OP_TEXT, buf_str(&c->data));
             vec_push(&w->marks, (Mark){w->queued, c->data.n});
@@ -1132,8 +1158,12 @@ void ws_cmd(Net* n, Cmd* c) {
     } else if (c->type == CMD_WS_FREE) {
         w->orphan = true;
         if (w->st == W_CONNECTING)
-            net_done(w, 1006, false, false);
-        else {
+            ws_end(w, 1006, false, false);
+        else if (w->wt) {
+            if (w->st == W_OPEN)
+                wt_close(w, 0, (Str){0});
+            ws_end(w, 1000, true, false);
+        } else {
             if (w->st == W_OPEN)
                 send_close(w, 1001, (Str){0});
             w->deadline = MIN(w->deadline, now_ms() + CLOSE_TCP_MS);
@@ -1151,7 +1181,7 @@ void ws_cmd(Net* n, Cmd* c) {
 void ws_net_free(Net* n) {
     while (n->ws_net) {
         n->ws_net->orphan = true;
-        net_done(n->ws_net, 1006, false, false);
+        ws_end(n->ws_net, 1006, false, false);
     }
 }
 
@@ -1204,7 +1234,7 @@ WsConn* ws_connect_below(Net* n, Str url, const Str* protocols, int nprotocols, 
 }
 
 /**
- * Open a WebSocket that may not go everywhere; see ws_connect_below.
+ * Open a WebSocket or a WebTransport session; see ws_connect_below.
  * @param n (Net*)
  * @param url (Str)
  * @param protocols (const Str*)
@@ -1213,12 +1243,15 @@ WsConn* ws_connect_below(Net* n, Str url, const Str* protocols, int nprotocols, 
  * @param top_origin (Str)
  * @param reach (const WsReach*)
  * @param cb (const WsCallbacks*)
+ * @param wt (bool) a session
  * @return (WsConn*)
  */
-WsConn* ws_connect_within(Net* n, Str url, const Str* protocols, int nprotocols, Str origin,
-                          Str top_origin, const WsReach* reach, const WsCallbacks* cb) {
+static WsConn* connect_new(Net* n, Str url, const Str* protocols, int nprotocols, Str origin,
+                           Str top_origin, const WsReach* reach, const WsCallbacks* cb, bool wt) {
     WsConn* w = xcalloc(1, sizeof *w);
     w->reach  = *reach;
+    w->wt     = wt;
+    w->held   = &w->x;
     atomic_init(&w->refs, 2);
     w->net      = n;
     w->cb       = *cb;
@@ -1238,6 +1271,38 @@ WsConn* ws_connect_within(Net* n, Str url, const Str* protocols, int nprotocols,
             headers_add(&w->protocols, protocols[i], S(""));
     send_cmd(w, CMD_WS_OPEN, (Str){0}, 0, false);
     return w;
+}
+
+/**
+ * Open a WebSocket that may not go everywhere; see ws_connect_below.
+ * @param n (Net*)
+ * @param url (Str)
+ * @param protocols (const Str*)
+ * @param nprotocols (int)
+ * @param origin (Str)
+ * @param top_origin (Str)
+ * @param reach (const WsReach*)
+ * @param cb (const WsCallbacks*)
+ * @return (WsConn*)
+ */
+WsConn* ws_connect_within(Net* n, Str url, const Str* protocols, int nprotocols, Str origin,
+                          Str top_origin, const WsReach* reach, const WsCallbacks* cb) {
+    return connect_new(n, url, protocols, nprotocols, origin, top_origin, reach, cb, false);
+}
+
+/**
+ * Open a WebTransport session.
+ * @param n (Net*)
+ * @param url (Str) https
+ * @param origin (Str)
+ * @param top_origin (Str)
+ * @param reach (const WsReach*)
+ * @param cb (const WsCallbacks*)
+ * @return (WsConn*)
+ */
+WsConn* wt_connect_within(Net* n, Str url, Str origin, Str top_origin, const WsReach* reach,
+                          const WsCallbacks* cb) {
+    return connect_new(n, url, NULL, 0, origin, top_origin, reach, cb, true);
 }
 
 /**

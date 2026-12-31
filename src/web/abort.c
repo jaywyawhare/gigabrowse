@@ -571,6 +571,70 @@ WEB_GET(RTCError, receivedAlert) { return detail(w, "receivedAlert"); }
 
 WEB_GET(RTCError, sentAlert) { return detail(w, "sentAlert"); }
 
+/**
+ * Set the two members that a WebTransportError has beyond a DOMException.
+ * @param w (Web*)
+ * @param x (DomEx*)
+ * @param session (bool) the source
+ * @param code (u64) of the stream, or WT_NO_CODE
+ * @return (void)
+ */
+static void transport_details(Web* w, DomEx* x, bool session, u64 code) {
+    x->details = js_object(w->cx);
+    js_set(w->cx, x->details, S("source"), web_str(w, session ? S("session") : S("stream")));
+    js_set(w->cx, x->details, S("streamErrorCode"),
+           code == WT_NO_CODE ? JS_NULL : js_number((f64)code));
+}
+
+/**
+ * Make a WebTransportError.
+ * @param w (Web*)
+ * @param session (bool) the whole session failed, not one stream
+ * @param code (u64) of the stream, or WT_NO_CODE
+ * @param message (Str)
+ * @return (JSValue)
+ */
+JSValue web_transport_error(Web* w, bool session, u64 code, Str message) {
+    DomEx* x     = web_obj_new(w, WI_WebTransportError, sizeof *x);
+    JSValue self = domex_init(w, x, S("WebTransportError"), message);
+    transport_details(w, x, session, code);
+    return self;
+}
+
+/**
+ * Return the stream error code of a reason that script gave.
+ * @param w (Web*)
+ * @param reason (JSValue)
+ * @return (u32) 0 when it names none
+ */
+u32 web_transport_code(Web* w, JSValue reason) {
+    const DomEx* x = web_unwrap(reason, WI_WebTransportError);
+    f64 code       = 0;
+    if (!x || !js_to_number(w->cx, js_get(w->cx, x->details, S("streamErrorCode")), &code))
+        return 0;
+    return (u32)code;
+}
+
+WEB_CTOR(WebTransportError) {
+    DomEx* x = web_obj_new_ctor(w, sizeof *x);
+    if (!x)
+        return JS_EXCEPTION;
+    domex_init(w->w, x, S("WebTransportError"), w->a[0].s);
+    const WVal* code   = &w->a[1].dict[WD_WebTransportErrorOptions_streamErrorCode];
+    const WVal* source = &w->a[1].dict[WD_WebTransportErrorOptions_source];
+    const bool session = source->has && source->e == WE_WebTransportErrorSource_session;
+    transport_details(w->w, x, session, code->has && code->kind != WT_UNDEF ? code->u : WT_NO_CODE);
+    return x->o.self;
+}
+
+WEB_GET(WebTransportError, source) {
+    return js_get(w->cx, ((DomEx*)w->self)->details, S("source"));
+}
+
+WEB_GET(WebTransportError, streamErrorCode) {
+    return js_get(w->cx, ((DomEx*)w->self)->details, S("streamErrorCode"));
+}
+
 WEB_GET(OverconstrainedError, constraint) { return ((DomEx*)w->self)->constraint; }
 
 /**

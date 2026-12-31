@@ -88,7 +88,7 @@ typedef struct WmStart {
     Str known;
     u32 proxy_kind, proxy_port;
     u32 port, priority, urgency, outside, decode;
-    bool tls, cred, ws, no_retry, incremental, fresh, connect;
+    bool tls, cred, ws, wt, no_retry, incremental, fresh, connect;
 } WmStart;
 
 typedef struct WmBytes {

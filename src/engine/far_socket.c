@@ -169,7 +169,8 @@ static bool connect_to(FarProcess* pr, const FmSocket* q) {
     const WsCallbacks cb = {
         .ud = s, .open = on_open, .message = on_message, .closed = on_closed, .error = on_error};
     const PageHost* h = pr->pages.n ? far_host(pr->pages.p[0]) : NULL;
-    if (h && h->block && h->block(h->ud, q->url, S("websocket"))) {
+    const Str dest    = q->transport ? S("webtransport") : S("websocket");
+    if (h && h->block && h->block(h->ud, q->url, dest)) {
         on_error(s);
         on_closed(s, CLOSED_LOST, S(""), false);
         return true;
@@ -183,8 +184,9 @@ static bool connect_to(FarProcess* pr, const FmSocket* q) {
     }
     WsReach reach  = pr->pages.n ? page_reach(pr->pages.p[0]->p) : (WsReach){.outside = NEAR_ALL};
     reach.near_ask = 0;
-    s->c = ws_connect_within(pr->b->net, q->url, protocols.p, (int)protocols.n, q->origin, q->top,
-                             &reach, &cb);
+    s->c = q->transport ? wt_connect_within(pr->b->net, q->url, q->origin, q->top, &reach, &cb)
+                        : ws_connect_within(pr->b->net, q->url, protocols.p, (int)protocols.n,
+                                            q->origin, q->top, &reach, &cb);
     vec_free(&protocols);
     return true;
 }

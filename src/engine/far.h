@@ -269,7 +269,7 @@ typedef struct FmFetch {
 typedef struct FmSocket {
     u64 id;
     u32 what, code;
-    bool binary;
+    bool binary, transport;
     Str url, origin, top, protocols, data;
 } FmSocket;
 

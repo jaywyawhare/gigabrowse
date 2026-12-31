@@ -1,7 +1,7 @@
-#include "sw.h"
+#include "sock.h"
 #include <stdatomic.h>
 
-typedef struct Sock {
+struct Sock {
     atomic_int refs;
     WebInbox *home, *via;
     u64 service;
@@ -14,8 +14,9 @@ typedef struct Sock {
     Str url, origin;
     VEC(Str) protos;
     CspWorker who;
+    bool transport;
     Arena ar;
-} Sock;
+};
 
 typedef struct Mail {
     Sock* s;
@@ -59,11 +60,7 @@ static void mail_free(void* p) {
     free(m);
 }
 
-static Sock* sock_open(Web* w, const CspWorker* who, Str url, const Str* protos, int n, Str origin,
-                       const WsCallbacks* cb);
-static void sock_send(Sock* s, Str data, bool bin);
 static void sock_close(Sock* s, int code, Str reason);
-static void sock_free(Sock* s);
 static void post(Sock* s, bool home, int kind, Str b, Str extra, int code, bool flag);
 
 /**
@@ -114,14 +111,16 @@ static void to_home_closed(void* ud, int code, Str r, bool clean) {
 static Sock* sock_service(const Sock* s, const WsCallbacks* cb) {
     Str top;
     WsReach reach = {0};
-    Net* net      = sw_socket(s->via, s->service, s->url, &top, &reach.outside);
+    Str dest      = s->transport ? S("webtransport") : S("");
+    Net* net      = sw_socket(s->via, s->service, s->url, dest, &top, &reach.outside);
     if (!net)
         return NULL;
     Sock* up = xcalloc(1, sizeof *up);
     up->refs = 1;
     up->cb   = *cb;
-    up->c    = ws_connect_within(net, s->url, s->protos.p, (int)s->protos.n, s->origin, top, &reach,
-                                 &up->cb);
+    up->c = s->transport ? wt_connect_within(net, s->url, s->origin, top, &reach, &up->cb)
+                         : ws_connect_within(net, s->url, s->protos.p, (int)s->protos.n, s->origin,
+                                             top, &reach, &up->cb);
     return up;
 }
 
@@ -189,7 +188,8 @@ static void mail_run(Web* w, void* p) {
         }
     } else if (m->kind == M_START) {
         WsCallbacks cb = {s, to_home_open, to_home_msg, to_home_closed, to_home_error};
-        s->up = w ? sock_open(w, &s->who, s->url, s->protos.p, (int)s->protos.n, s->origin, &cb)
+        s->up = w ? sock_open(w, &s->who, s->url, s->protos.p, (int)s->protos.n, s->origin, &cb,
+                              s->transport)
                   : sock_service(s, &cb);
         if (!s->up) {
             to_home_error(s);
@@ -248,10 +248,11 @@ static void post(Sock* s, bool home, int kind, Str b, Str extra, int code, bool 
  * @param n (int)
  * @param origin (Str)
  * @param cb (const WsCallbacks*)
+ * @param transport (bool) a WebTransport session
  * @return (Sock*)
  */
-static Sock* sock_open(Web* w, const CspWorker* who, Str url, const Str* protos, int n, Str origin,
-                       const WsCallbacks* cb) {
+Sock* sock_open(Web* w, const CspWorker* who, Str url, const Str* protos, int n, Str origin,
+                const WsCallbacks* cb, bool transport) {
     Net* net = web_net(w);
     if (!net && !w->worker)
         return NULL;
@@ -259,18 +260,21 @@ static Sock* sock_open(Web* w, const CspWorker* who, Str url, const Str* protos,
     s->refs = 1;
     s->cb   = *cb;
     if (net) {
-        if (!page_csp_socket(w->page, who, url)) {
+        if (!page_csp_socket(w->page, who, url, transport ? S("webtransport") : S(""))) {
             free(s);
             return NULL;
         }
         WsReach reach = page_reach(w->page);
-        s->c = ws_connect_within(net, url, protos, n, origin, page_top_origin(w->page), &reach, cb);
+        Str top       = page_top_origin(w->page);
+        s->c          = transport ? wt_connect_within(net, url, origin, top, &reach, cb)
+                                  : ws_connect_within(net, url, protos, n, origin, top, &reach, cb);
         return s;
     }
-    s->home    = web_inbox_ref(web_inbox(w));
-    s->via     = web_inbox_ref(web_worker_parent(w));
-    s->service = web_worker_service(w->worker);
-    s->who     = *who;
+    s->home      = web_inbox_ref(web_inbox(w));
+    s->via       = web_inbox_ref(web_worker_parent(w));
+    s->service   = web_worker_service(w->worker);
+    s->who       = *who;
+    s->transport = transport;
     csp_ref(who->csp);
     s->url    = arena_str(&s->ar, url);
     s->origin = arena_str(&s->ar, origin);
@@ -287,7 +291,7 @@ static Sock* sock_open(Web* w, const CspWorker* who, Str url, const Str* protos,
  * @param bin (bool)
  * @return (void)
  */
-static void sock_send(Sock* s, Str data, bool bin) {
+void sock_send(Sock* s, Str data, bool bin) {
     if (s->c) {
         ws_send(s->c, data, bin);
         return;
@@ -322,7 +326,7 @@ static size_t sock_buffered(Sock* s) { return s->c ? ws_buffered(s->c) : atomic_
  * @param s (Sock*)
  * @return (void)
  */
-static void sock_free(Sock* s) {
+void sock_free(Sock* s) {
     s->gone = true;
     if (s->c)
         ws_free(s->c);
@@ -586,7 +590,7 @@ WEB_CTOR(WebSocket) {
         web_worker_breaches(me, S(""), x->url);
     if (!insecure_blocked(me, x->url))
         x->s = sock_open(me, me->worker ? web_worker_rules(me->worker) : NULL, x->url, protos,
-                         (int)n, buf_str(&o), &cb);
+                         (int)n, buf_str(&o), &cb, false);
     if (!x->s)
         web_post_task(me, refused, v, NULL, 0);
     buf_free(&o);

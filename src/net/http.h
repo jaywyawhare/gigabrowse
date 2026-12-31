@@ -17,6 +17,7 @@ typedef struct Hsts Hsts;
 typedef struct H2 H2;
 typedef struct H3 H3;
 typedef struct Quic Quic;
+typedef struct Wt Wt;
 typedef struct WireEnd WireEnd;
 struct Served;
 
@@ -141,7 +142,7 @@ struct Xfer {
     int port;
     Headers h;
     Str body;
-    bool cred, ws, no_retry;
+    bool cred, ws, wt, no_retry;
     bool unused;
     u8 outside;
     u8 decode;
@@ -224,10 +225,11 @@ struct Conn {
     bool quic;
     Quic* q;
     H3* h3;
+    Wt* wt;
 };
 
 typedef struct QuicLimits {
-    u64 data, bidi_data, uni_data, bidi, uni;
+    u64 data, bidi_data, uni_data, bidi, uni, bidi_theirs;
 } QuicLimits;
 
 struct Proxy {
@@ -283,7 +285,7 @@ struct Group {
     const Proxy* proxy;
     Str dns_key;
     int port;
-    bool tls, ws;
+    bool tls, ws, wt;
     u8 outside;
     bool small_hello;
     bool large_hello;

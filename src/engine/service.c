@@ -63,16 +63,17 @@ static Csp* policy_of(const ServiceAsk* a) {
 }
 
 /**
- * Tell whether a service worker may open a WebSocket.
+ * Tell whether a service worker may open a WebSocket or a WebTransport session.
  * @param b (Browser*)
  * @param a (const ServiceAsk*)
  * @param url (Str)
+ * @param dest (Str) as in page_csp_socket
  * @return (bool)
  */
-bool browser_service_socket(Browser* b, const ServiceAsk* a, Str url) {
-    Csp* c = policy_of(a);
-    bool ok =
-        !b->get_only && csp_allows(c, S(""), url, false) && !refused(b, a, &(NetFetch){.url = url});
+bool browser_service_socket(Browser* b, const ServiceAsk* a, Str url, Str dest) {
+    Csp* c  = policy_of(a);
+    bool ok = !b->get_only && csp_allows(c, S(""), url, false) &&
+              !refused(b, a, &(NetFetch){.url = url, .dest = dest});
     csp_unref(c);
     return ok;
 }

@@ -786,6 +786,7 @@ static void send_start(struct Wire* w, WireEnd* e, Str known) {
             .tls         = str_eq(x->scheme, S("https")),
             .cred        = x->cred,
             .ws          = x->ws,
+            .wt          = x->wt,
             .no_retry    = x->no_retry,
             .incremental = x->incremental,
             .fresh       = x->fresh,

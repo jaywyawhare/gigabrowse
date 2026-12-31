@@ -149,10 +149,11 @@ static void on_phase(void* ud, Page* p, DocPhase phase, u32 doc, Str url) {
  * @param ud (void*) Browser
  * @param p (Page*)
  * @param url (Str)
+ * @param dest (Str)
  * @return (bool) true: it may not
  */
-static bool on_socket(void* ud, Page* p, Str url) {
-    return g_exts.b == ud && g_exts.hooks.socket && g_exts.hooks.socket(NULL, p, url);
+static bool on_socket(void* ud, Page* p, Str url, Str dest) {
+    return g_exts.b == ud && g_exts.hooks.socket && g_exts.hooks.socket(NULL, p, url, dest);
 }
 
 /**

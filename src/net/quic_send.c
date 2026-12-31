@@ -126,7 +126,7 @@ static void put_stream_notes(Quic* q, QuicStream* s, Draft* d) {
     }
     if (s->tell_stop && fits(q, d, 17)) {
         s->tell_stop = false;
-        put_numbers(&q->pkt, (u64[]){5, s->id, s->code}, 3);
+        put_numbers(&q->pkt, (u64[]){5, s->id, s->stop_code}, 3);
         record(d, (SentFrame){.kind = SF_STOP, .id = s->id});
     }
 }
@@ -154,9 +154,8 @@ static QuicStream* next_stream(Quic* q) {
     for (size_t i = 0; i < q->streams.n; i++) {
         size_t k      = (q->turn + i) % q->streams.n;
         QuicStream* s = q->streams.p[k];
-        int urgency   = s->id & 2 ? -1 : s->urgency;
         if (!s->reset && qout_pending(&s->out, send_limit(q, s)) &&
-            (!best || urgency < (best->id & 2 ? -1 : best->urgency))) {
+            (!best || s->urgency < best->urgency)) {
             best = s;
             at   = k;
         }
@@ -215,6 +214,22 @@ static void put_app(Quic* q, Draft* d) {
         u64 seq = vec_pop(&q->retire);
         put_numbers(&q->pkt, (u64[]){0x19, seq}, 2);
         record(d, (SentFrame){.kind = SF_RETIRE, .id = seq});
+    }
+    for (int uni = 0; uni < 2; uni++) {
+        bool* tell = uni ? &q->tell_uni : &q->tell_bidi;
+        if (!*tell || !fits(q, d, 9))
+            continue;
+        *tell = false;
+        put_numbers(&q->pkt, (u64[]){0x12 + (u64)uni, uni ? q->let_uni : q->let_bidi}, 2);
+        record(d, (SentFrame){.kind = SF_MAX_STREAMS, .id = (u64)uni});
+    }
+    while (q->datagrams.n && fits(q, d, q->datagrams.p[0].n + 3)) {
+        Str data = q->datagrams.p[0];
+        put_numbers(&q->pkt, (u64[]){0x31, data.n}, 2);
+        buf_puts(&q->pkt, data);
+        record(d, (SentFrame){.kind = SF_DATAGRAM});
+        str_free(&q->datagrams.p[0]);
+        vec_remove(&q->datagrams, 0);
     }
     for (size_t i = 0; i < q->streams.n; i++)
         put_stream_notes(q, q->streams.p[i], d);
@@ -557,7 +572,11 @@ static void send_again(Quic* q, QuicSpace* sp, const SentPacket* p) {
         case SF_RETIRE:
             vec_push(&q->retire, f->id);
             break;
+        case SF_MAX_STREAMS:
+            *(f->id ? &q->tell_uni : &q->tell_bidi) = true;
+            break;
         case SF_BLOCKED:
+        case SF_DATAGRAM:
             break;
         }
     }

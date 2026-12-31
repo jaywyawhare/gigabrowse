@@ -14,7 +14,7 @@ The design is ahead of the browser, and no outside party has reviewed it.
 | PDF files | confined process per file |
 | Pages | a renderer per site on macOS, Linux and Android; `BROWSER_PROCESSES=0` turns it off. Where a renderer cannot start, pages stay in the browser process. Windows: off, not tried |
 | Frames of other sites | a renderer per site on macOS, Linux and Android when a renderer can start; `BROWSER_FRAMES=0` keeps them in the page's process (not reviewed) |
-| Connections (HTTP, TLS, WebSockets, DNS, decompression) | network process on macOS and Linux, `BROWSER_NETWORK_PROCESS=0` turns it off. Linux without namespaces and Landlock, Windows: browser process. Android: network process when Landlock holds; otherwise the browser process |
+| Connections (HTTP, TLS, WebSockets, WebTransport, DNS, decompression) | network process on macOS and Linux, `BROWSER_NETWORK_PROCESS=0` turns it off. Linux without namespaces and Landlock, Windows: browser process. Android: network process when Landlock holds; otherwise the browser process |
 | "Connect a Phone" (TLS, packets, codes in messages) | confined process without network on macOS and Linux; where Linux cannot confine it, the feature stays off |
 | Proxy scripts | confined process with the interpreter only |
 | Native messaging programs | **not confined**; they are your own apps, started after a yes |
@@ -75,7 +75,7 @@ The browser decides what is asked (CORS, redirects, cookies, cache, extension ru
 
 - What it says is checked (unknown request numbers, bad heads, wrong lengths end it).
 - A taken-over network process can read and change what passes through it, TLS keys included. It cannot read other cookies, history or files.
-- If it ends it is restarted (after a wait when it ends often). `GET`, `HEAD`, `OPTIONS` without an answer are sent again; other requests fail; WebSockets close with 1006.
+- If it ends it is restarted (after a wait when it ends often). `GET`, `HEAD`, `OPTIONS` without an answer are sent again; other requests fail; WebSockets close with 1006 and WebTransport sessions fail.
 - If the app's files are replaced while it runs, later children still start from the old version: on Linux from the open file, on macOS from a copy in the temporary folder, up to 33 MB, which a crash leaves behind.
 - On Linux, changed name settings (`resolv.conf`, `hosts`) start a new process. Local names (`.local`, `.lan`) are looked up in the browser process.
 

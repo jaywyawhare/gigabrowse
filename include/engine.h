@@ -230,7 +230,7 @@ typedef enum { FRAME_NEW, FRAME_BLANK, FRAME_GONE } FrameChange;
 typedef struct DocumentHooks {
     void* ud;
     void (*phase)(void* ud, Page* p, DocPhase phase, u32 doc, Str url);
-    bool (*socket)(void* ud, Page* p, Str url);
+    bool (*socket)(void* ud, Page* p, Str url, Str dest);
     bool (*connect)(void* ud, Page* p, Str url);
     bool (*in_use)(void* ud, Page* p);
     bool (*script)(void* ud, Page* p, Str text);
@@ -293,7 +293,7 @@ typedef struct ServiceAsk {
 
 NetRequest* browser_service_fetch(Browser* b, const ServiceAsk* a, const NetFetch* f,
                                   const NetCallbacks* cb);
-bool browser_service_socket(Browser* b, const ServiceAsk* a, Str url);
+bool browser_service_socket(Browser* b, const ServiceAsk* a, Str url, Str dest);
 u8 browser_service_beyond(Browser* b, const ServiceAsk* a);
 u64 browser_service_mask(Browser* b, Str top);
 const char* browser_push_service(const Browser* b);
@@ -941,7 +941,7 @@ CspWorker page_csp_worker(const Page* p);
 CspWorker csp_of_worker(const NetResponse* r, bool secure);
 NetRequest* page_fetch_for(Page* p, const CspWorker* who, const NetFetch* f,
                            const NetCallbacks* cb);
-bool page_csp_socket(Page* p, const CspWorker* who, Str url);
+bool page_csp_socket(Page* p, const CspWorker* who, Str url, Str dest);
 CspWorker browser_service_csp(const ServiceAsk* a);
 
 typedef struct CspBreach {

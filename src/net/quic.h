@@ -96,7 +96,8 @@ typedef struct QuicStream {
     bool paused, tell_max;
     bool reset, tell_reset, stop, tell_stop;
     bool tell_blocked;
-    u64 code;
+    bool wt;
+    u64 code, stop_code, held;
 } QuicStream;
 
 enum { QUIC_MTU = 1250, QUIC_STREAM_WIN = 6 << 20, QUIC_CONN_WIN = 15 << 20 };
@@ -110,6 +111,12 @@ void quic_free(Quic* q, bool say_goodbye);
 QuicStream* quic_stream_new(Conn* c, bool uni);
 bool quic_can_open(const Conn* c);
 void quic_abandon(Conn* c, QuicStream* s, u64 code);
+void quic_reset(Conn* c, QuicStream* s, u64 code);
+void quic_stop(Conn* c, QuicStream* s, u64 code);
+void quic_hold(Conn* c, QuicStream* s, u64 n);
+void quic_consumed(Conn* c, QuicStream* s, u64 n);
+void quic_datagram(Conn* c, Str data);
+size_t quic_datagram_room(const Conn* c);
 void quic_pause(Conn* c, QuicStream* s, bool pause);
 bool quic_heard(const Conn* c);
 bool quic_early(const Conn* c);
@@ -125,7 +132,9 @@ typedef enum {
     SF_RESET,
     SF_STOP,
     SF_RETIRE,
-    SF_BLOCKED
+    SF_BLOCKED,
+    SF_MAX_STREAMS,
+    SF_DATAGRAM
 } SentKind;
 
 typedef struct SentFrame {
@@ -187,7 +196,11 @@ struct Quic {
     bool early_open, early_refused, told_shook;
     bool busy;
     bool more;
-    u64 peer_uni;
+    u64 peer_uni, peer_bidi;
+    u64 let_uni, let_bidi;
+    bool tell_uni, tell_bidi;
+    u64 peer_datagram;
+    VEC(Str) datagrams;
     bool params_ok, may_move;
     char err[256];
     int alert;
@@ -274,8 +287,18 @@ void h3_reset(Conn* c, QuicStream* s, u64 code);
 void h3_cancel(Conn* c, Xfer* x);
 void h3_resume(Conn* c, Xfer* x);
 void h3_close(Conn* c, const char* err);
+void h3_send(Conn* c, Xfer* x, Str data, bool fin);
 bool h3_idle(const Conn* c);
 bool h3_answered(const Conn* c);
 bool h3_useless(const Conn* c);
 void h3_free(H3* h);
+
+Wt* wt_new(Conn* c, u64 session);
+void wt_free(Wt* t);
+void wt_adopt(Conn* c, QuicStream* s, u64 session, Str rest, bool end);
+void wt_data(Conn* c, QuicStream* s, Str data, bool end);
+void wt_reset(Conn* c, QuicStream* s, u64 code);
+void wt_stopped(Conn* c, QuicStream* s, u64 code);
+void wt_datagram(Conn* c, Str data);
+void wt_turn(Conn* c);
 #endif

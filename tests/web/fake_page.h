@@ -1973,9 +1973,10 @@ bool page_csp_url(Page* p, Str dest, Str url) { return true; }
  * @param p (Page*)
  * @param who (const CspWorker*)
  * @param url (Str)
+ * @param dest (Str)
  * @return (bool)
  */
-bool page_csp_socket(Page* p, const CspWorker* who, Str url) { return true; }
+bool page_csp_socket(Page* p, const CspWorker* who, Str url, Str dest) { return true; }
 
 /**
  * Return c, which is always NULL here.
@@ -2928,9 +2929,10 @@ const char* browser_push_service(const Browser* b) { return ""; }
  * @param b (Browser*)
  * @param a (const ServiceAsk*)
  * @param url (Str)
+ * @param dest (Str)
  * @return (bool)
  */
-bool browser_service_socket(Browser* b, const ServiceAsk* a, Str url) { return false; }
+bool browser_service_socket(Browser* b, const ServiceAsk* a, Str url, Str dest) { return false; }
 
 /**
  * Have no policy.

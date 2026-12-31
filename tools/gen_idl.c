@@ -744,7 +744,9 @@ static const char beyond[] =
     "undefined requestQuota(unsigned long long bytes, optional StorageQuotaCallback success, "
     "optional StorageErrorCallback error); };\n"
     "partial interface Navigator { [SameObject] readonly attribute DeprecatedStorageQuota "
-    "webkitTemporaryStorage; };";
+    "webkitTemporaryStorage; };\n"
+    "partial interface WebTransportDatagramDuplexStream { readonly attribute WritableStream "
+    "writable; };";
 
 /**
  * Parse one IDL file; a syntax error is printed and ends that file only.

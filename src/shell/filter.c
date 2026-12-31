@@ -684,7 +684,8 @@ static u16 type_of(Str url, Str dest) {
                  {S("iframe"), T_FRAME},        {S("frame"), T_FRAME},   {S("font"), T_FONT},
                  {S("video"), T_MEDIA},         {S("audio"), T_MEDIA},   {S("track"), T_MEDIA},
                  {S("beacon"), T_PING},         {S("report"), T_PING},   {S("worker"), T_SCRIPT},
-                 {S("sharedworker"), T_SCRIPT}, {S("object"), T_OBJECT}, {S("embed"), T_OBJECT}};
+                 {S("sharedworker"), T_SCRIPT}, {S("object"), T_OBJECT}, {S("embed"), T_OBJECT},
+                 {S("webtransport"), T_SOCKET}};
 
     if (str_eq(dest, S("document")))
         return T_PAGE;

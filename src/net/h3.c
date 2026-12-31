@@ -13,7 +13,11 @@ enum {
     T_PRIORITY    = 0xf0700
 };
 
-enum { S_CONTROL, S_PUSH, S_ENCODER, S_DECODER, S_KINDS, S_NEW, S_UNKNOWN };
+enum { S_CONTROL, S_PUSH, S_ENCODER, S_DECODER, S_KINDS, S_NEW, S_UNKNOWN, S_SESSION };
+
+enum { SESSION_UNI = 0x54, SESSION_BIDI = 0x41 };
+
+enum { WITH_CONNECT = 1, WITH_DATAGRAM = 2, WITH_SESSIONS = 4, WITH_ALL = 7 };
 
 enum {
     E_NONE        = 0x100,
@@ -68,6 +72,7 @@ struct H3 {
     bool goaway, got_settings, reused;
     bool served;
     int noise;
+    u8 takes;
 };
 
 /**
@@ -216,9 +221,10 @@ static bool confirm(Conn* c) {
  * Write our settings, with one that means nothing among them, as the browser in our user agent
  * string does (RFC 9114, 7.2.4.1).
  * @param out (Buf*)
+ * @param sessions (bool) WebTransport is wanted
  * @return (void)
  */
-static void put_settings(Buf* out) {
+static void put_settings(Buf* out, bool sessions) {
     u32 dice[2];
     RAND_bytes((u8*)dice, sizeof dice);
     const u64 v[] = {1,
@@ -233,6 +239,10 @@ static void put_settings(Buf* out) {
                      dice[1]};
     for (size_t i = 0; i < ARRAY_LEN(v); i++)
         put_varint(out, v[i]);
+    if (sessions) {
+        put_varint(out, 0x2b603742);
+        put_varint(out, 1);
+    }
 }
 
 /**
@@ -253,8 +263,9 @@ void h3_open(Conn* c) {
             return;
         }
         put_varint(&s->out.b, order[i]);
+        s->urgency = -1;
     }
-    put_settings(&set);
+    put_settings(&set, c->g->wt);
     put_frame(h->ours[S_CONTROL], T_SETTINGS, buf_str(&set));
     buf_free(&set);
     conn_opened(c);
@@ -354,6 +365,8 @@ bool h3_can_start(Conn* c, const Xfer* x) {
     size_t open = 0;
     for (size_t i = 0; i < c->h3->r.n; i++)
         open += c->h3->r.p[i]->x != NULL;
+    if (x->wt && (!c->h3->got_settings || quic_early(c)))
+        return false;
     return !c->h3->goaway && open < MAX_REQUESTS && quic_can_open(c) &&
            ((repeatable(x) && !x->retried) || !quic_early(c));
 }
@@ -402,13 +415,20 @@ static void put_urgency(H3* h, const QuicStream* s, const Xfer* x, u64* need, Bu
 }
 
 /**
- * Open a stream for an exchange and queue its headers; h3_fill sends the body.
+ * Open a stream for an exchange and queue its headers; h3_fill sends the body. The stream of a
+ * WebTransport session stays open.
  * @param c (Conn*)
  * @param x (Xfer*)
  * @return (void)
  */
 void h3_start(Conn* c, Xfer* x) {
-    H3* h         = c->h3;
+    H3* h = c->h3;
+    if (x->wt && h->takes != WITH_ALL) {
+        c->dead = c->net->pump = true;
+        x->c                   = NULL;
+        xfer_finish(x, "http: no WebTransport there");
+        return;
+    }
     QuicStream* s = quic_stream_new(c, false);
     Req* r        = listen_to(h, s, x);
     Buf fields = {0}, block = {0};
@@ -421,6 +441,10 @@ void h3_start(Conn* c, Xfer* x) {
     x->received  = 0;
     x->head_only = str_eq(x->method, S("HEAD"));
     put_header(h, S(":method"), x->method, &need, &fields);
+    if (x->wt) {
+        put_header(h, S(":protocol"), S("webtransport"), &need, &fields);
+        c->wt = wt_new(c, s->id);
+    }
     put_header(h, S(":authority"), x->authority, &need, &fields);
     put_header(h, S(":scheme"), x->scheme, &need, &fields);
     put_header(h, S(":path"), x->target, &need, &fields);
@@ -440,7 +464,7 @@ void h3_start(Conn* c, Xfer* x) {
     qpack_prefix(&h->enc, need, &block);
     buf_puts(&block, buf_str(&fields));
     put_frame(s, T_HEADERS, buf_str(&block));
-    s->out.fin = !x->body.n;
+    s->out.fin = !x->body.n && !x->wt;
     buf_free(&fields);
     buf_free(&block);
     flush_tables(h);
@@ -457,7 +481,7 @@ void h3_fill(Conn* c) {
         Req* r        = h->r.p[i];
         QuicStream* s = r->s;
         Xfer* x       = r->x;
-        if (!x || s->out.fin || s->reset)
+        if (!x || x->wt || s->out.fin || s->reset)
             continue;
         size_t before = x->body_off;
         while (!s->out.fin && s->out.base + s->out.b.n - s->out.next < BODY_AHEAD) {
@@ -471,6 +495,24 @@ void h3_fill(Conn* c) {
         if (find(h, s) != r)
             i--;
     }
+}
+
+/**
+ * Send more on the stream of an exchange that was not ended with its headers.
+ * @param c (Conn*)
+ * @param x (Xfer*)
+ * @param data (Str)
+ * @param fin (bool) nothing follows
+ * @return (void)
+ */
+void h3_send(Conn* c, Xfer* x, Str data, bool fin) {
+    Req* r = of_xfer(c->h3, x);
+    if (!r || r->s->out.fin)
+        return;
+    if (data.n)
+        put_frame(r->s, T_DATA, data);
+    r->s->out.fin = fin;
+    c->net->pump  = true;
 }
 
 /**
@@ -697,7 +739,15 @@ static void on_settings(Conn* c, Str p) {
         }
         if (id == 1)
             qpack_limit(&h->enc, v);
+        else if (id == 0x08 && v == 1)
+            h->takes |= WITH_CONNECT;
+        else if (id == 0x33 && v == 1)
+            h->takes |= WITH_DATAGRAM;
+        else if (v &&
+                 (id == 0x2b603742 || id == 0xc671706a || id == 0x14e9cd29 || id == 0x2c7cf000))
+            h->takes |= WITH_SESSIONS;
     }
+    c->net->pump = true;
     flush_tables(h);
 }
 
@@ -767,6 +817,15 @@ static bool stream_kind(Conn* c, Req* r, Str* p) {
     u64 kind;
     if (!wire_varint(p, &kind))
         return false;
+    bool bidi = !(r->s->id & 2);
+    if (c->wt && kind == (bidi ? SESSION_BIDI : SESSION_UNI)) {
+        r->kind = S_SESSION;
+        return true;
+    }
+    if (bidi) {
+        fatal(c, E_STREAM, "http: a stream that may not be");
+        return false;
+    }
     if (kind >= S_KINDS) {
         r->kind = S_UNKNOWN;
         return true;
@@ -793,6 +852,17 @@ static bool uni_step(Conn* c, Req* r, Str* p) {
         return stream_kind(c, r, p);
     if (r->kind == S_CONTROL)
         return control_step(c, p);
+    if (r->kind == S_SESSION) {
+        u64 session;
+        if (!wire_varint(p, &session))
+            return false;
+        QuicStream* s = r->s;
+        bool end      = r->end;
+        forget(h, r);
+        wt_adopt(c, s, session, *p, end);
+        p->n = 0;
+        return false;
+    }
     Str all = *p;
     p->n    = 0;
     if (r->kind == S_ENCODER && !qpack_instructions(&h->dec, all))
@@ -901,7 +971,7 @@ void h3_data(Conn* c, QuicStream* s, Str data, bool end) {
         buf_puts(&r->in, data);
     else
         take(c, r, data);
-    if (c->dead)
+    if (c->dead || s->wt)
         return;
     if (uni) {
         int kind = r->kind;

@@ -464,6 +464,8 @@ typedef struct WsReach {
 
 WsConn* ws_connect_within(Net* n, Str url, const Str* protocols, int nprotocols, Str origin,
                           Str top_origin, const WsReach* reach, const WsCallbacks* cb);
+WsConn* wt_connect_within(Net* n, Str url, Str origin, Str top_origin, const WsReach* reach,
+                          const WsCallbacks* cb);
 void ws_send(WsConn* w, Str data, bool binary);
 void ws_close(WsConn* w, int code, Str reason);
 size_t ws_buffered(WsConn* w);
@@ -473,6 +475,34 @@ bool store_load(Net* n, Str origin, Map* out);
 void store_save(Net* n, Str origin, const Map* m);
 Str* store_value(Str s);
 
+typedef enum {
+    WT_OPEN,
+    WT_OPENED,
+    WT_INCOMING,
+    WT_DATA,
+    WT_FIN,
+    WT_RESET,
+    WT_STOP,
+    WT_READ,
+    WT_WRITTEN,
+    WT_DATAGRAM,
+    WT_CLOSE,
+    WT_READY,
+    WT_DRAIN,
+    WT_KINDS
+} WtKind;
+
+#define WT_NO_CODE ((u64)1 << 32)
+
+typedef struct WtMsg {
+    WtKind kind;
+    u64 id, n;
+    Str data;
+} WtMsg;
+
+void wt_put(Buf* out, WtKind kind, u64 id, u64 n, Str data);
+bool wt_get(Str in, WtMsg* m);
+
 typedef enum { NET_SOCKET_OPEN, NET_SOCKET_SEND, NET_SOCKET_CLOSE, NET_SOCKET_FREE } NetSocketDo;
 
 typedef struct NetSocket {
@@ -481,7 +511,7 @@ typedef struct NetSocket {
     Str url, origin, top, protocols;
     Str data;
     int code;
-    bool binary;
+    bool binary, transport;
 } NetSocket;
 
 typedef enum {

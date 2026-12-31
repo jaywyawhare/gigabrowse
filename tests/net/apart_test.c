@@ -26,7 +26,7 @@ static bool passes(const char* self, const char* name) {
 int main(void) {
     static const char* const names[] = {"http_test", "http_h2_test", "h3_test",      "ws_test",
                                         "tap_test",  "guard_test",   "signals_test", "hello_test",
-                                        "doh_test",  "issuer_test",  "proxy_test"};
+                                        "doh_test",  "issuer_test",  "proxy_test",   "wt_test"};
     char self[1024];
     CHECK(sb_sys_self(self, sizeof self));
     setenv("NET_APART", "1", 1);

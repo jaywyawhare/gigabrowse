@@ -538,7 +538,7 @@ void net_start(void);
 Ext* ext_behind(Str host, bool* disguised);
 void ext_disguise(Ext* e, Str top_url, char out[33]);
 void ext_real_url(Str url, Buf* out);
-bool ext_refuses(void* ud, Page* p, Str url);
+bool ext_refuses(void* ud, Page* p, Str url, Str dest);
 bool ext_no_connect(void* ud, Page* p, Str url);
 void net_page_started(Page* p);
 void net_page_left(u32 page);

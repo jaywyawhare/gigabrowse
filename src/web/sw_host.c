@@ -397,11 +397,12 @@ NetRequest* sw_net(WebInbox* host, u64 version, const NetFetch* f, const NetCall
  * @param host (WebInbox*)
  * @param version (u64)
  * @param url (Str)
+ * @param dest (Str) as in page_csp_socket
  * @param top (Str*) gets the origin of the top-level site, borrowed
  * @param beyond (u8*) gets NEAR_ bits, where it may not go
  * @return (Net*) for ws_connect_below, or NULL
  */
-Net* sw_socket(WebInbox* host, u64 version, Str url, Str* top, u8* beyond) {
+Net* sw_socket(WebInbox* host, u64 version, Str url, Str dest, Str* top, u8* beyond) {
     SwHost* h          = sw_host_in(host);
     const SwVersion* v = h && !h->ending ? sw_version(h, version) : NULL;
     if (!v)
@@ -409,7 +410,7 @@ Net* sw_socket(WebInbox* host, u64 version, Str url, Str* top, u8* beyond) {
     *top           = v->reg->top;
     ServiceAsk ask = {.url = v->url, .top = v->reg->top, .csp = v->csp};
     *beyond        = browser_service_beyond(h->b, &ask);
-    return browser_service_socket(h->b, &ask, url) ? h->net : NULL;
+    return browser_service_socket(h->b, &ask, url, dest) ? h->net : NULL;
 }
 
 /**

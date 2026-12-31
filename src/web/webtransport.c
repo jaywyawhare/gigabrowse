@@ -1,0 +1,827 @@
+#include "sock.h"
+#include "streams.h"
+
+enum {
+    READ_WINDOW    = 64 << 10,
+    WRITE_AHEAD    = 256 << 10,
+    DATAGRAMS_MOST = 1000,
+    INCOMING_MOST  = 1000,
+    REASON_MOST    = 1024
+};
+
+enum { T_CONNECTING, T_OPEN, T_OVER };
+
+typedef struct Waiting {
+    u64 until;
+    JSValue promise;
+} Waiting;
+
+typedef struct Stream Stream;
+
+typedef struct Transport {
+    WebObj o;
+    WebOp op;
+    Sock* s;
+    u8 state;
+    u32 close_code, max_datagram;
+    Buf close_reason;
+    JSValue ready, closed, draining, datagrams, in_uni, in_bidi;
+    VEC(Stream*) streams;
+    u64 tokens;
+} Transport;
+
+struct Stream {
+    WebState s;
+    Transport* t;
+    JSValue tv, readable, writable, made;
+    u64 id, token, given, told, written, sent;
+    bool opened, bidi, rx_over, tx_over;
+    VEC(Waiting) writes;
+};
+
+typedef struct Datagrams {
+    WebObj o;
+    JSValue tv, readable, writable;
+} Datagrams;
+
+typedef struct Both {
+    WebObj o;
+    JSValue readable, writable;
+} Both;
+
+/**
+ * Mark what a stream holds.
+ * @param t (JSTracer*)
+ * @param p (void*)
+ * @return (void)
+ */
+static void stream_trace(JSTracer* t, void* p) {
+    const Stream* s = p;
+    js_trace(t, s->tv);
+    js_trace(t, s->readable);
+    js_trace(t, s->writable);
+    js_trace(t, s->made);
+    for (size_t i = 0; i < s->writes.n; i++)
+        js_trace(t, s->writes.p[i].promise);
+}
+
+/**
+ * Free the list of writes of a stream.
+ * @param p (void*)
+ * @return (void)
+ */
+static void stream_done(void* p) { vec_free(&((Stream*)p)->writes); }
+
+/**
+ * Mark what a session holds.
+ * @param t (JSTracer*)
+ * @param p (void*)
+ * @return (void)
+ */
+static void transport_trace(JSTracer* t, void* p) {
+    const Transport* x = p;
+    js_trace(t, x->ready);
+    js_trace(t, x->closed);
+    js_trace(t, x->draining);
+    js_trace(t, x->datagrams);
+    js_trace(t, x->in_uni);
+    js_trace(t, x->in_bidi);
+    for (size_t i = 0; i < x->streams.n; i++)
+        js_trace(t, x->streams.p[i]->s.self);
+}
+
+/**
+ * Free the connection and the lists of a dead session.
+ * @param rt (JSRuntime*)
+ * @param p (void*)
+ * @return (void)
+ */
+static void transport_done(JSRuntime* rt, void* p) {
+    Transport* t = p;
+    if (t->s)
+        sock_free(t->s);
+    buf_free(&t->close_reason);
+    vec_free(&t->streams);
+}
+
+/**
+ * Mark the two streams of a bidirectional one.
+ * @param t (JSTracer*)
+ * @param p (void*)
+ * @return (void)
+ */
+static void both_trace(JSTracer* t, void* p) {
+    js_trace(t, ((Both*)p)->readable);
+    js_trace(t, ((Both*)p)->writable);
+}
+
+/**
+ * Mark the two streams of the datagrams and their session.
+ * @param t (JSTracer*)
+ * @param p (void*)
+ * @return (void)
+ */
+static void datagrams_trace(JSTracer* t, void* p) {
+    const Datagrams* d = p;
+    js_trace(t, d->tv);
+    js_trace(t, d->readable);
+    js_trace(t, d->writable);
+}
+
+WEB_CLASS(WebTransport, .trace = transport_trace, .finalize = transport_done);
+WEB_CLASS(WebTransportBidirectionalStream, .trace = both_trace);
+WEB_CLASS(WebTransportDatagramDuplexStream, .trace = datagrams_trace);
+WEB_EXPOSE(WebTransportSendStream, WebTransportReceiveStream)
+
+#define TRANSPORT ((Transport*)w->self)
+
+/**
+ * Send a message to the session.
+ * @param t (Transport*)
+ * @param kind (WtKind)
+ * @param id (u64)
+ * @param n (u64)
+ * @param data (Str)
+ * @return (void)
+ */
+static void tell(Transport* t, WtKind kind, u64 id, u64 n, Str data) {
+    Buf b = {0};
+    if (!t->s || t->state != T_OPEN)
+        return;
+    wt_put(&b, kind, id, n, data);
+    sock_send(t->s, buf_str(&b), true);
+    buf_free(&b);
+}
+
+/**
+ * Note that the page sends, for what watches for logins.
+ * @param w (Web*)
+ * @return (void)
+ */
+static void sends(Web* w) {
+    if (w->page)
+        page_login_sends(w->page);
+}
+
+/**
+ * Return a new promise that nobody has to handle.
+ * @param w (Web*)
+ * @return (JSValue)
+ */
+static JSValue quiet_promise(Web* w) {
+    JSValue p = js_promise_new(w->cx);
+    web_handled(w, p);
+    return p;
+}
+
+/**
+ * Put a chunk into a stream that still takes one.
+ * @param w (Web*)
+ * @param readable (JSValue)
+ * @param chunk (JSValue)
+ * @return (void)
+ */
+static void give(Web* w, JSValue readable, JSValue chunk) {
+    if (rc_can_enqueue(rc_of(rs_of(readable)->ctl)) && !web_readable_enqueue(w, readable, chunk))
+        web_take(w);
+}
+
+/**
+ * End a stream that script reads, in peace or with an error.
+ * @param w (Web*)
+ * @param readable (JSValue)
+ * @param error (JSValue) JS_UNDEFINED: in peace
+ * @return (void)
+ */
+static void finish_readable(Web* w, JSValue readable, JSValue error) {
+    if (!rc_can_enqueue(rc_of(rs_of(readable)->ctl)))
+        return;
+    if (js_is_undefined(error))
+        web_readable_close(w, readable);
+    else
+        web_readable_error(w, readable, error);
+}
+
+/**
+ * Stop taking writes on a stream, and fail those that wait.
+ * @param w (Web*)
+ * @param s (Stream*)
+ * @param error (JSValue)
+ * @return (void)
+ */
+static void fail_writable(Web* w, Stream* s, JSValue error) {
+    if (s->tx_over)
+        return;
+    s->tx_over = true;
+    for (size_t i = 0; i < s->writes.n; i++)
+        js_reject(w->cx, s->writes.p[i].promise, error);
+    s->writes.n = 0;
+    wc_error_if_needed(w, ws_of(s->writable)->ctl, error);
+}
+
+/**
+ * Let go of a stream that is over on both sides.
+ * @param t (Transport*)
+ * @param s (const Stream*) NULL is allowed
+ * @return (void)
+ */
+static void settle_stream(Transport* t, const Stream* s) {
+    for (size_t i = 0; s && s->rx_over && s->tx_over && !s->writes.n && i < t->streams.n; i++)
+        if (t->streams.p[i] == s) {
+            vec_remove(&t->streams, i);
+            return;
+        }
+}
+
+/**
+ * ReadableStream pull: tell the session how much script has taken.
+ * @param w (Web*)
+ * @param sv (JSValue)
+ * @param ctl (JSValue)
+ * @param u (JSValue)
+ * @return (JSValue)
+ */
+static JSValue stream_pull(Web* w, JSValue sv, JSValue ctl, JSValue u) {
+    Stream* s  = OP(sv);
+    f64 queued = MAX(0, READ_WINDOW - rc_desired(rc_of(ctl), NULL));
+    u64 taken  = s->given - MIN(s->given, (u64)queued);
+    if (taken > s->told) {
+        tell(s->t, WT_READ, s->id, taken - s->told, S(""));
+        s->told = taken;
+    }
+    return JS_UNDEFINED;
+}
+
+/**
+ * ReadableStream cancel: ask the server to stop.
+ * @param w (Web*)
+ * @param sv (JSValue)
+ * @param reason (JSValue)
+ * @param u (JSValue)
+ * @return (JSValue)
+ */
+static JSValue stream_cancel(Web* w, JSValue sv, JSValue reason, JSValue u) {
+    Stream* s  = OP(sv);
+    s->rx_over = true;
+    tell(s->t, WT_STOP, s->id, web_transport_code(w, reason), S(""));
+    settle_stream(s->t, s);
+    return JS_UNDEFINED;
+}
+
+/**
+ * WritableStream write: send the chunk; the promise waits while much is not yet out.
+ * @param w (Web*)
+ * @param sv (JSValue)
+ * @param chunk (JSValue)
+ * @param ctl (JSValue)
+ * @return (JSValue)
+ */
+static JSValue stream_write(Web* w, JSValue sv, JSValue chunk, JSValue ctl) {
+    Stream* s = OP(sv);
+    u8* p;
+    size_t n;
+    JSArrayType type;
+    bool view;
+    if (!js_buffer_bytes(chunk, &p, &n, &type, &view))
+        return js_throw_error(w->cx, JS_TYPE_ERROR, "The chunk is not a BufferSource");
+    if (s->tx_over || s->t->state != T_OPEN)
+        return js_throw(w->cx, web_transport_error(w, true, WT_NO_CODE, S("The stream is over.")));
+    if (n) {
+        tell(s->t, WT_DATA, s->id, 0, str_n((char*)p, n));
+        sends(w);
+    }
+    s->written += n;
+    if (s->written <= s->sent + WRITE_AHEAD)
+        return JS_UNDEFINED;
+    JSValue done = js_promise_new(w->cx);
+    vec_push(&s->writes, (Waiting){s->written - WRITE_AHEAD, done});
+    return done;
+}
+
+/**
+ * WritableStream close: end the sending side.
+ * @param w (Web*)
+ * @param sv (JSValue)
+ * @param a (JSValue)
+ * @param b (JSValue)
+ * @return (JSValue)
+ */
+static JSValue stream_close(Web* w, JSValue sv, JSValue a, JSValue b) {
+    Stream* s  = OP(sv);
+    s->tx_over = true;
+    tell(s->t, WT_FIN, s->id, 0, S(""));
+    settle_stream(s->t, s);
+    return JS_UNDEFINED;
+}
+
+/**
+ * WritableStream abort: reset the sending side.
+ * @param w (Web*)
+ * @param sv (JSValue)
+ * @param reason (JSValue)
+ * @param u (JSValue)
+ * @return (JSValue)
+ */
+static JSValue stream_abort(Web* w, JSValue sv, JSValue reason, JSValue u) {
+    Stream* s  = OP(sv);
+    s->tx_over = true;
+    tell(s->t, WT_RESET, s->id, web_transport_code(w, reason), S(""));
+    settle_stream(s->t, s);
+    return JS_UNDEFINED;
+}
+
+/**
+ * Make the state of a stream of a session.
+ * @param w (Web*)
+ * @param t (Transport*)
+ * @param bidi (bool)
+ * @return (Stream*)
+ */
+static Stream* stream_new(Web* w, Transport* t, bool bidi) {
+    Stream* s   = web_state_new(w, sizeof *s, stream_trace, stream_done);
+    s->t        = t;
+    s->tv       = SELF(t);
+    s->bidi     = bidi;
+    s->token    = ++t->tokens;
+    s->readable = s->writable = s->made = JS_UNDEFINED;
+    vec_push(&t->streams, s);
+    return s;
+}
+
+/**
+ * Make the streams that script sees of a stream.
+ * @param w (Web*)
+ * @param s (Stream*)
+ * @param reads (bool)
+ * @param writes (bool)
+ * @return (JSValue) the one, or the WebTransportBidirectionalStream of both
+ */
+static JSValue stream_faces(Web* w, Stream* s, bool reads, bool writes) {
+    JSValue sv = s->s.self;
+    if (reads) {
+        s->readable = web_readable(w, stream_pull, stream_cancel, sv, READ_WINDOW, true);
+        js_set_proto(w->cx, s->readable, web_proto(w, WI_WebTransportReceiveStream));
+    } else
+        s->rx_over = true;
+    if (writes) {
+        s->writable = web_writable(w, stream_write, stream_close, stream_abort, sv);
+        js_set_proto(w->cx, s->writable, web_proto(w, WI_WebTransportSendStream));
+    } else
+        s->tx_over = true;
+    if (!reads)
+        return s->writable;
+    if (!writes)
+        return s->readable;
+    Both* b     = web_obj_new(w, WI_WebTransportBidirectionalStream, sizeof *b);
+    b->readable = s->readable;
+    b->writable = s->writable;
+    return b->o.self;
+}
+
+/**
+ * Find a stream of a session by the id that the connection gave it.
+ * @param t (const Transport*)
+ * @param id (u64)
+ * @return (Stream*)
+ */
+static Stream* stream_of(const Transport* t, u64 id) {
+    for (size_t i = t->streams.n; i-- > 0;)
+        if (t->streams.p[i]->opened && t->streams.p[i]->id == id)
+            return t->streams.p[i];
+    return NULL;
+}
+
+/**
+ * The session is over: fail or end all that waits for it.
+ * @param w (Web*)
+ * @param t (Transport*)
+ * @param clean (bool) one of the two closed it
+ * @return (void)
+ */
+static void session_over(Web* w, Transport* t, bool clean) {
+    if (t->state == T_OVER)
+        return;
+    bool was        = t->state == T_OPEN;
+    t->state        = T_OVER;
+    clean           = clean && was;
+    const char* why = clean ? "The session is closed."
+                      : was ? "Connection lost."
+                            : "Opening failed.";
+    JSValue error   = web_transport_error(w, true, WT_NO_CODE, str_c(why));
+    Datagrams* d    = OP(t->datagrams);
+    for (size_t i = 0; i < t->streams.n; i++) {
+        Stream* s = t->streams.p[i];
+        if (!s->opened && !js_is_undefined(s->made))
+            js_reject(w->cx, s->made, error);
+        if (!js_is_undefined(s->readable) && !s->rx_over)
+            finish_readable(w, s->readable, error);
+        if (!js_is_undefined(s->writable))
+            fail_writable(w, s, error);
+    }
+    t->streams.n = 0;
+    finish_readable(w, t->in_uni, clean ? JS_UNDEFINED : error);
+    finish_readable(w, t->in_bidi, clean ? JS_UNDEFINED : error);
+    finish_readable(w, d->readable, clean ? JS_UNDEFINED : error);
+    wc_error_if_needed(w, ws_of(d->writable)->ctl, error);
+    if (!was)
+        js_reject(w->cx, t->ready, error);
+    if (!clean) {
+        js_reject(w->cx, t->closed, error);
+        return;
+    }
+    JSValue info = js_object(w->cx);
+    js_set(w->cx, info, S("closeCode"), js_number(t->close_code));
+    js_set(w->cx, info, S("reason"),
+           web_str(w, t->close_reason.n ? buf_str(&t->close_reason) : S("")));
+    js_resolve(w->cx, t->closed, info);
+}
+
+/**
+ * Ask the connection for the stream that a create call waits for.
+ * @param t (Transport*)
+ * @param s (const Stream*)
+ * @return (void)
+ */
+static void ask_stream(Transport* t, const Stream* s) {
+    tell(t, WT_OPEN, s->token, !s->bidi, S(""));
+}
+
+/**
+ * The connection has opened a stream that was asked for.
+ * @param w (Web*)
+ * @param t (Transport*)
+ * @param token (u64)
+ * @param id (u64)
+ * @return (void)
+ */
+static void stream_opened(Web* w, Transport* t, u64 token, u64 id) {
+    for (size_t i = 0; i < t->streams.n; i++) {
+        Stream* s = t->streams.p[i];
+        if (s->opened || s->token != token || js_is_undefined(s->made))
+            continue;
+        s->opened = true;
+        s->id     = id;
+        js_resolve(w->cx, s->made, stream_faces(w, s, s->bidi, true));
+        return;
+    }
+}
+
+/**
+ * Take a stream that the server has opened.
+ * @param w (Web*)
+ * @param t (Transport*)
+ * @param id (u64)
+ * @param uni (bool)
+ * @return (void)
+ */
+static void stream_came(Web* w, Transport* t, u64 id, bool uni) {
+    JSValue in = uni ? t->in_uni : t->in_bidi;
+    if (web_readable_desired(in) < -INCOMING_MOST || !rc_can_enqueue(rc_of(rs_of(in)->ctl))) {
+        tell(t, WT_STOP, id, 0, S(""));
+        if (!uni)
+            tell(t, WT_RESET, id, 0, S(""));
+        return;
+    }
+    Stream* s = stream_new(w, t, !uni);
+    s->opened = true;
+    s->id     = id;
+    give(w, in, stream_faces(w, s, true, !uni));
+}
+
+/**
+ * Take a datagram; the oldest goes when script is far behind.
+ * @param w (Web*)
+ * @param t (Transport*)
+ * @param data (Str)
+ * @return (void)
+ */
+static void datagram_came(Web* w, Transport* t, Str data) {
+    Datagrams* d = OP(t->datagrams);
+    Queue* q     = &rc_of(rs_of(d->readable)->ctl)->q;
+    if (queue_n(q) >= DATAGRAMS_MOST)
+        queue_take(q);
+    give(w, d->readable, web_u8(w, data));
+}
+
+/**
+ * Do what one message of the session says.
+ * @param w (Web*)
+ * @param t (Transport*)
+ * @param m (const WtMsg*)
+ * @return (void)
+ */
+static void heard(Web* w, Transport* t, const WtMsg* m) {
+    Stream* s = m->kind >= WT_DATA && m->kind <= WT_WRITTEN ? stream_of(t, m->id) : NULL;
+    switch (m->kind) {
+    case WT_READY:
+        t->state        = T_OPEN;
+        t->max_datagram = (u32)m->n;
+        js_resolve(w->cx, t->ready, JS_UNDEFINED);
+        for (size_t i = 0; i < t->streams.n; i++)
+            ask_stream(t, t->streams.p[i]);
+        break;
+    case WT_OPENED:
+        stream_opened(w, t, m->id, m->n);
+        break;
+    case WT_INCOMING:
+        stream_came(w, t, m->id, m->n != 0);
+        break;
+    case WT_DATA:
+        if (s && !s->rx_over) {
+            s->given += m->data.n;
+            give(w, s->readable, web_u8(w, m->data));
+        }
+        break;
+    case WT_FIN:
+    case WT_RESET:
+        if (s && !s->rx_over) {
+            s->rx_over = true;
+            finish_readable(w, s->readable,
+                            m->kind == WT_FIN
+                                ? JS_UNDEFINED
+                                : web_transport_error(w, false, m->n, S("The stream was reset.")));
+        }
+        break;
+    case WT_STOP:
+        if (s)
+            fail_writable(w, s,
+                          web_transport_error(w, false, m->n, S("The server stopped reading.")));
+        break;
+    case WT_WRITTEN:
+        if (!s)
+            break;
+        s->sent += m->n;
+        while (s->writes.n && s->writes.p[0].until <= s->sent) {
+            js_resolve(w->cx, s->writes.p[0].promise, JS_UNDEFINED);
+            vec_remove(&s->writes, 0);
+        }
+        break;
+    case WT_DATAGRAM:
+        datagram_came(w, t, m->data);
+        break;
+    case WT_CLOSE:
+        t->close_code     = (u32)m->id;
+        t->close_reason.n = 0;
+        buf_puts(&t->close_reason, m->data);
+        break;
+    case WT_DRAIN:
+        js_resolve(w->cx, t->draining, JS_UNDEFINED);
+        break;
+    default:
+        break;
+    }
+    settle_stream(t, s);
+}
+
+/**
+ * Connection callback: the request was accepted; the session is ready once its limits are known.
+ * @param ud (void*)
+ * @param protocol (Str)
+ * @param extensions (Str)
+ * @return (void)
+ */
+static void on_open(void* ud, Str protocol, Str extensions) {}
+
+/**
+ * Connection callback: a message of the session.
+ * @param ud (void*)
+ * @param data (Str)
+ * @param binary (bool)
+ * @return (void)
+ */
+static void on_message(void* ud, Str data, bool binary) {
+    Transport* t = ud;
+    Web* w       = t->op.w;
+    WtMsg m;
+    if (t->state == T_OVER || !wt_get(data, &m))
+        return;
+    web_enter(w);
+    heard(w, t, &m);
+    web_leave(w);
+}
+
+/**
+ * Connection callback: nothing to do, the close that follows says it.
+ * @param ud (void*)
+ * @return (void)
+ */
+static void on_error(void* ud) {}
+
+/**
+ * Connection callback: the session is gone.
+ * @param ud (void*)
+ * @param code (int)
+ * @param reason (Str)
+ * @param clean (bool)
+ * @return (void)
+ */
+static void on_closed(void* ud, int code, Str reason, bool clean) {
+    Transport* t = ud;
+    Web* w       = t->op.w;
+    JSValue self = SELF(t);
+    web_enter(w);
+    web_op_remove(&t->op);
+    session_over(w, t, clean);
+    if (t->s)
+        sock_free(t->s);
+    t->s = NULL;
+    web_leave(w);
+    HOLD(self);
+}
+
+/**
+ * Task: fail a session that could not be asked for.
+ * @param w (Web*)
+ * @param v (JSValue)
+ * @param ud (void*)
+ * @return (void)
+ */
+static void refused(Web* w, JSValue v, void* ud) {
+    Transport* t = OP(v);
+    if (t->op.at)
+        on_closed(t, 1006, S(""), false);
+}
+
+/**
+ * End the session because the global goes away; no events.
+ * @param op (WebOp*)
+ * @return (void)
+ */
+static void kill(WebOp* op) {
+    Transport* t = (Transport*)((char*)op - offsetof(Transport, op));
+    if (t->s)
+        sock_free(t->s);
+    t->s     = NULL;
+    t->state = T_OVER;
+}
+
+/**
+ * ReadableStream cancel of the incoming streams and datagrams: what comes is dropped.
+ * @param w (Web*)
+ * @param d (JSValue)
+ * @param reason (JSValue)
+ * @param u (JSValue)
+ * @return (JSValue)
+ */
+static JSValue drop_incoming(Web* w, JSValue d, JSValue reason, JSValue u) { return JS_UNDEFINED; }
+
+/**
+ * WritableStream write of the datagrams: send one, unless it is too long for the path.
+ * @param w (Web*)
+ * @param tv (JSValue)
+ * @param chunk (JSValue)
+ * @param ctl (JSValue)
+ * @return (JSValue)
+ */
+static JSValue datagram_write(Web* w, JSValue tv, JSValue chunk, JSValue ctl) {
+    Transport* t = web_unwrap(tv, WI_WebTransport);
+    u8* p;
+    size_t n;
+    JSArrayType type;
+    bool view;
+    if (!js_buffer_bytes(chunk, &p, &n, &type, &view))
+        return js_throw_error(w->cx, JS_TYPE_ERROR, "The chunk is not a BufferSource");
+    if (n <= t->max_datagram) {
+        tell(t, WT_DATAGRAM, 0, 0, n ? str_n((char*)p, n) : S(""));
+        sends(w);
+    }
+    return JS_UNDEFINED;
+}
+
+/**
+ * Make a stream on which datagrams are written.
+ * @param w (Web*)
+ * @param tv (JSValue) the session
+ * @return (JSValue)
+ */
+static JSValue datagram_writable(Web* w, JSValue tv) {
+    return web_writable(w, datagram_write, NULL, NULL, tv);
+}
+
+WEB_CTOR(WebTransport) {
+    Web* me = w->w;
+    Url u;
+    if (!web_url_parse(me, w->a[0].s, &u))
+        return web_fail(w, "SyntaxError", "The URL '" STR_FMT "' is invalid.", STR_ARG(w->a[0].s));
+    const char* why = !str_eq(u.scheme, S("https")) ? "The URL's scheme must be 'https'."
+                      : u.has_fragment              ? "The URL contains a fragment identifier."
+                                                    : NULL;
+    bool hashes     = w->a[1].dict[WD_WebTransportOptions_serverCertificateHashes].seq.n;
+    Transport* t    = why || hashes ? NULL : web_obj_new_ctor(w, sizeof *t);
+    if (!t) {
+        url_free(&u);
+        if (why)
+            return web_fail(w, "SyntaxError", "%s", why);
+        return hashes
+                   ? web_fail(w, "NotSupportedError", "serverCertificateHashes is not supported.")
+                   : JS_EXCEPTION;
+    }
+    JSValue v    = SELF(t);
+    t->ready     = quiet_promise(me);
+    t->closed    = quiet_promise(me);
+    t->draining  = quiet_promise(me);
+    t->in_uni    = web_readable(me, NULL, drop_incoming, v, 1, false);
+    t->in_bidi   = web_readable(me, NULL, drop_incoming, v, 1, false);
+    Datagrams* d = web_obj_new(me, WI_WebTransportDatagramDuplexStream, sizeof *d);
+    t->datagrams = d->o.self;
+    d->tv        = v;
+    d->readable  = web_readable(me, NULL, drop_incoming, v, 1, false);
+    d->writable  = datagram_writable(me, v);
+    Buf o        = {0};
+    web_origin(me, &o);
+    web_op_add(me, &t->op, v, kill);
+    WsCallbacks cb = {t, on_open, on_message, on_closed, on_error};
+    if (me->worker)
+        web_worker_breaches(me, S(""), u.href);
+    t->s = sock_open(me, me->worker ? web_worker_rules(me->worker) : NULL, u.href, NULL, 0,
+                     buf_str(&o), &cb, true);
+    if (!t->s)
+        web_post_task(me, refused, v, NULL, 0);
+    url_free(&u);
+    buf_free(&o);
+    return v;
+}
+
+WEB_GET(WebTransport, ready) { return TRANSPORT->ready; }
+
+WEB_GET(WebTransport, closed) { return TRANSPORT->closed; }
+
+WEB_GET(WebTransport, draining) { return TRANSPORT->draining; }
+
+WEB_GET(WebTransport, datagrams) { return TRANSPORT->datagrams; }
+
+WEB_GET(WebTransport, incomingUnidirectionalStreams) { return TRANSPORT->in_uni; }
+
+WEB_GET(WebTransport, incomingBidirectionalStreams) { return TRANSPORT->in_bidi; }
+
+WEB_GET(WebTransport, reliability) {
+    return web_str(w->w,
+                   TRANSPORT->state == T_CONNECTING ? S("pending") : S("supports-unreliable"));
+}
+
+WEB_GET(WebTransport, congestionControl) { return web_str(w->w, S("default")); }
+
+WEB_GET(WebTransport, protocol) { return web_str(w->w, S("")); }
+
+WEB_OP(WebTransport, close) {
+    Transport* t = TRANSPORT;
+    if (t->state == T_OVER)
+        return JS_UNDEFINED;
+    const WVal* info  = w->a[0].dict;
+    const WVal* code  = &info[WD_WebTransportCloseInfo_closeCode];
+    const WVal* why   = &info[WD_WebTransportCloseInfo_reason];
+    Str reason        = why->s.n ? str_sub(why->s, 0, REASON_MOST) : S("");
+    t->close_code     = code->u;
+    t->close_reason.n = 0;
+    buf_puts(&t->close_reason, reason);
+    if (t->state == T_OPEN) {
+        tell(t, WT_CLOSE, t->close_code, 0, reason);
+        session_over(w->w, t, true);
+        return JS_UNDEFINED;
+    }
+    session_over(w->w, t, false);
+    if (t->s)
+        sock_free(t->s);
+    t->s = NULL;
+    web_op_remove(&t->op);
+    return JS_UNDEFINED;
+}
+
+/**
+ * Return a promise of a new stream of a session.
+ * @param w (WCall*)
+ * @param bidi (bool)
+ * @return (JSValue)
+ */
+static JSValue create(WCall* w, bool bidi) {
+    Transport* t = TRANSPORT;
+    if (t->state == T_OVER)
+        return web_fail(w, "InvalidStateError", "The session is closed.");
+    Stream* s    = stream_new(w->w, t, bidi);
+    JSValue made = js_promise_new(w->cx);
+    s->made      = made;
+    ask_stream(t, s);
+    return made;
+}
+
+WEB_OP(WebTransport, createBidirectionalStream) { return create(w, true); }
+
+WEB_OP(WebTransport, createUnidirectionalStream) { return create(w, false); }
+
+#define DATAGRAMS ((Datagrams*)w->self)
+
+WEB_GET(WebTransportDatagramDuplexStream, readable) { return DATAGRAMS->readable; }
+
+WEB_GET(WebTransportDatagramDuplexStream, writable) { return DATAGRAMS->writable; }
+
+WEB_GET(WebTransportDatagramDuplexStream, maxDatagramSize) {
+    return js_number(((Transport*)web_unwrap(DATAGRAMS->tv, WI_WebTransport))->max_datagram);
+}
+
+WEB_OP(WebTransportDatagramDuplexStream, createWritable) {
+    return datagram_writable(w->w, DATAGRAMS->tv);
+}
+
+WEB_GET(WebTransportBidirectionalStream, readable) { return ((Both*)w->self)->readable; }
+
+WEB_GET(WebTransportBidirectionalStream, writable) { return ((Both*)w->self)->writable; }
