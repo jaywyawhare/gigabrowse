@@ -26,4 +26,6 @@ typedef struct PrinterOps {
 } PrinterOps;
 
 const PrinterOps* printer_system(void);
+bool printer_letter(void);
+void printers_free(PrinterList* l);
 #endif

@@ -62,6 +62,7 @@ Script commands include `nav`, `idle`, `rest`, `shot`, `size`, `dark`, `key`, `t
 | `linux_quick.c`, `linux_open.c`, `release_linux.c` | quick window key (X11 and the Wayland portal), second start, default browser and crash places |
 | `media_linux.c`, `services_linux.c` | video and sound; notifications, camera, microphone, and location when GeoClue2 is there |
 | `nowplaying_linux.c` | media keys and the desktop player, as MPRIS on the session bus |
+| `spell_linux.c`, `printer_linux.c` | spelling with Enchant or Hunspell; printers through CUPS, when those libraries are present |
 
 - `BROWSER_DISPLAY=wayland|x11` chooses the server.
 - In tests set `DBUS_SESSION_BUS_ADDRESS` to a private or missing bus.
@@ -88,6 +89,7 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 - Passwords stay in the profile, sealed with a key of the Android Keystore.
 - Without the SDK license, an NDK can be built from AOSP sources (`DL/port-ndk/android-ndk-aosp`: sysroot headers of bionic, frameworks/native, libnativehelper, liblog; system image libraries; clang, lld).
 - Built as an APK; not tried on a real phone. Earlier container runs had no SELinux, no syscall filter, no graphics chip.
+- Spelling and printers stay refused: the phone has neither a system checker nor CUPS.
 
 ## Windows
 
@@ -114,7 +116,7 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 | Video and sound | Linux: PulseAudio or ALSA, software VP8 and AV1, VA-API for H.264 and HEVC, when those system libraries are present. Windows: none | `media_linux.c`, `media_none.c` |
 | Video small window | Linux: X11 or Wayland, when a desktop window is there. Windows: none | `pip_linux.c`, `pip_none.c` |
 | Camera, microphone, location, notifications | Linux: V4L2, Pulse or ALSA, GeoClue2, desktop notifications. Windows: refused | `services_linux.c`, `services.c` |
-| Spelling, printers | none (PDF saving works) | `printer_none.c` |
+| Spelling, printers | Linux: Enchant or Hunspell, and CUPS, when those libraries are present. Windows: none (PDF saving works) | `spell_linux.c`, `printer_linux.c`, `printer_none.c` |
 | Media keys | Linux: MPRIS on the session bus. Windows and Android: none | `nowplaying_linux.c`, `nowplaying_none.c` |
 | Calls, recording | not offered (macOS only) | `names_none.c`, `sock_none.c` |
 | Security keys (USB) | Linux: `hidraw`, untried with a real key. Windows: none | `hid_linux.c`, `hid_none.c` |

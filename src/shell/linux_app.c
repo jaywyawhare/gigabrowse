@@ -541,6 +541,7 @@ int plat_run(void) {
     }
     app.own_frame = true;
     plat_media_init();
+    spell_linux_start();
     media_set_silent(drive_file != NULL);
     if (g_screen) {
         portal_start();

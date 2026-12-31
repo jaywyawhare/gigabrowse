@@ -78,6 +78,20 @@ void print_wish_read(PrintWish* p, Str s) {
 static const PrinterOps* other_ops;
 
 /**
+ * Tell whether the paper of the user's country is US Letter.
+ * @return (bool)
+ */
+bool printer_letter(void) {
+    static const char* const lands[] = {"-US", "-CA", "-MX", "-PH", "-CO", "-VE", "-CL"};
+    char here[64];
+    os_locale(here, sizeof here);
+    for (size_t i = 0; i < ARRAY_LEN(lands); i++)
+        if (strstr(here, lands[i]))
+            return true;
+    return false;
+}
+
+/**
  * Return the printing calls to go through.
  * @return (const PrinterOps*)
  */
@@ -95,7 +109,7 @@ void print_set_ops(const PrinterOps* ops) { other_ops = ops; }
  * @param l (PrinterList*)
  * @return (void)
  */
-static void printers_free(PrinterList* l) {
+void printers_free(PrinterList* l) {
     for (int i = 0; i < l->n; i++) {
         free(l->p[i].id);
         free(l->p[i].name);

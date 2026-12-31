@@ -221,6 +221,7 @@ int portal_choose(PWin* p, const AskFile* f, const char* name, Str accept, void 
 bool portal_show_file(const char* path);
 bool portal_quick_grab(const struct QuickKey* k);
 
+void spell_linux_start(void);
 bool xkb_start(void);
 bool xkb_keymap(const char* text, size_t n);
 void xkb_mods(u32 depressed, u32 latched, u32 locked, u32 group);
