@@ -153,6 +153,34 @@ static bool disk_file(const char* path, Buf* out) {
 }
 
 /**
+ * Check what the two profiles may do: the browser's, and that of its children.
+ * @param profile (Str)
+ * @return (void)
+ */
+static void check_narrow(Str profile) {
+    const ptrdiff_t at = str_find(profile, S("profile " APP_PROGRAM "-child "));
+    CHECK(at > 0);
+    if (at <= 0)
+        return;
+    const Str main_one = str_sub(profile, 0, (size_t)at);
+    const Str child    = str_sub(profile, (size_t)at, profile.n);
+    CHECK(has(main_one, "mediate_deleted") && has(child, "mediate_deleted"));
+    CHECK(has(main_one, "capability sys_admin,"));
+    CHECK(!has(main_one, "@{HOME}/** P") && !has(main_one, "mount,"));
+    CHECK(!has(main_one, "  ptrace,") && !has(child, "ptrace"));
+    CHECK(has(main_one, "deny @{HOME}/{bin,.local/bin}/"));
+    CHECK(has(main_one, "deny @{HOME}/.config/{autostart,"));
+    CHECK(has(main_one, "deny @{HOME}/.{*rc,bash*,profile,"));
+    CHECK(has(main_one, "deny @{HOME}/.ssh/id_"));
+    CHECK(has(main_one, "/usr/share/poppler"));
+    static const char* const gone[] = {"sys_chroot", "setuid",   "setgid",    "sys_nice",
+                                       "net_bind",   "  mount,", "umount,\n", "/tmp/"};
+    for (size_t i = 0; i < ARRAY_LEN(gone); i++)
+        CHECK(!has(child, gone[i]));
+    CHECK(has(child, "/etc/glvnd"));
+}
+
+/**
  * Check the AppArmor profile that a package carries.
  * @param profile (Str)
  * @return (void)
@@ -178,6 +206,7 @@ static void check_profile(Str profile) {
     CHECK(has(profile, "/etc/cups"));
     CHECK(has(profile, "/run/cups"));
     CHECK(has(profile, "/var/run/cups"));
+    check_narrow(profile);
 }
 
 /**
