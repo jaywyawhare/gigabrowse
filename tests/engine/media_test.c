@@ -469,6 +469,12 @@ static void test_system_keys(void) {
              "1"));
     page_media_do(p, (AvDo)(AV_TOGGLE | AV_BY_KEY), 0);
     CHECK(is(later(p, "return v.paused + ' ' + got.length"), "true 0"));
+    page_media_do(p, AV_VOLUME, 0.4);
+    page_media_do(p, AV_RATE, 1.5);
+    page_media_do(p, AV_LOOP, 1);
+    CHECK(is(later(p, "return [v.volume, v.playbackRate, v.loop].join()"), "0.4,1.5,true"));
+    page_media_do(p, AV_RATE, 0);
+    CHECK(is(later(p, "return v.paused + ' ' + v.playbackRate"), "true 1.5"));
     page_free(p);
 }
 

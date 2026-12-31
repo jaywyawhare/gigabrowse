@@ -1251,16 +1251,32 @@ static JSValue set_rate(WCall* w, bool deflt) {
                         "The provided playback rate (%g) is not in the supported playback range.",
                         v);
     Media* m = MEDIA;
-    f64* p   = deflt ? &m->def_rate : &m->rate;
-    if (*p != v) {
-        *p = v;
+    if (!deflt)
+        av_rate(m, v);
+    else if (m->def_rate != v) {
+        m->def_rate = v;
         av_soon(m, "ratechange");
-        if (m->p)
-            media_player_rate(m->p, m->rate, m->pitch);
-        if (!m->paused)
-            av_poke(m, 0);
     }
     return JS_UNDEFINED;
+}
+
+/**
+ * Set how fast it plays; a rate the element would refuse is left alone.
+ * @param m (Media*)
+ * @param v (f64)
+ * @return (void)
+ */
+void av_rate(Media* m, f64 v) {
+    if (v != 0 && (fabs(v) < 0.0625 || fabs(v) > 16))
+        return;
+    if (m->rate == v)
+        return;
+    m->rate = v;
+    av_soon(m, "ratechange");
+    if (m->p)
+        media_player_rate(m->p, m->rate, m->pitch);
+    if (!m->paused)
+        av_poke(m, 0);
 }
 
 WEB_GET(HTMLMediaElement, playbackRate) { return js_number(MEDIA->rate); }

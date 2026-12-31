@@ -16,7 +16,8 @@ enum { WORDS_MOST = 500, PIP_SIDE = 960, PIP_SIDE_MOST = 4096, PIP_ACT_MS = 1000
     X(ended)                                                                                       \
     X(waiting)                                                                                     \
     X(muted)                                                                                       \
-    X(failed) X(locked) X(started) X(audible) X(live) X(next) X(previous) X(pip) X(may_pip) X(again)
+    X(failed)                                                                                      \
+    X(locked) X(started) X(audible) X(live) X(next) X(previous) X(pip) X(may_pip) X(again) X(loop)
 
 /**
  * PageHost.media in a renderer: tell the browser what the page plays now.

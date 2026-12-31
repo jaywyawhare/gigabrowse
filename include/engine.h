@@ -581,7 +581,7 @@ typedef struct AvInfo {
     Str title, artist, album;
     bool next, previous;
     u8 captions;
-    bool again;
+    bool again, loop;
 } AvInfo;
 
 /**
@@ -607,6 +607,8 @@ typedef enum {
     AV_PREVIOUS,
     AV_CAPTIONS,
     AV_STOP,
+    AV_RATE,
+    AV_LOOP,
     AV_BY_KEY = 64
 } AvDo;
 

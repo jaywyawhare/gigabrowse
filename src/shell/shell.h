@@ -1141,10 +1141,12 @@ struct Win {
 
     bool selecting;
     u32 sel_a, sel_b;
+
     struct {
         bool on;
         int drag;
     } grips;
+
     bool touching;
     Geom g;
     u32 dirty;
@@ -2230,8 +2232,8 @@ void player_do(Tab* t, Element* e, AvDo what, f64 v);
 typedef struct NowPlaying {
     Str title, artist, album;
     f64 time, duration;
-    f64 rate;
-    bool playing, next, previous, live;
+    f64 rate, volume;
+    bool playing, next, previous, live, loop, muted;
 } NowPlaying;
 
 void playing_report(void);

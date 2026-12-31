@@ -93,6 +93,7 @@ void av_play(Media* m);
 void av_pause(Media* m);
 void av_start(Media* m);
 void av_volume(Media* m, f64 v, bool muted);
+void av_rate(Media* m, f64 v);
 void av_seek(Media* m, f64 t);
 bool av_may_sound(const Media* m);
 void av_show(Media* m);

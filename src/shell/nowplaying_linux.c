@@ -9,6 +9,7 @@
 #define PLAY_PATH "/org/mpris/MediaPlayer2"
 #define PLAY_ROOT "org.mpris.MediaPlayer2"
 #define PLAY_PLAYER "org.mpris.MediaPlayer2.Player"
+#define PLAY_LIST "org.mpris.MediaPlayer2.TrackList"
 #define PLAY_PROPS "org.freedesktop.DBus.Properties"
 #define PLAY_TRACK "/org/mpris/MediaPlayer2/track/1"
 #define PLAY_NONE "/org/mpris/MediaPlayer2/TrackList/NoTrack"
@@ -26,48 +27,50 @@ static struct {
     char title[TEXT_MAX], artist[TEXT_MAX], album[TEXT_MAX];
 } g_play = {.fd = -1};
 
+#define RO(name, type) "<property name=\"" name "\" type=\"" type "\" access=\"read\"/>"
+#define RW(name, type) "<property name=\"" name "\" type=\"" type "\" access=\"readwrite\"/>"
+#define BARE(name) "<method name=\"" name "\"/>"
+#define IN(type) "<arg type=\"" type "\" direction=\"in\"/>"
+#define OUT(type) "<arg type=\"" type "\" direction=\"out\"/>"
+#define ONE(name, args) "<method name=\"" name "\">" args "</method>"
+#define TELLS(name, args) "<signal name=\"" name "\">" args "</signal>"
+#define ARG(type) "<arg type=\"" type "\"/>"
+#define FACE(name) "<interface name=\"org." name "\">"
+
 static const char introspect[] =
     "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" "
     "\"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">"
-    "<node><interface name=\"org.mpris.MediaPlayer2\">"
-    "<method name=\"Raise\"/><method name=\"Quit\"/>"
-    "<property name=\"CanQuit\" type=\"b\" access=\"read\"/>"
-    "<property name=\"CanRaise\" type=\"b\" access=\"read\"/>"
-    "<property name=\"HasTrackList\" type=\"b\" access=\"read\"/>"
-    "<property name=\"Identity\" type=\"s\" access=\"read\"/>"
-    "<property name=\"DesktopEntry\" type=\"s\" access=\"read\"/>"
-    "<property name=\"SupportedUriSchemes\" type=\"as\" access=\"read\"/>"
-    "<property name=\"SupportedMimeTypes\" type=\"as\" access=\"read\"/>"
-    "</interface><interface name=\"org.mpris.MediaPlayer2.Player\">"
-    "<method name=\"Next\"/><method name=\"Previous\"/><method name=\"Pause\"/>"
-    "<method name=\"PlayPause\"/><method name=\"Stop\"/><method name=\"Play\"/>"
-    "<method name=\"Seek\"><arg type=\"x\" direction=\"in\"/></method>"
-    "<method name=\"SetPosition\"><arg type=\"o\" direction=\"in\"/>"
-    "<arg type=\"x\" direction=\"in\"/></method>"
-    "<method name=\"OpenUri\"><arg type=\"s\" direction=\"in\"/></method>"
-    "<signal name=\"Seeked\"><arg type=\"x\"/></signal>"
-    "<property name=\"PlaybackStatus\" type=\"s\" access=\"read\"/>"
-    "<property name=\"Rate\" type=\"d\" access=\"read\"/>"
-    "<property name=\"Metadata\" type=\"a{sv}\" access=\"read\"/>"
-    "<property name=\"Position\" type=\"x\" access=\"read\"/>"
-    "<property name=\"MinimumRate\" type=\"d\" access=\"read\"/>"
-    "<property name=\"MaximumRate\" type=\"d\" access=\"read\"/>"
-    "<property name=\"CanGoNext\" type=\"b\" access=\"read\"/>"
-    "<property name=\"CanGoPrevious\" type=\"b\" access=\"read\"/>"
-    "<property name=\"CanPlay\" type=\"b\" access=\"read\"/>"
-    "<property name=\"CanPause\" type=\"b\" access=\"read\"/>"
-    "<property name=\"CanSeek\" type=\"b\" access=\"read\"/>"
-    "<property name=\"CanControl\" type=\"b\" access=\"read\"/>"
-    "</interface><interface name=\"org.freedesktop.DBus.Properties\">"
-    "<method name=\"Get\"><arg type=\"s\" direction=\"in\"/><arg type=\"s\" direction=\"in\"/>"
-    "<arg type=\"v\" direction=\"out\"/></method>"
-    "<method name=\"GetAll\"><arg type=\"s\" direction=\"in\"/>"
-    "<arg type=\"a{sv}\" direction=\"out\"/></method>"
-    "<method name=\"Set\"><arg type=\"s\" direction=\"in\"/><arg type=\"s\" direction=\"in\"/>"
-    "<arg type=\"v\" direction=\"in\"/></method>"
-    "</interface><interface name=\"org.freedesktop.DBus.Introspectable\">"
-    "<method name=\"Introspect\"><arg type=\"s\" direction=\"out\"/></method>"
-    "</interface></node>";
+    "<node>" FACE("mpris.MediaPlayer2") BARE("Raise") BARE("Quit") RO("CanQuit", "b") RO(
+        "CanRaise", "b") RO("HasTrackList", "b") RO("Identity", "s") RO("DesktopEntry", "s")
+        RO("SupportedUriSchemes", "as") RO("SupportedMimeTypes", "as") "</interface>" FACE(
+            "mpris.MediaPlayer2.Player") BARE("Next") BARE("Previous") BARE("Pause")
+            BARE("PlayPause") BARE("Stop") BARE("Play") ONE("Seek", IN("x")) ONE(
+                "SetPosition", IN("o") IN("x")) ONE("OpenUri", IN("s")) TELLS("Seeked", ARG("x"))
+                RO("PlaybackStatus", "s") RW("LoopStatus", "s") RW("Rate", "d") RO(
+                    "Metadata", "a{sv}") RW("Volume", "d") RO("Position", "x")
+                    RO("MinimumRate", "d") RO("MaximumRate", "d") RO("CanGoNext", "b") RO(
+                        "CanGoPrevious", "b")
+                        RO("CanPlay", "b") RO("CanPause", "b") RO("CanSeek", "b") RO(
+                            "CanControl", "b") "</interface>" FACE("mpris.MediaPlayer2.TrackList")
+                            ONE("GetTracksMetadata", IN("ao") OUT("aa{sv}")) ONE(
+                                "AddTrack",
+                                IN("s")
+                                    IN("o")
+                                        IN("b")) ONE("RemoveTrack",
+                                                     IN("o")) ONE("GoTo", IN("o"))
+                                TELLS("TrackListReplaced", ARG("ao") ARG("o")) TELLS(
+                                    "TrackAdded",
+                                    ARG("a{sv}") ARG("o")) TELLS("TrackRemoved", ARG("o"))
+                                    TELLS("TrackMetadataChanged", ARG("o") ARG("a{sv}")) RO(
+                                        "Tracks",
+                                        "ao") RO("CanEditTracks",
+                                                 "b") "</interface>" FACE("freedesktop.DBus."
+                                                                          "Properties")
+                                        ONE("Get", IN("s") IN("s")
+                                                       OUT("v")) ONE("GetAll", IN("s") OUT("a{sv}"))
+                                            ONE("Set", IN("s") IN("s") IN("v")) "</interface>" FACE(
+                                                "freedesktop.DBus.Introspectable")
+                                                ONE("Introspect", OUT("s")) "</interface></node>";
 
 /**
  * Copy a text that libdbus may take.
@@ -201,13 +204,33 @@ static bool root_property(const char* name, DBusIter* out) {
     if (!strcmp(name, "CanQuit") || !strcmp(name, "CanRaise"))
         put_var_bool(out, true);
     else if (!strcmp(name, "HasTrackList"))
-        put_var_bool(out, false);
+        put_var_bool(out, true);
     else if (!strcmp(name, "Identity"))
         put_var_text(out, APP_NAME);
     else if (!strcmp(name, "DesktopEntry"))
         put_var_text(out, APP_ID);
     else if (!strcmp(name, "SupportedUriSchemes") || !strcmp(name, "SupportedMimeTypes"))
         put_var_list(out, NULL);
+    else
+        return false;
+    return true;
+}
+
+/**
+ * Write whether a control of the player is offered.
+ * @param name (const char*)
+ * @param out (DBusIter*)
+ * @return (bool) false when there is none of that name
+ */
+static bool player_can(const char* name, DBusIter* out) {
+    if (!strcmp(name, "CanGoNext"))
+        put_var_bool(out, g_play.have && playing_key_on(KEY_OF_NEXT, &g_play.n));
+    else if (!strcmp(name, "CanGoPrevious"))
+        put_var_bool(out, g_play.have && playing_key_on(KEY_OF_PREVIOUS, &g_play.n));
+    else if (!strcmp(name, "CanPlay") || !strcmp(name, "CanPause") || !strcmp(name, "CanControl"))
+        put_var_bool(out, g_play.have);
+    else if (!strcmp(name, "CanSeek"))
+        put_var_bool(out, g_play.have && playing_key_on(KEY_OF_SEEK, &g_play.n));
     else
         return false;
     return true;
@@ -221,16 +244,24 @@ static bool root_property(const char* name, DBusIter* out) {
  */
 static bool player_property(const char* name, DBusIter* out) {
     const char* status = !g_play.have ? "Stopped" : g_play.n.playing ? "Playing" : "Paused";
-    f64 rate           = g_play.have && g_play.n.playing ? g_play.n.rate : 0;
-    f64 one            = 1;
-    i64 pos            = at_us();
+    const char* loop   = g_play.have && g_play.n.loop ? "Track" : "None";
+    f64 rate           = g_play.have && g_play.n.rate > 0 ? g_play.n.rate : 1;
+    f64 volume         = !g_play.have || g_play.n.muted ? 0 : g_play.n.volume;
+    f64 least = 0.0625, most = 16;
+    i64 pos = at_us();
     DBusIter v, list;
     if (!strcmp(name, "PlaybackStatus"))
         put_var_text(out, status);
+    else if (!strcmp(name, "LoopStatus"))
+        put_var_text(out, loop);
     else if (!strcmp(name, "Rate"))
         put_var(out, T_DOUBLE, &rate);
-    else if (!strcmp(name, "MinimumRate") || !strcmp(name, "MaximumRate"))
-        put_var(out, T_DOUBLE, &one);
+    else if (!strcmp(name, "Volume"))
+        put_var(out, T_DOUBLE, &volume);
+    else if (!strcmp(name, "MinimumRate"))
+        put_var(out, T_DOUBLE, &least);
+    else if (!strcmp(name, "MaximumRate"))
+        put_var(out, T_DOUBLE, &most);
     else if (!strcmp(name, "Position"))
         put_var(out, 'x', &pos);
     else if (!strcmp(name, "Metadata")) {
@@ -239,14 +270,38 @@ static bool player_property(const char* name, DBusIter* out) {
         put_metadata(&list);
         g_dbus.message_iter_close_container(&v, &list);
         g_dbus.message_iter_close_container(out, &v);
-    } else if (!strcmp(name, "CanGoNext"))
-        put_var_bool(out, g_play.have && playing_key_on(KEY_OF_NEXT, &g_play.n));
-    else if (!strcmp(name, "CanGoPrevious"))
-        put_var_bool(out, g_play.have && playing_key_on(KEY_OF_PREVIOUS, &g_play.n));
-    else if (!strcmp(name, "CanPlay") || !strcmp(name, "CanPause") || !strcmp(name, "CanControl"))
-        put_var_bool(out, g_play.have);
-    else if (!strcmp(name, "CanSeek"))
-        put_var_bool(out, g_play.have && playing_key_on(KEY_OF_SEEK, &g_play.n));
+    } else
+        return player_can(name, out);
+    return true;
+}
+
+/**
+ * Write the identifiers of the tracks that are known.
+ * @param it (DBusIter*) an array of object paths
+ * @return (void)
+ */
+static void put_track_ids(DBusIter* it) {
+    const char* track = PLAY_TRACK;
+    if (g_play.have)
+        put_basic(it, T_PATH, &track);
+}
+
+/**
+ * Write one property of the track list.
+ * @param name (const char*)
+ * @param out (DBusIter*)
+ * @return (bool) false when there is none of that name
+ */
+static bool list_property(const char* name, DBusIter* out) {
+    DBusIter v, list;
+    if (!strcmp(name, "Tracks")) {
+        g_dbus.message_iter_open_container(out, T_VARIANT, "ao", &v);
+        g_dbus.message_iter_open_container(&v, T_ARRAY, "o", &list);
+        put_track_ids(&list);
+        g_dbus.message_iter_close_container(&v, &list);
+        g_dbus.message_iter_close_container(out, &v);
+    } else if (!strcmp(name, "CanEditTracks"))
+        put_var_bool(out, false);
     else
         return false;
     return true;
@@ -264,6 +319,8 @@ static bool property(const char* face, const char* name, DBusIter* out) {
         return root_property(name, out);
     if (!strcmp(face, PLAY_PLAYER))
         return player_property(name, out);
+    if (!strcmp(face, PLAY_LIST))
+        return list_property(name, out);
     return false;
 }
 
@@ -278,12 +335,18 @@ static bool properties_all(const char* face, DBusIter* out) {
                                          "Identity",          "DesktopEntry", "SupportedUriSchemes",
                                          "SupportedMimeTypes"};
     static const char* const player[] = {
-        "PlaybackStatus", "Rate",          "Metadata", "Position", "MinimumRate", "MaximumRate",
-        "CanGoNext",      "CanGoPrevious", "CanPlay",  "CanPause", "CanSeek",     "CanControl"};
-    const char* const* names = !strcmp(face, PLAY_ROOT)     ? root
-                               : !strcmp(face, PLAY_PLAYER) ? player
-                                                            : NULL;
-    size_t n = names == root ? ARRAY_LEN(root) : names == player ? ARRAY_LEN(player) : 0;
+        "PlaybackStatus", "LoopStatus",  "Rate",        "Metadata",  "Volume",
+        "Position",       "MinimumRate", "MaximumRate", "CanGoNext", "CanGoPrevious",
+        "CanPlay",        "CanPause",    "CanSeek",     "CanControl"};
+    static const char* const tracks[] = {"Tracks", "CanEditTracks"};
+    const char* const* names          = !strcmp(face, PLAY_ROOT)     ? root
+                                        : !strcmp(face, PLAY_PLAYER) ? player
+                                        : !strcmp(face, PLAY_LIST)   ? tracks
+                                                                     : NULL;
+    size_t n                          = names == root     ? ARRAY_LEN(root)
+                                        : names == player ? ARRAY_LEN(player)
+                                        : names == tracks ? ARRAY_LEN(tracks)
+                                                          : 0;
     DBusIter list, pair;
     if (!names)
         return false;
@@ -350,6 +413,95 @@ static bool take_i64(DBusIter* it, i64* out) {
 }
 
 /**
+ * Read a number and go on.
+ * @param it (DBusIter*)
+ * @param out (f64*)
+ * @return (bool)
+ */
+static bool take_f64(DBusIter* it, f64* out) {
+    if (bus_unwrap(it) != T_DOUBLE)
+        return false;
+    g_dbus.message_iter_get_basic(it, out);
+    g_dbus.message_iter_next(it);
+    return true;
+}
+
+/**
+ * Set a property of the player that it can change.
+ * @param name (const char*)
+ * @param in (DBusIter*)
+ * @return (bool)
+ */
+static bool player_set(const char* name, DBusIter* in) {
+    f64 v = 0;
+    if (!g_play.have)
+        return false;
+    if (!strcmp(name, "Volume") && take_f64(in, &v)) {
+        playing_command(AV_VOLUME, v < 0 ? 0 : v);
+        return true;
+    }
+    if (!strcmp(name, "Rate") && take_f64(in, &v)) {
+        if (v == 0)
+            playing_key(KEY_OF_PAUSE, 0);
+        else
+            playing_command(AV_RATE, v);
+        return true;
+    }
+    if (!strcmp(name, "LoopStatus") && bus_unwrap(in) == T_STRING) {
+        const char* s = bus_get_text(in);
+        if (!strcmp(s, "None") || !strcmp(s, "Track")) {
+            playing_command(AV_LOOP, !strcmp(s, "Track"));
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Write metadata of one track that was asked for.
+ * @param out (DBusIter*) an array of a{sv}
+ * @param id (const char*)
+ * @return (void)
+ */
+static void put_track_meta(DBusIter* out, const char* id) {
+    DBusIter map;
+    const char* track = id;
+    g_dbus.message_iter_open_container(out, T_ARRAY, "{sv}", &map);
+    if (g_play.have && !strcmp(id, PLAY_TRACK))
+        put_metadata(&map);
+    else
+        bus_put_option(&map, "mpris:trackid", T_PATH, &track);
+    g_dbus.message_iter_close_container(out, &map);
+}
+
+/**
+ * Do what a method of the track list asks.
+ * @param call (const char*)
+ * @param in (DBusIter*)
+ * @param out (DBusIter*)
+ * @return (bool)
+ */
+static bool tracks_call(const char* call, DBusIter* in, DBusIter* out) {
+    DBusIter ids, maps;
+    if (!strcmp(call, "GoTo"))
+        return g_play.have;
+    if (!strcmp(call, "AddTrack") || !strcmp(call, "RemoveTrack"))
+        return false;
+    if (strcmp(call, "GetTracksMetadata") || g_dbus.message_iter_get_arg_type(in) != T_ARRAY)
+        return false;
+    g_dbus.message_iter_recurse(in, &ids);
+    g_dbus.message_iter_open_container(out, T_ARRAY, "a{sv}", &maps);
+    while (g_dbus.message_iter_get_arg_type(&ids) == T_PATH) {
+        const char* id = "";
+        g_dbus.message_iter_get_basic(&ids, &id);
+        put_track_meta(&maps, id);
+        g_dbus.message_iter_next(&ids);
+    }
+    g_dbus.message_iter_close_container(out, &maps);
+    return true;
+}
+
+/**
  * Do what a method of the player asks.
  * @param call (const char*)
  * @param in (DBusIter*)
@@ -400,7 +552,44 @@ static bool props_call(const char* call, DBusIter* in, DBusIter* out) {
     const char* name = bus_get_text(in);
     if (!strcmp(call, "Get"))
         return property(face, name, out);
+    if (!strcmp(call, "Set") && !strcmp(face, PLAY_PLAYER))
+        return player_set(name, in);
     return false;
+}
+
+/**
+ * Fill a reply for a call on the player object.
+ * @param m (DBusMessage*)
+ * @return (DBusMessage*) NULL when the call is unknown
+ */
+static DBusMessage* answer_play(DBusMessage* m) {
+    const char *face = g_dbus.message_get_interface(m), *call = g_dbus.message_get_member(m);
+    DBusIter in, out;
+    DBusMessage* reply = g_dbus.message_new_method_return(m);
+    bool ok            = true;
+    g_dbus.message_iter_init(m, &in);
+    g_dbus.message_iter_init_append(reply, &out);
+    if (face && !strcmp(face, "org.freedesktop.DBus.Introspectable") && !strcmp(call, "Introspect"))
+        bus_put_text(&out, introspect);
+    else if (face && !strcmp(face, PLAY_PROPS))
+        ok = props_call(call, &in, &out);
+    else if ((!face || !strcmp(face, PLAY_ROOT)) &&
+             (!strcmp(call, "Raise") || !strcmp(call, "Quit"))) {
+        if (!strcmp(call, "Raise") && app_front())
+            plat_window_raise(app_front());
+        else if (!strcmp(call, "Quit"))
+            plat_quit();
+    } else if (!face || !strcmp(face, PLAY_PLAYER))
+        ok = player_call(call, &in);
+    else if (!strcmp(face, PLAY_LIST))
+        ok = tracks_call(call, &in, &out);
+    else
+        ok = false;
+    if (!ok) {
+        g_dbus.message_unref(reply);
+        return NULL;
+    }
+    return reply;
 }
 
 /**
@@ -409,35 +598,10 @@ static bool props_call(const char* call, DBusIter* in, DBusIter* out) {
  * @return (void)
  */
 static void answer(DBusMessage* m) {
-    const char *path = g_dbus.message_get_path(m), *face = g_dbus.message_get_interface(m),
-               *call = g_dbus.message_get_member(m);
-    DBusIter in, out;
+    const char* path   = g_dbus.message_get_path(m);
     DBusMessage* reply = NULL;
-    bool ok            = path && !strcmp(path, PLAY_PATH) && call;
-    g_dbus.message_iter_init(m, &in);
-    if (ok) {
-        reply = g_dbus.message_new_method_return(m);
-        g_dbus.message_iter_init_append(reply, &out);
-        if (face && !strcmp(face, "org.freedesktop.DBus.Introspectable") &&
-            !strcmp(call, "Introspect"))
-            bus_put_text(&out, introspect);
-        else if (face && !strcmp(face, PLAY_PROPS))
-            ok = props_call(call, &in, &out);
-        else if ((!face || !strcmp(face, PLAY_ROOT)) &&
-                 (!strcmp(call, "Raise") || !strcmp(call, "Quit"))) {
-            if (!strcmp(call, "Raise") && app_front())
-                plat_window_raise(app_front());
-            else if (!strcmp(call, "Quit"))
-                plat_quit();
-        } else if (!face || !strcmp(face, PLAY_PLAYER))
-            ok = player_call(call, &in);
-        else
-            ok = false;
-        if (!ok) {
-            g_dbus.message_unref(reply);
-            reply = NULL;
-        }
-    }
+    if (path && !strcmp(path, PLAY_PATH) && g_dbus.message_get_member(m))
+        reply = answer_play(m);
     if (!reply)
         reply = g_dbus.message_new_error(m,
                                          path && path[0] && strcmp(path, PLAY_PATH)
@@ -488,6 +652,26 @@ void plat_playing_init(void) {
 }
 
 /**
+ * Tell those who listen that the track list is as it is now.
+ * @return (void)
+ */
+static void tracks_replaced(void) {
+    DBusMessage* m;
+    DBusIter it, ids;
+    const char* cur = g_play.have ? PLAY_TRACK : PLAY_NONE;
+    if (!g_play.c)
+        return;
+    m = g_dbus.message_new_signal(PLAY_PATH, PLAY_LIST, "TrackListReplaced");
+    g_dbus.message_iter_init_append(m, &it);
+    g_dbus.message_iter_open_container(&it, T_ARRAY, "o", &ids);
+    put_track_ids(&ids);
+    g_dbus.message_iter_close_container(&it, &ids);
+    put_basic(&it, T_PATH, &cur);
+    g_dbus.connection_send(g_play.c, m, NULL);
+    g_dbus.message_unref(m);
+}
+
+/**
  * Show what plays, or that nothing does.
  * @param n (const NowPlaying*) NULL: nothing
  * @return (void)
@@ -505,6 +689,8 @@ void plat_playing(const NowPlaying* n) {
         g_play.n.title = g_play.n.artist = g_play.n.album = (Str){0};
     }
     changed(PLAY_PLAYER);
+    changed(PLAY_LIST);
+    tracks_replaced();
     g_dbus.connection_flush(g_play.c);
 }
 

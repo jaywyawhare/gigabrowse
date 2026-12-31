@@ -64,8 +64,11 @@ bool playing_now(NowPlaying* out) {
                         .time     = in.time,
                         .duration = in.duration,
                         .rate     = in.rate,
+                        .volume   = in.volume,
                         .playing  = !in.paused,
                         .live     = in.live,
+                        .loop     = in.loop,
+                        .muted    = in.muted,
                         .next     = in.next,
                         .previous = in.previous};
     return true;
@@ -89,7 +92,8 @@ void playing_report(void) {
     const f64 now     = now_ms();
     const f64 expects = told.n.time + (told.n.playing ? (now - told.at) / 1000 * told.n.rate : 0);
     if (told.tab == t && told.names == names && told.n.playing == n.playing &&
-        told.n.rate == n.rate && told.n.next == n.next && told.n.previous == n.previous &&
+        told.n.rate == n.rate && told.n.volume == n.volume && told.n.muted == n.muted &&
+        told.n.loop == n.loop && told.n.next == n.next && told.n.previous == n.previous &&
         told.n.live == n.live && (told.n.duration == n.duration) && fabs(expects - n.time) < 1.5)
         return;
     told.tab     = t;

@@ -461,6 +461,7 @@ bool web_av_info(Element* e, AvInfo* out) {
                                .pip      = js_is_object(m->pip),
                                .may_pip  = av_pip_allowed(m),
                                .live     = m->duration == INFINITY && !m->unsaid,
+                               .loop     = el_has(e, A_loop),
                                .time     = av_time(m),
                                .duration = m->duration,
                                .volume   = m->volume,
@@ -570,6 +571,48 @@ bool web_session_key(Web* w, AvDo* what, f64 v, bool paused) {
 }
 
 /**
+ * Set the rate, or pause when it is asked to stand still.
+ * @param m (Media*)
+ * @param v (f64)
+ * @return (void)
+ */
+static void do_rate(Media* m, f64 v) {
+    if (v == 0)
+        av_pause(m);
+    else
+        av_rate(m, v);
+}
+
+/**
+ * Turn looping of the element on or off.
+ * @param m (Media*)
+ * @param v (f64)
+ * @return (void)
+ */
+static void do_loop(Media* m, f64 v) {
+    Element* el = av_el(m);
+    if (v > 0)
+        el_set(el, A_loop, S(""));
+    else
+        el_remove_attr(el, A_loop);
+    av_changed(m);
+}
+
+/**
+ * Enter or leave the small window as asked.
+ * @param m (Media*)
+ * @param v (f64) below 0: the other state
+ * @return (void)
+ */
+static void do_pip(Media* m, f64 v) {
+    const bool on = js_is_object(m->pip), want = v < 0 ? !on : v > 0;
+    if (want && !on && av_pip_allowed(m))
+        pip_enter(m);
+    else if (!want)
+        av_pip_leave(m);
+}
+
+/**
  * Let a player do what the user has asked for.
  * @param e (Element*)
  * @param what (AvDo)
@@ -599,17 +642,18 @@ void web_av_do(Element* e, AvDo what, f64 v) {
     case AV_VOLUME:
         av_volume(m, CLAMP(v, 0, 1), false);
         break;
+    case AV_RATE:
+        do_rate(m, v);
+        break;
+    case AV_LOOP:
+        do_loop(m, v);
+        break;
     case AV_MUTE:
         av_volume(m, m->volume > 0 ? m->volume : 0.5, v < 0 ? !m->muted : v > 0);
         break;
-    case AV_PIP: {
-        const bool on = js_is_object(m->pip), want = v < 0 ? !on : v > 0;
-        if (want && !on && av_pip_allowed(m))
-            pip_enter(m);
-        else if (!want)
-            av_pip_leave(m);
+    case AV_PIP:
+        do_pip(m, v);
         break;
-    }
     case AV_FULLSCREEN:
         web_fullscreen_toggle(w, e);
         break;

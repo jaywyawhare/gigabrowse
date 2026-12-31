@@ -1940,6 +1940,12 @@ void web_av_do(Element* e, AvDo what, f64 v) {
         av->paused = true;
     else if (what == AV_SEEK || what == AV_SKIP)
         av->time = CLAMP(what == AV_SEEK ? v : av->time + v, 0, av->duration);
+    else if (what == AV_VOLUME)
+        av->volume = CLAMP(v, 0, 1);
+    else if (what == AV_RATE && v != 0)
+        av->rate = v;
+    else if (what == AV_LOOP)
+        av->loop = v > 0;
     else if (what == AV_PIP && av->pip != (v < 0 ? !av->pip : v > 0)) {
         av->pip       = !av->pip;
         Surface* s    = av->pip ? surface_new(64, 36) : NULL;
