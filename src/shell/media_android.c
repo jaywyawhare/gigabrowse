@@ -5,9 +5,11 @@
 #include "shell.h"
 #include <aaudio/AAudio.h>
 #include <dlfcn.h>
+#include <media/NdkImageReader.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 #include <pthread.h>
+#include <unistd.h>
 
 typedef struct Bits {
     const u8* p;
@@ -32,6 +34,7 @@ static struct {
 static struct {
     void* lib;
     AMediaCodec* (*by_type)(const char*);
+    AMediaCodec* (*by_name)(const char*);
     media_status_t (*configure)(AMediaCodec*, const AMediaFormat*, ANativeWindow*, AMediaCrypto*,
                                 uint32_t);
     media_status_t (*start)(AMediaCodec*);
@@ -53,6 +56,20 @@ static struct {
     void (*fmt_set_buf)(AMediaFormat*, const char*, const void*, size_t);
     bool ready;
 } g_mc;
+
+static struct {
+    media_status_t (*make)(int32_t, int32_t, int32_t, int32_t, AImageReader**);
+    void (*drop)(AImageReader*);
+    media_status_t (*window)(AImageReader*, ANativeWindow**);
+    media_status_t (*next)(AImageReader*, AImage**);
+    void (*image_drop)(AImage*);
+    media_status_t (*width)(const AImage*, int32_t*);
+    media_status_t (*height)(const AImage*, int32_t*);
+    media_status_t (*pix_stride)(const AImage*, int, int32_t*);
+    media_status_t (*row_stride)(const AImage*, int, int32_t*);
+    media_status_t (*plane)(const AImage*, int, uint8_t**, int*);
+    bool ready;
+} g_im;
 
 typedef const void* SlId;
 typedef u32 SlResult;
@@ -123,6 +140,8 @@ typedef struct SoftVideo {
     void* ud;
     SbVideo* soft;
     AMediaCodec* codec;
+    AImageReader* reader;
+    bool surface;
     int w, h, stride, slice, color, nal_len;
     u8 sps[512], pps[256], vps[256];
     size_t sps_n, pps_n, vps_n;
@@ -283,15 +302,32 @@ static const char* mime_of(MediaCodec c) {
 }
 
 /**
+ * Make a decoder of a codec, by type or by a software name.
+ * @param c (MediaCodec)
+ * @param soft (bool)
+ * @return (AMediaCodec*)
+ */
+static AMediaCodec* make_codec(MediaCodec c, bool soft) {
+    const char* mime = mime_of(c);
+    if (!g_mc.ready || !mime)
+        return NULL;
+    if (!soft)
+        return g_mc.by_type(mime);
+    if (c != CODEC_VP9 || !g_mc.by_name)
+        return NULL;
+    AMediaCodec* d = g_mc.by_name("c2.android.vp9.decoder");
+    return d ? d : g_mc.by_name("OMX.google.vp9.decoder");
+}
+
+/**
  * Tell whether MediaCodec can make a decoder for a codec.
  * @param c (MediaCodec)
  * @return (bool)
  */
 static bool codec_has(MediaCodec c) {
-    const char* mime = mime_of(c);
-    if (!g_mc.ready || !mime)
-        return false;
-    AMediaCodec* d = g_mc.by_type(mime);
+    AMediaCodec* d = make_codec(c, false);
+    if (!d && c == CODEC_VP9)
+        d = make_codec(c, true);
     if (!d)
         return false;
     g_mc.drop(d);
@@ -310,6 +346,75 @@ static bool can(MediaCodec c) {
 }
 
 /**
+ * Write a VP9 vpcC box for a stream that came without one.
+ * @param out (Buf*)
+ * @return (void)
+ */
+static void vp9_csd(Buf* out) {
+    const u8 box[12] = {1, 0, 0, 0, 0, 41, (u8)(8 << 4 | 1 << 1), 1, 1, 1, 0, 0};
+    buf_put(out, box, sizeof box);
+}
+
+/**
+ * Convert a YUV 4:2:0 picture with separate planes to BGRA.
+ * @param y (const u8*)
+ * @param u (const u8*)
+ * @param v (const u8*)
+ * @param w (int)
+ * @param h (int)
+ * @param ys (int)
+ * @param us (int)
+ * @param vs (int)
+ * @param up (int)
+ * @param vp (int)
+ * @return (Surface*)
+ */
+static Surface* yuv_planes(const u8* y, const u8* u, const u8* v, int w, int h, int ys, int us,
+                           int vs, int up, int vp) {
+    Surface* s = surface_new(w, h);
+    if (!s || !y || !u || !v)
+        return s;
+    if (ys < w)
+        ys = w;
+    if (up < 1)
+        up = 1;
+    if (vp < 1)
+        vp = 1;
+    for (int row = 0; row < h; row++)
+        for (int col = 0; col < w; col++) {
+            const int Y = y[row * ys + col] - 16;
+            const int U = u[(row / 2) * us + (col / 2) * up] - 128;
+            const int V = v[(row / 2) * vs + (col / 2) * vp] - 128;
+            const int C = 298 * Y;
+            int r = (C + 409 * V + 128) >> 8, g = (C - 100 * U - 208 * V + 128) >> 8,
+                b = (C + 516 * U + 128) >> 8;
+            s->px[row * s->stride + col] = 0xff000000u | (u32)CLAMP(r, 0, 255) << 16 |
+                                           (u32)CLAMP(g, 0, 255) << 8 | (u32)CLAMP(b, 0, 255);
+        }
+    return s;
+}
+
+/**
+ * Turn one AImage of YUV 4:2:0 into a BGRA surface.
+ * @param im (AImage*)
+ * @return (Surface*)
+ */
+static Surface* yuv_image(AImage* im) {
+    uint8_t *y = NULL, *u = NULL, *v = NULL;
+    int yn = 0, un = 0, vn = 0;
+    int32_t w = 0, h = 0, ys = 0, us = 0, vs = 0, up = 1, vp = 1;
+    if (!g_im.ready || g_im.width(im, &w) || g_im.height(im, &h) || w < 1 || h < 1)
+        return NULL;
+    if (g_im.plane(im, 0, &y, &yn) || g_im.plane(im, 1, &u, &un) || g_im.plane(im, 2, &v, &vn))
+        return NULL;
+    if (g_im.row_stride(im, 0, &ys) || g_im.row_stride(im, 1, &us) || g_im.row_stride(im, 2, &vs))
+        return NULL;
+    g_im.pix_stride(im, 1, &up);
+    g_im.pix_stride(im, 2, &vp);
+    return yuv_planes(y, u, v, w, h, ys, us, vs, up, vp);
+}
+
+/**
  * Convert a decoded YUV picture to BGRA.
  * @param src (const u8*)
  * @param w (int)
@@ -320,36 +425,18 @@ static bool can(MediaCodec c) {
  * @return (Surface*)
  */
 static Surface* yuv_surface(const u8* src, int w, int h, int stride, int slice, int color) {
-    Surface* s = surface_new(w, h);
-    if (!s || !src)
-        return s;
     if (stride < w)
         stride = w;
     if (slice < h)
         slice = h;
+    if (!src)
+        return surface_new(w, h);
     const u8* y  = src;
-    const u8* u  = src + stride * slice;
-    const u8* v  = u + (stride / 2) * (slice / 2);
-    const bool nv = color == 21 || color == 0x7f420888 || color == 39;
-    for (int row = 0; row < h; row++)
-        for (int col = 0; col < w; col++) {
-            const int Y = y[row * stride + col] - 16;
-            int U, V;
-            if (nv) {
-                const u8* uv = src + stride * slice + (row / 2) * stride + (col & ~1);
-                U            = uv[0] - 128;
-                V            = uv[1] - 128;
-            } else {
-                U = u[(row / 2) * (stride / 2) + col / 2] - 128;
-                V = v[(row / 2) * (stride / 2) + col / 2] - 128;
-            }
-            const int C = 298 * Y;
-            int r = (C + 409 * V + 128) >> 8, g = (C - 100 * U - 208 * V + 128) >> 8,
-                b = (C + 516 * U + 128) >> 8;
-            s->px[row * s->stride + col] = 0xff000000u | (u32)CLAMP(r, 0, 255) << 16 |
-                                           (u32)CLAMP(g, 0, 255) << 8 | (u32)CLAMP(b, 0, 255);
-        }
-    return s;
+    const u8* uv = src + stride * slice;
+    if (color == 21 || color == 0x7f420888 || color == 39)
+        return yuv_planes(y, uv, uv + 1, w, h, stride, stride, stride, 2, 2);
+    return yuv_planes(y, uv, uv + (stride / 2) * (slice / 2), w, h, stride, stride / 2, stride / 2,
+                      1, 1);
 }
 
 /**
@@ -389,16 +476,127 @@ static bool take_picture(SoftVideo* v, bool show, f64 pts, f64 dur) {
     }
     if (ix < 0)
         return false;
+    const int fw = v->fmt->w > 0 ? v->fmt->w : v->w;
+    const int fh = v->fmt->h > 0 ? v->fmt->h : v->h;
+    if (v->surface) {
+        g_mc.release(v->codec, (size_t)ix, true);
+        AImage* im = NULL;
+        for (int i = 0; i < 40; i++) {
+            if (!g_im.next(v->reader, &im))
+                break;
+            im = NULL;
+            usleep(1000);
+        }
+        if (im) {
+            if (show) {
+                Surface* s    = yuv_image(im);
+                MediaFrame* f = media_frame_make(s, fw, fh, pts, dur);
+                v->out(v->ud, f);
+            }
+            g_im.image_drop(im);
+        }
+        return true;
+    }
     size_t n     = 0;
     uint8_t* buf = g_mc.out_buf(v->codec, (size_t)ix, &n);
     if (show && buf && info.size > 0) {
         Surface* s    = yuv_surface(buf + info.offset, v->w, v->h, v->stride, v->slice, v->color);
-        const int fw  = v->fmt->w > 0 ? v->fmt->w : v->w;
-        const int fh  = v->fmt->h > 0 ? v->fmt->h : v->h;
         MediaFrame* f = media_frame_make(s, fw, fh, pts, dur);
         v->out(v->ud, f);
     }
     g_mc.release(v->codec, (size_t)ix, false);
+    return true;
+}
+
+/**
+ * Stop and free the MediaCodec of a video, and its image reader.
+ * @param v (SoftVideo*)
+ * @return (void)
+ */
+static void drop_codec(SoftVideo* v) {
+    if (v->codec) {
+        if (v->started)
+            g_mc.stop(v->codec);
+        g_mc.drop(v->codec);
+        v->codec = NULL;
+    }
+    if (v->reader && g_im.drop) {
+        g_im.drop(v->reader);
+        v->reader = NULL;
+    }
+    v->started = false;
+    v->surface = false;
+}
+
+/**
+ * Fill a format and start one decoder, to a buffer or to an image reader.
+ * @param v (SoftVideo*)
+ * @param window (ANativeWindow*)
+ * @return (bool)
+ */
+static bool configure_video(SoftVideo* v, ANativeWindow* window) {
+    const char* mime = mime_of(v->fmt->codec);
+    AMediaFormat* f  = g_mc.fmt_new();
+    g_mc.fmt_set_str(f, "mime", mime);
+    g_mc.fmt_set_i32(f, "width", v->fmt->w);
+    g_mc.fmt_set_i32(f, "height", v->fmt->h);
+    if (!window)
+        g_mc.fmt_set_i32(f, "color-format", 0x7f420888);
+    Buf csd0 = {0}, csd1 = {0};
+    if (v->sps_n) {
+        media_put_annexb(&csd0, str_n((char*)v->sps, v->sps_n));
+        g_mc.fmt_set_buf(f, "csd-0", csd0.p, csd0.n);
+    } else if (v->fmt->codec == CODEC_VP9) {
+        if (v->fmt->config.n)
+            g_mc.fmt_set_buf(f, "csd-0", v->fmt->config.p, v->fmt->config.n);
+        else {
+            vp9_csd(&csd0);
+            g_mc.fmt_set_buf(f, "csd-0", csd0.p, csd0.n);
+        }
+    } else if (v->fmt->config.n)
+        g_mc.fmt_set_buf(f, "csd-0", v->fmt->config.p, v->fmt->config.n);
+    if (v->pps_n) {
+        media_put_annexb(&csd1, str_n((char*)v->pps, v->pps_n));
+        g_mc.fmt_set_buf(f, "csd-1", csd1.p, csd1.n);
+    }
+    const bool ok = !g_mc.configure(v->codec, f, window, NULL, 0) && !g_mc.start(v->codec);
+    g_mc.fmt_drop(f);
+    buf_free(&csd0);
+    buf_free(&csd1);
+    return ok;
+}
+
+/**
+ * Start one decoder, to a buffer or to an image reader.
+ * @param v (SoftVideo*)
+ * @param soft (bool)
+ * @param surface (bool)
+ * @return (bool)
+ */
+static bool start_with(SoftVideo* v, bool soft, bool surface) {
+    ANativeWindow* window = NULL;
+    drop_codec(v);
+    v->codec = make_codec(v->fmt->codec, soft);
+    if (!v->codec)
+        return false;
+    if (surface) {
+        if (!g_im.ready || g_im.make(v->fmt->w, v->fmt->h, 0x23, 4, &v->reader) ||
+            g_im.window(v->reader, &window) || !window) {
+            drop_codec(v);
+            return false;
+        }
+    }
+    if (!configure_video(v, window)) {
+        drop_codec(v);
+        return false;
+    }
+    v->started = true;
+    v->surface = surface;
+    v->w       = v->fmt->w;
+    v->h       = v->fmt->h;
+    v->stride  = v->w;
+    v->slice   = v->h;
+    v->color   = 21;
     return true;
 }
 
@@ -408,35 +606,9 @@ static bool take_picture(SoftVideo* v, bool show, f64 pts, f64 dur) {
  * @return (bool)
  */
 static bool start_video(SoftVideo* v) {
-    const char* mime = mime_of(v->fmt->codec);
-    v->codec         = mime ? g_mc.by_type(mime) : NULL;
-    if (!v->codec)
-        return false;
-    AMediaFormat* f = g_mc.fmt_new();
-    g_mc.fmt_set_str(f, "mime", mime);
-    g_mc.fmt_set_i32(f, "width", v->fmt->w);
-    g_mc.fmt_set_i32(f, "height", v->fmt->h);
-    Buf csd0 = {0}, csd1 = {0};
-    if (v->sps_n) {
-        media_put_annexb(&csd0, str_n((char*)v->sps, v->sps_n));
-        g_mc.fmt_set_buf(f, "csd-0", csd0.p, csd0.n);
-    } else if (v->fmt->config.n)
-        g_mc.fmt_set_buf(f, "csd-0", v->fmt->config.p, v->fmt->config.n);
-    if (v->pps_n) {
-        media_put_annexb(&csd1, str_n((char*)v->pps, v->pps_n));
-        g_mc.fmt_set_buf(f, "csd-1", csd1.p, csd1.n);
-    }
-    const bool ok = !g_mc.configure(v->codec, f, NULL, NULL, 0) && !g_mc.start(v->codec);
-    g_mc.fmt_drop(f);
-    buf_free(&csd0);
-    buf_free(&csd1);
-    v->started = ok;
-    v->w       = v->fmt->w;
-    v->h       = v->fmt->h;
-    v->stride  = v->w;
-    v->slice   = v->h;
-    v->color   = 21;
-    return ok;
+    if (start_with(v, false, false) || start_with(v, false, true))
+        return true;
+    return v->fmt->codec == CODEC_VP9 && (start_with(v, true, false) || start_with(v, true, true));
 }
 
 /**
@@ -465,11 +637,16 @@ static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* 
             v->soft = decoder_video_open(f->codec == CODEC_VP8 ? IMAGE_VP8 : IMAGE_AV1);
         else {
             media_format_unref(v->fmt);
-            if (v->codec)
-                g_mc.drop(v->codec);
+            drop_codec(v);
             free(v);
             return NULL;
         }
+    }
+    if (!v->soft && !v->started) {
+        media_format_unref(v->fmt);
+        drop_codec(v);
+        free(v);
+        return NULL;
     }
     return v;
 }
@@ -534,11 +711,7 @@ static void video_wait(void* dec) { UNUSED(dec); }
  */
 static void video_close(void* dec) {
     SoftVideo* v = dec;
-    if (v->codec) {
-        if (v->started)
-            g_mc.stop(v->codec);
-        g_mc.drop(v->codec);
-    }
+    drop_codec(v);
     decoder_video_close(v->soft);
     media_format_unref(v->fmt);
     free(v);
@@ -801,6 +974,7 @@ static void load_android(void) {
                                      "AAudioStream_getXRunCount",
                                      NULL};
     static const char* const mc[] = {"AMediaCodec_createDecoderByType",
+                                     "AMediaCodec_createCodecByName",
                                      "AMediaCodec_configure",
                                      "AMediaCodec_start",
                                      "AMediaCodec_stop",
@@ -823,6 +997,20 @@ static void load_android(void) {
     g_aa.lib   = media_dlopen("libaaudio.so", (void**)&g_aa.create, aa);
     g_mc.lib   = media_dlopen("libmediandk.so", (void**)&g_mc.by_type, mc);
     g_mc.ready = g_mc.lib != NULL;
+    if (g_mc.lib) {
+        g_im.make       = dlsym(g_mc.lib, "AImageReader_new");
+        g_im.drop       = dlsym(g_mc.lib, "AImageReader_delete");
+        g_im.window     = dlsym(g_mc.lib, "AImageReader_getWindow");
+        g_im.next       = dlsym(g_mc.lib, "AImageReader_acquireNextImage");
+        g_im.image_drop = dlsym(g_mc.lib, "AImage_delete");
+        g_im.width      = dlsym(g_mc.lib, "AImage_getWidth");
+        g_im.height     = dlsym(g_mc.lib, "AImage_getHeight");
+        g_im.pix_stride = dlsym(g_mc.lib, "AImage_getPlanePixelStride");
+        g_im.row_stride = dlsym(g_mc.lib, "AImage_getPlaneRowStride");
+        g_im.plane      = dlsym(g_mc.lib, "AImage_getPlaneData");
+        g_im.ready = g_im.make && g_im.drop && g_im.window && g_im.next && g_im.image_drop &&
+                     g_im.width && g_im.height && g_im.pix_stride && g_im.row_stride && g_im.plane;
+    }
     g_sl.lib   = dlopen("libOpenSLES.so", RTLD_NOW | RTLD_LOCAL);
     if (g_sl.lib) {
         g_sl.create    = dlsym(g_sl.lib, "slCreateEngine");

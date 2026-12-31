@@ -84,6 +84,8 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 | `media_android.c`, `services_android.c`, `ax_android.c` | video and sound; camera, microphone, location, notifications; TalkBack. Built, untested on a phone |
 | `tools/pack_apk.c` | package and signature, no SDK tool |
 
+- VP9 uses MediaCodec (`video/x-vnd.on2.vp9`). If that decoder cannot start, the system
+  software VP9 decoder is tried; if neither starts, playback is refused. Untested on a phone.
 - Activity callbacks only leave notes; the browser has its own thread.
 - The package is signed with `build/android.pem` (made if missing, `APK_KEY=`); updates need the same key.
 - Passwords stay in the profile, sealed with a key of the Android Keystore.
