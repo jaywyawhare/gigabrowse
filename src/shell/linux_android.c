@@ -1,6 +1,7 @@
 #include "fingers.h"
 #include "java_android.h"
 #include "linux_app.h"
+#include "permit.h"
 #include "os.h"
 #include "phones.h"
 #include "release.h"
@@ -63,8 +64,9 @@ static bool started;
 
 static VEC(long) stack;
 static Fingers fingers;
-static bool caught;
+static bool caught, held_page;
 static f64 tapped = -INFINITY;
+static TouchInfo tips;
 
 static struct {
     bool on;
@@ -408,6 +410,8 @@ static void* copy_log(void* arg) {
  */
 static void* browse(void* arg) {
     os_thread_name("browser");
+    services_android();
+    ax_android_start();
     if (!(decoder_install() && demuxer_install() && pdffile_install()))
         LOGW("sandbox", "no program for children: files are decoded in this process");
     release_load();
@@ -491,6 +495,27 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* a, void* saved, size_t 
  * @return (PWin*) or NULL
  */
 static PWin* shown(void) { return stack.n ? pwin_find(vec_last(&stack)) : NULL; }
+
+/**
+ * Return the window that shows.
+ * @return (PWin*) or NULL
+ */
+PWin* android_shown(void) { return shown(); }
+
+/**
+ * Return the scale and the origin of the surface.
+ * @param dpr (f32*)
+ * @param left (int*)
+ * @param top (int*)
+ * @return (void)
+ */
+void android_view(f32* dpr, int* left, int* top) {
+    pthread_mutex_lock(&g.lock);
+    *dpr  = g.dpr;
+    *left = g.content.left;
+    *top  = g.content.top;
+    pthread_mutex_unlock(&g.lock);
+}
 
 /**
  * Give the window that shows the size of the screen, and have all of it drawn.
@@ -908,6 +933,8 @@ static void on_finger(void* ud, const FingerEvent* e) {
     static bool grabs;
     PWin* p    = ud;
     InEvent in = {.win = p->id, .x = e->x, .y = e->y, .dx = e->dx, .dy = e->dy, .t = e->t};
+    if (held_page)
+        return;
     if (e->kind == FG_TOUCH)
         caught = in_gliding(p);
     if (e->kind == FG_GRAB) {
@@ -1090,6 +1117,48 @@ static void on_change(Note* n) {
 }
 
 /**
+ * Follow one finger: tell the page, then the gesture recognizer unless the page took it.
+ * @param p (PWin*)
+ * @param n (const Note*)
+ * @param x (f32)
+ * @param y (f32)
+ * @return (void)
+ */
+static void finger_note(PWin* p, const Note* n, f32 x, f32 y) {
+    const bool first = !fingers.n;
+    const int phase  = n->code == FINGER_DOWN   ? TOUCH_START
+                       : n->code == FINGER_MOVE ? TOUCH_MOVE
+                       : n->code == FINGER_UP   ? TOUCH_END
+                                                : TOUCH_CANCEL;
+    int at           = -1;
+    for (int i = 0; i < tips.n; i++)
+        if (tips.p[i].id == n->id)
+            at = i;
+    if (phase == TOUCH_START && at < 0 && tips.n < TOUCH_MAX) {
+        tips.p[tips.n++] = (TouchPoint){.id = n->id, .x = x, .y = y};
+        at               = tips.n - 1;
+    } else if (at >= 0) {
+        tips.p[at].x = x;
+        tips.p[at].y = y;
+    }
+    tips.phase   = phase;
+    tips.changed = n->id;
+    if (win_grips(p->w, phase, x, y))
+        held_page = true;
+    else if (tips.n)
+        held_page |= win_touch(p->w, phase, n->id, x, y, &tips);
+    if (phase == TOUCH_CANCEL)
+        tips.n = 0;
+    else if (phase == TOUCH_END && at >= 0)
+        tips.p[at] = tips.p[--tips.n];
+    fingers_touch(&fingers, (FingerAct)n->code, n->id, x, y, n->t, on_finger, p);
+    if (!tips.n)
+        held_page = false;
+    if (first && n->code == FINGER_DOWN)
+        ask_page(p, x, y);
+}
+
+/**
  * Do what a note asks for.
  * @param n (Note*)
  * @return (void)
@@ -1105,12 +1174,9 @@ static void take_note(Note* n) {
     pthread_mutex_lock(&g.lock);
     const f32 x = (n->x - (f32)g.content.left) / g.dpr, y = (n->y - (f32)g.content.top) / g.dpr;
     pthread_mutex_unlock(&g.lock);
-    if (n->kind == NOTE_FINGER) {
-        const bool first = !fingers.n;
-        fingers_touch(&fingers, (FingerAct)n->code, n->id, x, y, n->t, on_finger, p);
-        if (first && n->code == FINGER_DOWN)
-            ask_page(p, x, y);
-    } else if (n->kind == NOTE_MOUSE)
+    if (n->kind == NOTE_FINGER)
+        finger_note(p, n, x, y);
+    else if (n->kind == NOTE_MOUSE)
         on_mouse(p, n, x, y);
     else if (n->kind == NOTE_KEY)
         on_key(p->id, n);
@@ -1146,6 +1212,8 @@ static bool pump(void) {
         fingers_tick(&fingers, now_ms(), on_finger, p);
         follow_dialog(p);
     }
+    services_android_pump();
+    ax_android_pump();
     return true;
 }
 
