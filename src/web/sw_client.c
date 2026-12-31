@@ -660,6 +660,11 @@ static JSValue result(Web* w, SwCmdKind kind, const SwTell* t) {
         return sw_push_object(w, t);
     case SWC_PUSH_STATE:
         return web_str(w, t->text);
+    case SWC_SYNC_TAGS:
+        v = js_array(w->cx, NULL, 0);
+        for (size_t i = 0; i < t->tags.n; i++)
+            js_array_push(w->cx, v, web_str(w, t->tags.p[i]));
+        return v;
     default:
         return JS_UNDEFINED;
     }

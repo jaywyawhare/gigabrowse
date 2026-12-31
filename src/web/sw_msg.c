@@ -238,6 +238,9 @@ void sw_tell_free(void* p) {
     vec_free(&t->regs);
     vec_free(&t->clients);
     vec_free(&t->notes);
+    for (size_t i = 0; i < t->tags.n; i++)
+        free((char*)t->tags.p[i].p);
+    vec_free(&t->tags);
     free(t->sub);
     drop((Str*[]){&t->text, &t->from.url, &t->origin}, 3);
     web_msg_free(t->msg);

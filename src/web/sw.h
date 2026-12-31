@@ -89,7 +89,10 @@ typedef enum {
     SWC_PUSH,
     SWC_PUSH_GET,
     SWC_PUSH_END,
-    SWC_PUSH_STATE
+    SWC_PUSH_STATE,
+    SWC_ROUTES,
+    SWC_SYNC,
+    SWC_SYNC_TAGS
 } SwCmdKind;
 
 typedef struct SwNote {
@@ -133,6 +136,7 @@ typedef struct SwTell {
     VEC(SwNews) regs;
     VEC(SwClientInfo) clients;
     VEC(SwNote) notes;
+    VEC(Str) tags;
     WebMsg* msg;
     SwSeen from;
     Str origin;
@@ -152,7 +156,8 @@ typedef enum {
     SWE_MESSAGE,
     SWE_PUSH,
     SWE_NOTE_CLICK,
-    SWE_NOTE_CLOSE
+    SWE_NOTE_CLOSE,
+    SWE_SYNC
 } SwEventKind;
 
 typedef struct SwEvent {
@@ -215,7 +220,7 @@ typedef struct SwVersion {
     int refs;
     SwReg* reg;
     u64 id;
-    Str url, csp;
+    Str url, csp, routes;
     bool module;
     int state;
     SwScripts* scripts;
@@ -225,6 +230,14 @@ typedef struct SwVersion {
     WorkerThread* th;
     f64 rest_at;
 } SwVersion;
+
+typedef struct SwSync {
+    Str tag;
+    u64 event;
+    f64 due;
+    int tries;
+    bool again;
+} SwSync;
 
 struct SwReg {
     SwHost* h;
@@ -241,6 +254,7 @@ struct SwReg {
     bool saved;
     SwSub* sub;
     f64 shown;
+    VEC(SwSync) syncs;
 };
 
 typedef struct SwPending {
@@ -342,6 +356,22 @@ void sw_notes_gone(SwHost* h, const SwReg* r);
 void sw_notes_copy(const SwNote* from, SwNote* to);
 bool sw_same_key(const SwReg* r, Web* w);
 void sw_give_client(WebInbox* to, u32 ticket, Web* w);
+
+bool sw_has_page(const SwReg* r, bool online);
+
+void sw_sync_cmd(SwReg* r, const SwCmd* c);
+void sw_sync_over(const SwPending* p, bool ok);
+void sw_sync_turn(SwHost* h, f64 now);
+f64 sw_sync_wake(const SwHost* h);
+void sw_sync_free(SwReg* r);
+WebEvent* sw_sync_event(Web* w, SwEvent* e);
+
+typedef enum { SW_UNROUTED, SW_TO_NETWORK, SW_TO_CACHE, SW_TO_HANDLER } SwRoute;
+
+bool sw_routes_put(WCall* w, const WVal* rules, Buf* out);
+bool sw_routes_add(SwVersion* v, Str lines);
+SwRoute sw_route(const SwVersion* v, const NetFetch* f, Arena* a, Str* cache);
+bool web_caches_route(Str dir, Str key, Str name, const NetFetch* f, SwUp* head, Buf* body);
 
 void sw_save(SwReg* r);
 void sw_unsave(const SwReg* r);

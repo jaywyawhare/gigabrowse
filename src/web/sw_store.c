@@ -16,7 +16,7 @@ enum {
 };
 
 typedef struct Saved {
-    Str key, scope, top, preload_value, url, csp, sub;
+    Str key, scope, top, preload_value, url, csp, sub, routes;
     u8 flags[8];
     f64 checked;
     u32 n;
@@ -69,7 +69,8 @@ static bool parse(Str all, Saved* s) {
     Str* parts[] = {&s->key, &s->scope, &s->top, &s->preload_value, &s->url, &s->csp, &s->sub};
     for (size_t i = 0; i < ARRAY_LEN(parts); i++)
         *parts[i] = cache_take_str(&in);
-    s->body = START + head;
+    s->routes = s->flags[5] ? cache_take_str(&in) : (Str){0};
+    s->body   = START + head;
     return !in.bad && !in.s.n && s->n && s->n <= COUNT_MAX && isfinite(s->checked) && s->key.n &&
            s->url.n && str_starts(s->scope, S("http")) &&
            s->flags[0] <= WE_ServiceWorkerUpdateViaCache_none;
@@ -128,8 +129,12 @@ void sw_save(SwReg* r) {
     sw_scripts_load(r, v);
     if (!v->scripts)
         return;
-    u8 flags[8] = {(u8)r->via, r->preload, v->module, v->fetches,
-                   v->state == WE_ServiceWorkerState_activated};
+    u8 flags[8] = {(u8)r->via,
+                   r->preload,
+                   v->module,
+                   v->fetches,
+                   v->state == WE_ServiceWorkerState_activated,
+                   v->routes.n > 0};
     u32 n       = sw_scripts_count(v->scripts);
     Buf b = {0}, body = {0}, path = {0}, sub = {0};
     buf_put(&b, MAGIC, MAGIC_N);
@@ -141,6 +146,8 @@ void sw_save(SwReg* r) {
     Str parts[] = {r->key, r->scope, r->top, r->preload_value, v->url, v->csp, buf_str(&sub)};
     for (size_t i = 0; i < ARRAY_LEN(parts); i++)
         cache_put_str(&b, parts[i].p ? parts[i] : S(""));
+    if (v->routes.n)
+        cache_put_str(&b, v->routes);
     u32 head = (u32)(b.n - START);
     memcpy(b.p + MAGIC_N, &head, 4);
     for (u32 i = 0; i < n; i++) {
@@ -226,6 +233,7 @@ static void restore(SwHost* h, const Saved* s) {
     SwVersion* v     = sw_version_new(r, s->url, s->flags[2]);
     v->csp           = sw_own(s->csp);
     v->fetches       = s->flags[3];
+    v->routes        = s->routes.n ? sw_own(s->routes) : (Str){0};
     bool active      = s->flags[4];
     sw_sub_take(r, s->sub);
     v->state = active ? WE_ServiceWorkerState_activated : WE_ServiceWorkerState_installed;
@@ -396,7 +404,7 @@ bool web_sw_read(Str bytes, WebSwFile* out) {
     Saved s;
     if (!parse(bytes, &s))
         return false;
-    *out = (WebSwFile){s.key, s.scope, s.flags[3]};
+    *out = (WebSwFile){s.key, s.scope, s.flags[3] || s.flags[5]};
     return true;
 }
 

@@ -194,6 +194,22 @@ static void preload(const SwCmd* c, SwReg* r) {
 }
 
 /**
+ * addRoutes() keeps its rules with the version that asks; the rest is about syncs.
+ * @param c (const SwCmd*)
+ * @param r (SwReg*)
+ * @param v (SwVersion*) or NULL
+ * @return (void)
+ */
+static void newer(const SwCmd* c, SwReg* r, SwVersion* v) {
+    if (c->kind != SWC_ROUTES) {
+        sw_sync_cmd(r, c);
+        return;
+    }
+    bool kept = v && sw_routes_add(v, c->a);
+    sw_reply(c, kept ? NULL : "TypeError", kept ? NULL : "The routes cannot be added.");
+}
+
+/**
  * Find registrations for a page: the one for an address, all of its origin, or the one that it can
  * wait for.
  * @param h (SwHost*)
@@ -286,6 +302,8 @@ static void command(SwHost* h, SwCmd* c) {
             sw_job_add(h, c, r);
         else if (c->kind == SWC_PRELOAD || c->kind == SWC_PRELOAD_STATE)
             preload(c, r);
+        else if (c->kind >= SWC_ROUTES)
+            newer(c, r, v);
         else if (c->kind >= SWC_PUSH)
             sw_push_cmd(h, c, r);
         else

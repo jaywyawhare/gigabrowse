@@ -1,4 +1,5 @@
 #include "fetch.h"
+#include "json.h"
 #include "regexp.h"
 #include "unicode.h"
 
@@ -23,7 +24,8 @@ static const u16 init_keys[NC + 1]      = {
     WD_URLPatternInit_search,   WD_URLPatternInit_hash,     WD_URLPatternInit_baseURL};
 
 typedef struct Comp {
-    Str pattern;
+    Str pattern, source;
+    bool icase;
     Regexp* re;
     VEC(Str) names;
     bool groups;
@@ -44,6 +46,7 @@ static void pat_free(JSRuntime* rt, void* p) {
     for (int i = 0; i < NC; i++) {
         Comp* c = &((Pat*)p)->c[i];
         free((char*)c->pattern.p);
+        free((char*)c->source.p);
         re_free(c->re);
         for (size_t k = 0; k < c->names.n; k++)
             free((char*)c->names.p[k].p);
@@ -818,6 +821,8 @@ static bool compile(WCall* w, Comp* c, Str in, int enc, char delim, char prefix,
             c->groups |= p.parts.p[i].type == P_REGEXP;
         c->pattern = (Str){str_dupz(buf_str(&str)), str.n};
         Str s      = buf_str(&re);
+        c->source  = (Str){str_dupz(s), s.n};
+        c->icase   = icase;
         u16* u     = xmalloc((utf8_to_utf16_len(s) + 1) * 2);
         c->re      = re_compile(u, utf8_to_utf16(s, u), RE_SETS | (icase ? RE_ICASE : 0), &err);
         free(u);
@@ -1365,13 +1370,20 @@ static bool compile_all(WCall* w, Pat* x, const Str* v, bool icase) {
     return true;
 }
 
-WEB_CTOR(URLPattern) {
-    const WVal* opt = &w->a[w->overload == 0 ? 2 : 1];
-    Init raw = {0}, p = {0};
-    if (!ctor_input(w, &raw))
-        return JS_EXCEPTION;
-    if (!process(w, &raw, true, &p))
-        return web_type_error(w, "Invalid baseURL '" STR_FMT "'.", STR_ARG(raw.v[C_BASE]));
+/**
+ * Give the components that were not said their defaults, and compile all of them.
+ * @param w (WCall*)
+ * @param x (Pat*)
+ * @param raw (const Init*)
+ * @param icase (bool)
+ * @return (bool) false = threw
+ */
+static bool build(WCall* w, Pat* x, const Init* raw, bool icase) {
+    Init p = {0};
+    if (!process(w, raw, true, &p)) {
+        web_type_error(w, "Invalid baseURL '" STR_FMT "'.", STR_ARG(raw->v[C_BASE]));
+        return false;
+    }
     for (int i = 0; i < NC; i++)
         if (!p.v[i].p)
             p.v[i] = S("*");
@@ -1381,12 +1393,36 @@ WEB_CTOR(URLPattern) {
         if (str_eq(p.v[C_PROTOCOL], str_c(specials[i].name)) && str_eq(p.v[C_PORT], str_c(t)))
             p.v[C_PORT] = S("");
     }
+    return compile_all(w, x, p.v, icase);
+}
+
+WEB_CTOR(URLPattern) {
+    const WVal* opt = &w->a[w->overload == 0 ? 2 : 1];
+    Init raw        = {0};
+    if (!ctor_input(w, &raw))
+        return JS_EXCEPTION;
     Pat* x = web_obj_new_ctor(w, sizeof *x);
     if (!x)
         return JS_EXCEPTION;
     JSValue v  = x->o.self;
     bool icase = opt->dict && opt->dict[WD_URLPatternOptions_ignoreCase].b;
-    return compile_all(w, x, p.v, icase) && !js_has_exception(w->cx) ? v : JS_EXCEPTION;
+    return build(w, x, &raw, icase) && !js_has_exception(w->cx) ? v : JS_EXCEPTION;
+}
+
+/**
+ * Lay out the components of a URL in the order of those of a pattern.
+ * @param u (const Url*)
+ * @param port (char[16]) room for the port
+ * @param parts (Str*) NC of them
+ * @return (void)
+ */
+static void url_parts(const Url* u, char port[16], Str* parts) {
+    port[0] = 0;
+    if (u->port >= 0)
+        snprintf(port, 16, "%d", u->port);
+    const Str all[NC] = {u->scheme,   u->username, u->password, u->host,
+                         str_c(port), u->path,     u->query,    u->fragment};
+    memcpy(parts, all, sizeof all);
 }
 
 /**
@@ -1406,11 +1442,9 @@ static bool match_url(WCall* w, Init* v) {
         url_free(&b);
     if (!ok)
         return false;
-    char port[16] = "";
-    if (u.port >= 0)
-        snprintf(port, sizeof port, "%d", u.port);
-    Str parts[NC] = {u.scheme,    u.username, u.password, u.host,
-                     str_c(port), u.path,     u.query,    u.fragment};
+    char port[16];
+    Str parts[NC];
+    url_parts(&u, port, parts);
     for (int i = 0; i < NC; i++)
         if (parts[i].n)
             v->v[i] = arena_str(&w->ar, parts[i]);
@@ -1533,4 +1567,84 @@ WEB_GET(URLPattern, hasRegExpGroups) {
         if (PAT->c[i].groups)
             return JS_TRUE;
     return JS_FALSE;
+}
+
+/**
+ * Write a URLPatternCompatible as JSON that web_pattern_fits reads.
+ * @param w (WCall*)
+ * @param in (const WVal*)
+ * @param base (Str) for what has none of its own
+ * @param out (Buf*)
+ * @return (bool) false = threw
+ */
+bool web_pattern_put(WCall* w, const WVal* in, Str base, Buf* out) {
+    Pat made = {0}, *x = in->kind == WT_IFACE ? web_unwrap(in->v, WI_URLPattern) : NULL;
+    bool text = in->kind == WT_USV || in->kind == WT_STR, ok = true;
+    if (!x) {
+        Init raw = {0};
+        x        = &made;
+        if (text)
+            ok = parse_string(w, in->s, &raw);
+        else if (in->kind == WT_DICT)
+            init_from(in->dict, &raw);
+        if (!raw.v[C_BASE].p)
+            raw.v[C_BASE] = base;
+        ok = ok && build(w, x, &raw, false) && !js_has_exception(w->cx);
+    }
+    for (int i = 0; ok && i < NC; i++)
+        if (x->c[i].groups) {
+            web_type_error(w, "A route takes no pattern with regular expressions.");
+            ok = false;
+        }
+    if (ok) {
+        buf_printf(out, "[%d", x->c[C_PATHNAME].icase);
+        for (int i = 0; i < NC; i++) {
+            buf_putc(out, ',');
+            json_quote(out, str_eq(x->c[i].pattern, S("*")) ? S("") : x->c[i].source);
+        }
+        buf_putc(out, ']');
+    }
+    pat_free(NULL, &made);
+    return ok;
+}
+
+/**
+ * Tell whether a URL matches a pattern that web_pattern_put wrote.
+ * @param p (const Json*)
+ * @param url (Str)
+ * @param stop (bool (*)(void*)) asked while matching: true gives up
+ * @param ud (void*)
+ * @return (bool)
+ */
+bool web_pattern_fits(const Json* p, Str url, bool (*stop)(void*), void* ud) {
+    Url u;
+    if (!p->child || !url_parse(url, NULL, &u))
+        return false;
+    char port[16];
+    Str parts[NC];
+    url_parts(&u, port, parts);
+    int flags     = RE_SETS | (p->child->number > 0 ? RE_ICASE : 0);
+    const Json* c = p->child->next;
+    bool ok       = true;
+    for (int i = 0; ok && i < NC; i++, c = c ? c->next : NULL) {
+        if (!c) {
+            ok = false;
+            break;
+        }
+        if (!c->text.n)
+            continue;
+        const char* err = NULL;
+        u16* e          = xmalloc((utf8_to_utf16_len(c->text) + 1) * 2);
+        u16* in         = xmalloc((utf8_to_utf16_len(parts[i]) + 1) * 2);
+        Regexp* re =
+            re_compile(e, utf8_to_utf16(c->text, e), i >= C_PATHNAME ? flags : RE_SETS, &err);
+        i32* caps = re ? xmalloc(sizeof(i32) * 2 * (size_t)re_ngroups(re)) : NULL;
+        ok        = re && re_exec(re, in, 2, utf8_to_utf16(parts[i], in), 0, caps, stop, ud) == 1;
+        free(caps);
+        re_free(re);
+        free(e);
+        free(in);
+    }
+    url_free(&u);
+    return ok;
 }

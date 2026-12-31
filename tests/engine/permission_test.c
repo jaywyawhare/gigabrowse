@@ -414,6 +414,53 @@ static void t_policy(void) {
     "return new Promise((r, x) => navigator.geolocation.getCurrentPosition("                       \
     "p => r(p.coords.latitude + ' ' + p.coords.altitude), e => r('error ' + e.code)))"
 
+#define PAYMENT                                                                                    \
+    "const r = new PaymentRequest([{supportedMethods: 'https://pay.example/a'}], {total: "         \
+    "{label: 't', amount: {currency: 'USD', value: '1.00'}}}); "
+#define REFUSED(methods, total)                                                                    \
+    "try { new PaymentRequest(" methods ", {total: {label: 't', amount: " total                    \
+    "}}); return 'made' } catch (e) { return e.name }"
+
+/**
+ * Check PaymentRequest without a handler: it says that it cannot pay, and shows nothing.
+ * @return (void)
+ */
+static void t_payment(void) {
+    reset();
+    Page* p = go(NULL, "a.localhost", "/plain");
+    CHECK_STR(later(p, PAYMENT "return [await r.canMakePayment(), r.id.length, r.shippingType, "
+                               "await r.show().catch(e => e.name)].join()"),
+              S("false,36,,SecurityError"));
+    click(p);
+    CHECK_STR(later(p, PAYMENT "return [await r.show().catch(e => e.name), await "
+                               "r.canMakePayment().catch(e => e.name), await r.abort().catch(e => "
+                               "e.name), await r.show().catch(e => e.name)].join()"),
+              S("NotSupportedError,InvalidStateError,InvalidStateError,SecurityError"));
+    CHECK_STR(later(p, REFUSED("[]", "{currency: 'USD', value: '1'}")), S("TypeError"));
+    CHECK_STR(later(p, REFUSED("[{supportedMethods: 'https://u@pay.example/'}]",
+                               "{currency: 'USD', value: '1'}")),
+              S("RangeError"));
+    CHECK_STR(
+        later(p, REFUSED("[{supportedMethods: 'basic-card'}]", "{currency: 'US', value: '1'}")),
+        S("RangeError"));
+    CHECK_STR(
+        later(p, REFUSED("[{supportedMethods: 'basic-card'}]", "{currency: 'USD', value: '-1'}")),
+        S("TypeError"));
+    CHECK_STR(
+        later(p, REFUSED("[{supportedMethods: 'basic-card'}]", "{currency: 'USD', value: '1.'}")),
+        S("TypeError"));
+    CHECK_STR(later(p, QUERY("background-sync")), S("granted"));
+    Page* f = frame(p, "b.localhost", "/plain", "");
+    CHECK_STR(
+        later(f, REFUSED("[{supportedMethods: 'basic-card'}]", "{currency: 'USD', value: '1'}")),
+        S("SecurityError"));
+    f = frame(p, "b.localhost", "/plain", "payment");
+    CHECK_STR(
+        later(f, REFUSED("[{supportedMethods: 'basic-card'}]", "{currency: 'USD', value: '1'}")),
+        S("made"));
+    page_free(p);
+}
+
 /**
  * Check positions: the question, the answer, what script gets, and that watching ends.
  * @return (void)
@@ -720,6 +767,7 @@ int main(void) {
     srv_start(routes);
     B = browser_new(&(BrowserConfig){.insecure_test_mode = true});
     t_policy();
+    t_payment();
     t_location();
     t_near();
     t_notify();

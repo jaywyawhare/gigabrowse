@@ -1,5 +1,7 @@
 #include "internal.h"
 
+#define DICT_DEPTH_MAX 64
+
 /**
  * Append the "Failed to execute 'x' on 'Y': " start of an error message.
  * @param w (WCall*)
@@ -497,6 +499,20 @@ static bool default_value(WCall* w, u8 dk, f64 num, const char* str, const WebTy
 }
 
 /**
+ * Tell whether dictionaries are nested so deeply that their objects may well go round in a circle.
+ * @param in (const struct WebInMember*)
+ * @return (bool)
+ */
+static bool too_deep(const struct WebInMember* in) {
+    int depth = 0;
+    while (in && depth < DICT_DEPTH_MAX) {
+        in = in->out;
+        depth++;
+    }
+    return in;
+}
+
+/**
  * Convert to an IDL dictionary; members sit at their WD_ indices; false: threw.
  * @param w (WCall*)
  * @param v (JSValue)
@@ -510,6 +526,10 @@ static bool conv_dict(WCall* w, JSValue v, const WebType* t, WVal* o, const char
     bool absent      = js_is_nullish(v);
     if (!absent && !js_is_object(v)) {
         web_type_error(w, "The provided value is not of type '%s'.", d->name);
+        return false;
+    }
+    if (too_deep(w->in)) {
+        web_range_error(w, "The dictionary is nested too deeply.");
         return false;
     }
     WVal* m = arena_array(&w->ar, WVal, d->n + 1);

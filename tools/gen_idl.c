@@ -711,7 +711,8 @@ static const char* const handler_specs[] = {"html",
                                             "gamepad",
                                             "service-workers",
                                             "notifications",
-                                            "push-api"};
+                                            "push-api",
+                                            "background-sync"};
 #define IDL_DIR "third_party/wpt/interfaces/"
 
 static const char before[] = "enum ImageOrientation { \"from-image\", \"flipY\", \"none\" };";

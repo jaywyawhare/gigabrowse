@@ -191,6 +191,23 @@ WEB_OP(ExtendableEvent, waitUntil) {
     return JS_UNDEFINED;
 }
 
+WEB_OP(InstallEvent, addRoutes) {
+    SwRun* r = run_here(w);
+    if (!r)
+        return web_fail(w, "InvalidStateError", "The event handler is already finished.");
+    Buf b = {0};
+    if (!sw_routes_put(w, &w->a[0], &b)) {
+        buf_free(&b);
+        return JS_EXCEPTION;
+    }
+    SwCmd* c  = sw_cmd(SWC_ROUTES);
+    c->a      = sw_own(buf_str(&b));
+    JSValue p = sw_ask(w->w, c);
+    buf_free(&b);
+    extend(w->w, r, p);
+    return p;
+}
+
 /**
  * The answer has been given, or there will be none.
  * @param w (Web*)

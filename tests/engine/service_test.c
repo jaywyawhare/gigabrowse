@@ -41,7 +41,54 @@ static const char worker[] =
     "[typeof XMLHttpRequest, typeof Worker, typeof window, typeof caches, self instanceof "
     "ServiceWorkerGlobalScope].join() }) };\n";
 
+static const char syncs[] =
+    "const seen = [];\n"
+    "onsync = e => { seen.push(e.tag + ':' + e.lastChance); e.waitUntil(fetch('/app/made').then(() "
+    "=> { if (e.tag == 'bad') throw new Error('x') })) };\n"
+    "onmessage = e => e.source.postMessage(seen.join());\n";
+
+static const char routed[] =
+    "let late, refused = [];\n"
+    "const rule = (condition, source) => ({ condition, source });\n"
+    "const at = (path, source) => rule({ urlPattern: '/app/r/' + path }, source);\n"
+    "const loop = {}; loop.not = loop;\n"
+    "const bad = [at('(a|b)', 'network'), rule({}, 'network'), rule({ requestMethod: 'GET', or: [] "
+    "}, 'network'), rule({ requestMethod: 'a b' }, 'network'), at('x', 'nowhere'), rule(loop, "
+    "'network')];\n"
+    "oninstall = e => { late = e; e.waitUntil((async () => { const c = await caches.open('r'); "
+    "for (const n of ['kept', 'named', 'nav']) await c.put('/app/r/' + n, new Response('from ' + "
+    "n)); for (const r of bad) refused.push(await e.addRoutes(r).then(() => 'added', x => "
+    "x.name)); await e.addRoutes([at('net*', 'network'), at('kept', 'cache'), at('miss', "
+    "'cache'), at('named', { cacheName: 'r' }), at('elsewhere', { cacheName: 'none' }), "
+    "rule({ urlPattern: new URLPattern({ pathname: '/app/r/nav' }), requestMode: 'navigate' }, "
+    "'cache')]); await e.addRoutes(rule({ not: { requestMethod: 'get' } }, 'network')); await "
+    "e.addRoutes(rule({ or: [{ urlPattern: { pathname: '/app/r/either' } }, { requestDestination: "
+    "'style' }] }, 'network')); await e.addRoutes(rule({ urlPattern: '/app/r/running', "
+    "runningStatus: 'running' }, 'network')) })()) };\n"
+    "onfetch = e => e.respondWith(new Response('from handler'));\n"
+    "onmessage = async e => e.source.postMessage(refused.join() + ' ' + await "
+    "late.addRoutes(at('z', 'network')).then(() => 'added', x => x.name));\n";
+
+static const char routes_only[] =
+    "oninstall = e => e.waitUntil((async () => { const c = await caches.open('o'); await "
+    "c.put('/app/o/kept', new Response('<title>no handler</title>', { headers: { 'Content-Type': "
+    "'text/html' } })); const no = await e.addRoutes({ condition: { urlPattern: '/*' }, source: "
+    "'fetch-event' }).then(() => 0, x => x.name); if (no != 'TypeError') throw no; await "
+    "e.addRoutes({ condition: { urlPattern: '/app/o/*' }, source: 'cache' }) })());\n";
+
 static Route routes[] = {
+    {"/app/sync.js", "text/javascript", syncs, 0, 0, NULL, 0},
+    {"/app/never.js", "text/javascript", "oninstall = e => e.waitUntil(new Promise(() => 0))", 0, 0,
+     NULL, 0},
+    {"/app/routes.js", "text/javascript", routed, 0, 0, NULL, 0},
+    {"/app/only.js", "text/javascript", routes_only, 0, 0, NULL, 0},
+    {"/app/r/", "text/html", "<title>r</title>", 0, 0, NULL, 0},
+    {"/app/r/net", "text/plain", "network", 0, 0, NULL, 0},
+    {"/app/r/miss", "text/plain", "network", 0, 0, NULL, 0},
+    {"/app/r/elsewhere", "text/plain", "network", 0, 0, NULL, 0},
+    {"/app/r/either", "text/plain", "network", 0, 0, NULL, 0},
+    {"/app/r/running", "text/plain", "network", 0, 0, NULL, 0},
+    {"/app/o/page", "text/html", "<title>o</title>", 0, 0, NULL, 0},
     {"/app/", "text/html", "<title>home</title><p>online page", 0, 0, NULL, 0},
     {"/app/sw.js", "text/javascript", worker, 0, 0, NULL, 0},
     {"/app/lib.js", "text/javascript", "var lib = 1;", 0, 0, NULL, 0},
@@ -459,6 +506,119 @@ static void hurry(void) {
 }
 
 /**
+ * Tell a tab whether to believe that it is offline.
+ * @param p (Page*)
+ * @param on (bool)
+ * @return (void)
+ */
+static void offline(Page* p, bool on) {
+    page_act(p, &(PageActs){.offline = on, .motion = -1, .contrast = -1, .forced = -1});
+    let(p, 100);
+}
+
+#define SYNC                                                                                       \
+    "const r = await navigator.serviceWorker.getRegistration('/app/s/'), told = () => new "        \
+    "Promise(ok => { navigator.serviceWorker.onmessage = e => ok(e.data); "                        \
+    "navigator.serviceWorker.startMessages(); r.active.postMessage(1) }), tags = async () => "     \
+    "(await r.sync.getTags()).join(), rest = () => new Promise(d => setTimeout(d, 400)); "
+
+/**
+ * One-off background sync runs only with a page open and online.
+ * @return (void)
+ */
+static void background(void) {
+    Page* p = open_tab("localhost", "/app/plain");
+    GIVES(p,
+          "const r = await navigator.serviceWorker.register('/app/never.js', { scope: '/app/n/' "
+          "}); return r.sync.register('a').catch(e => e.name)",
+          "InvalidStateError");
+    GIVES(p,
+          "const r = await navigator.serviceWorker.register('/app/sync.js', { scope: '/app/s/' "
+          "}); while (r.active?.state != 'activated') await new Promise(d => setTimeout(d, 10)); "
+          "return r.sync.register('a')",
+          "undefined");
+    GIVES(p, SYNC "await rest(); return [await told(), await tags()].join(';')", "a:false;");
+    if (apart_now) {
+        page_free(p);
+        clear();
+        return;
+    }
+    offline(p, true);
+    GIVES(p,
+          SYNC "await r.sync.register('b'); await r.sync.register('b'); await rest(); return "
+               "[await told(), await "
+               "tags()].join(';')",
+          "a:false;b");
+    offline(p, false);
+    GIVES(p, SYNC "await rest(); return [await told(), await tags()].join(';')",
+          "a:false,b:false;");
+    GIVES(p, SYNC "await r.sync.register('bad'); await rest(); return tags()", "bad");
+    offline(p, true);
+    offline(p, false);
+    GIVES(p, SYNC "await rest(); return tags()", "bad");
+    offline(p, true);
+    offline(p, false);
+    GIVES(p, SYNC "await rest(); return [await told(), await tags()].join(';')",
+          "a:false,b:false,bad:false,bad:false,bad:true;");
+    offline(p, true);
+    GIVES(p, SYNC "await r.sync.register('later'); return tags()", "later");
+    go(p, "127.0.0.1", "/app/plain");
+    int hits = srv_hits;
+    offline(p, false);
+    let(p, 600);
+    CHECK(srv_hits == hits);
+    go(p, "localhost", "/app/plain");
+    let(p, 600);
+    GIVES(p, SYNC "await rest(); return [await tags(), (await told()).includes('later')].join()",
+          ",true");
+    page_free(p);
+    clear();
+}
+
+#define ROUTED(path) "(await (await fetch('/app/r/" path "')).text())"
+
+/**
+ * Static routes: what they send to the network or to a cache never reaches the fetch listener.
+ * @param dir (const char*) a profile
+ * @return (void)
+ */
+static void static_routes(const char* dir) {
+    start(dir, false);
+    Page* p = open_tab("localhost", "/app/r/");
+    GIVES(p,
+          "const s = navigator.serviceWorker; for (const [js, scope] of [['routes', '/app/r/'], "
+          "['only', '/app/o/']]) { const r = await s.register('/app/' + js + '.js', { scope }); "
+          "while (r.active?.state != 'activated') await new Promise(d => setTimeout(d, 10)) } "
+          "return 1",
+          "1");
+    go(p, "localhost", "/app/r/");
+    GIVES(
+        p,
+        "return [" ROUTED("net") "," ROUTED("kept") "," ROUTED("named") "," ROUTED("other") "," ROUTED(
+            "miss") "," ROUTED("elsewhere") "," ROUTED("either") "," ROUTED("running") "].join()",
+        "network,from kept,from named,from handler,network,network,network,network");
+    GIVES(p, "return (await fetch('/app/r/other', { method: 'POST' })).status", "404");
+    GIVES(p,
+          "const s = navigator.serviceWorker; const m = new Promise(ok => s.onmessage = e => "
+          "ok(e.data)); s.startMessages(); s.controller.postMessage(1); return m",
+          "TypeError,TypeError,TypeError,TypeError,TypeError,RangeError InvalidStateError");
+    go(p, "localhost", "/app/r/nav");
+    GIVES(p, "return document.body.innerText", "from nav");
+    page_free(p);
+    browser_free(b);
+    start(dir, false);
+    p = open_tab("localhost", "/app/r/");
+    GIVES(p, "return [" ROUTED("kept") "," ROUTED("other") "].join()", "from kept,from handler");
+    go(p, "localhost", "/app/o/kept");
+    GIVES(p, "return document.title", "no handler");
+    go(p, "localhost", "/app/o/page");
+    GIVES(p, "return document.title", "o");
+    clear();
+    page_free(p);
+    browser_free(b);
+}
+
+/**
  * Damage the file of a registration in many ways: it is read or dropped, and nothing breaks.
  * @param dir (const char*) an empty profile
  * @return (void)
@@ -573,10 +733,11 @@ static void apart(const char* dir, const char* second) {
  * @return (int)
  */
 int main(int argc, char** argv) {
-    ScratchPath dir, two;
+    ScratchPath dir, two, three;
     static char outer[128];
     told = argc > 1;
-    CHECK(scratch_new(dir, "service_") && scratch_new(two, "service_"));
+    CHECK(scratch_new(dir, "service_") && scratch_new(two, "service_") &&
+          scratch_new(three, "service_"));
     srv_start(routes);
     snprintf(outer, sizeof outer, "<iframe src='http://localhost:%d/app/plain'></iframe>",
              srv_port);
@@ -599,10 +760,14 @@ int main(int argc, char** argv) {
         start(NULL, false);
         hurry();
         browser_free(b);
+        start(NULL, false);
+        background();
+        browser_free(b);
+        static_routes(three);
         apart(dir, two);
         damage(dir);
-        CHECK(file_remove_all(dir) && file_remove_all(two));
+        CHECK(file_remove_all(dir) && file_remove_all(two) && file_remove_all(three));
     } while (!apart_now && go_apart(argv[0]) && scratch_new(dir, "service_") &&
-             scratch_new(two, "service_"));
+             scratch_new(two, "service_") && scratch_new(three, "service_"));
     TEST_DONE();
 }

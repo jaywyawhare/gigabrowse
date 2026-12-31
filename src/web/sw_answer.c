@@ -433,8 +433,10 @@ static SwVersion* answers(SwReg* r, const NetFetch* f) {
     SwVersion* v = r ? r->at[SW_ACTIVE] : NULL;
     if (str_eq(f->dest, S("embed")) || str_eq(f->dest, S("object")))
         return NULL;
-    return v && v->fetches && !f->direct && !f->withheld && str_starts(f->url, S("http")) ? v
-                                                                                          : NULL;
+    return v && (v->fetches || v->routes.n) && !f->direct && !f->withheld &&
+                   str_starts(f->url, S("http"))
+               ? v
+               : NULL;
 }
 
 typedef struct Asking {
@@ -442,16 +444,76 @@ typedef struct Asking {
     bool navigates, reload, history, only;
 } Asking;
 
+typedef struct Kept {
+    SwUp head;
+    Buf body;
+} Kept;
+
+/**
+ * Answer a request with what a route took from a cache, as if the version had sent it.
+ * @param a (SwAnswer*) gone afterwards
+ * @param k (Kept*) loses its headers
+ * @return (void)
+ */
+static void from_cache(SwAnswer* a, Kept* k) {
+    SwHost* h = a->h;
+    u64 event = a->event = ++h->ids;
+    k->head.kind         = SWU_HEAD;
+    k->head.event        = event;
+    sw_answer_up(h, &k->head);
+    SwUp rest = {.kind = SWU_DATA, .event = event, .data = k->body};
+    if (k->body.n)
+        sw_answer_up(h, &rest);
+    rest.kind = SWU_END;
+    sw_answer_up(h, &rest);
+}
+
+/**
+ * Drop what was taken from a cache.
+ * @param k (Kept*)
+ * @return (void)
+ */
+static void kept_free(Kept* k) {
+    free((char*)k->head.text.p);
+    free((char*)k->head.url.p);
+    headers_free(&k->head.h);
+    buf_free(&k->body);
+}
+
+/**
+ * Tell how the routes of a version have a request answered.
+ * @param v (SwVersion*)
+ * @param f (const NetFetch*)
+ * @param k (Kept*) gets what a cache has for it
+ * @return (SwRoute) SW_TO_CACHE or SW_TO_HANDLER; SW_TO_NETWORK: the version has no say
+ */
+static SwRoute routed(SwVersion* v, const NetFetch* f, Kept* k) {
+    Arena a = {0};
+    Str cache;
+    SwRoute to = sw_route(v, f, &a, &cache);
+    if (to == SW_TO_CACHE && !web_caches_route(net_profile_dir(v->reg->h->net), v->reg->key, cache,
+                                               f, &k->head, &k->body))
+        to = SW_TO_NETWORK;
+    else if (to == SW_UNROUTED || to == SW_TO_HANDLER)
+        to = v->fetches ? SW_TO_HANDLER : SW_TO_NETWORK;
+    arena_free(&a);
+    return to;
+}
+
 /**
  * Make a request that a version is to answer.
  * @param v (SwVersion*)
  * @param f (const NetFetch*) copied
  * @param cb (const NetCallbacks*)
  * @param k (const Asking*)
- * @return (NetRequest*)
+ * @return (NetRequest*) or NULL when its routes leave the request to the network
  */
 static NetRequest* answer_new(SwVersion* v, const NetFetch* f, const NetCallbacks* cb,
                               const Asking* k) {
+    Kept kept  = {0};
+    SwRoute to = routed(v, f, &kept);
+    if (to == SW_TO_NETWORK)
+        return NULL;
     SwAnswer* a  = xcalloc(1, sizeof *a);
     a->h         = v->reg->h;
     a->v         = sw_version_ref(v);
@@ -465,7 +527,11 @@ static NetRequest* answer_new(SwVersion* v, const NetFetch* f, const NetCallback
     a->r         = net_outside(a->h->net, cb, &(NetSource){.ud = a, .left = left, .eased = eased});
     vec_push(&a->h->answers, a);
     NetRequest* r = a->r;
-    ask(a);
+    if (to == SW_TO_CACHE)
+        from_cache(a, &kept);
+    else
+        ask(a);
+    kept_free(&kept);
     return r;
 }
 

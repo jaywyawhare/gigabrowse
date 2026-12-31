@@ -1,4 +1,5 @@
 #include "cachedisk.h"
+#include "sw.h"
 #include "os.h"
 #include <pthread.h>
 
@@ -261,20 +262,19 @@ static void store_settle(Store* s) {
 }
 
 /**
- * Return the store of the realm's storage key, made on demand; the caller holds the lock.
- * @param w (Web*)
+ * Return the store of a storage key in a profile, made on demand; the caller holds the lock.
+ * @param dir (Str) empty: none
+ * @param of (Str) the storage key
  * @return (Store*)
  */
-static Store* store_of(Web* w) {
+static Store* store_at(Str dir, Str of) {
     Buf k   = {0};
-    Str dir = web_profile_dir(w);
-    buf_puts(&k, dir);
-    buf_putc(&k, '\n');
-    web_storage_key(w, &k);
-    Str key = str_sub(buf_str(&k), dir.n + 1, k.n);
+    Str key = of;
     if (dir.n)
         net_key_serial(&key);
-    k.n      = dir.n + 1 + key.n;
+    buf_puts(&k, dir);
+    buf_putc(&k, '\n');
+    buf_puts(&k, key);
     Store* s = map_get(&stores, buf_str(&k));
     if (!s) {
         s       = xcalloc(1, sizeof *s);
@@ -291,6 +291,19 @@ static Store* store_of(Web* w) {
         map_set(&stores, buf_str(&k), s);
     }
     store_settle(s);
+    buf_free(&k);
+    return s;
+}
+
+/**
+ * Return the store of the realm's storage key; the caller holds the lock.
+ * @param w (Web*)
+ * @return (Store*)
+ */
+static Store* store_of(Web* w) {
+    Buf k = {0};
+    web_storage_key(w, &k);
+    Store* s = store_at(web_profile_dir(w), buf_str(&k));
     buf_free(&k);
     return s;
 }
@@ -493,6 +506,21 @@ static bool query(WCall* w, const WVal* in, const WVal* opts, Query* q) {
 }
 
 /**
+ * Copy the body of a record.
+ * @param r (const Rec*)
+ * @param out (Buf*)
+ * @return (bool) false: its file is gone
+ */
+static bool body_of(const Rec* r, Buf* out) {
+    pthread_mutex_lock(&mu);
+    bool there = r->path;
+    if (!there)
+        buf_puts(out, buf_str(&r->body));
+    pthread_mutex_unlock(&mu);
+    return !there || cache_body(r, out);
+}
+
+/**
  * Create a Response object from a record; undefined when its file is gone.
  * @param w (Web*)
  * @param r (const Rec*)
@@ -500,12 +528,7 @@ static bool query(WCall* w, const WVal* in, const WVal* opts, Query* q) {
  */
 static JSValue answer(Web* w, const Rec* r) {
     Buf b = {0};
-    pthread_mutex_lock(&mu);
-    bool there = r->path;
-    if (!there)
-        buf_puts(&b, buf_str(&r->body));
-    pthread_mutex_unlock(&mu);
-    if (there && !cache_body(r, &b)) {
+    if (!body_of(r, &b)) {
         buf_free(&b);
         return JS_UNDEFINED;
     }
@@ -1068,28 +1091,72 @@ WEB_OP(CacheStorage, keys) {
     return web_resolved(w->w, a);
 }
 
+/**
+ * Find the first match in the caches of a store; the caller holds the lock.
+ * @param s (Store*)
+ * @param name (Str) of the only cache to look in, or a NULL pointer for all
+ * @param q (const Query*)
+ * @param out (Recs*) gets it, referenced
+ * @return (void)
+ */
+static void first_of(Store* s, Str name, const Query* q, Recs* out) {
+    for (size_t i = 0; i < s->s.n && !out->n; i++) {
+        Shelf* f = s->s.p[i];
+        if (name.p && !str_eq(f->name, name))
+            continue;
+        for (size_t k = 0; k < f->r.n && !out->n; k++)
+            if (fits(f->r.p[k], q)) {
+                f->r.p[k]->refs++;
+                vec_push(out, f->r.p[k]);
+            }
+    }
+}
+
+/**
+ * Take from the caches what answers a request that a route sends there.
+ * @param dir (Str) of the profile, or empty
+ * @param key (Str) the storage key of the service worker
+ * @param name (Str) of the cache, or empty for any
+ * @param f (const NetFetch*)
+ * @param head (SwUp*) gets what the response says of itself, in copies
+ * @param body (Buf*)
+ * @return (bool) false: there is none
+ */
+bool web_caches_route(Str dir, Str key, Str name, const NetFetch* f, SwUp* head, Buf* body) {
+    static const Headers none;
+    Query q = {.method = f->method.n ? f->method : S("GET"),
+               .url    = f->url,
+               .h      = f->headers ? f->headers : &none};
+    Recs l  = {0};
+    pthread_mutex_lock(&mu);
+    first_of(store_at(dir, key), name.n ? name : (Str){0}, &q, &l);
+    pthread_mutex_unlock(&mu);
+    bool ok = l.n && body_of(l.p[0], body);
+    if (ok) {
+        const Rec* r     = l.p[0];
+        head->status     = r->status;
+        head->type       = r->type;
+        head->redirected = r->redirected;
+        head->text       = sw_own(r->text);
+        head->url        = sw_own(r->resp_url);
+        copy(&head->h, &r->resp);
+    }
+    drop(&l);
+    return ok;
+}
+
 WEB_OP(CacheStorage, match) {
     Query q;
     Recs l = {0};
     if (!query(w, &w->a[0], NULL, &q))
         return JS_EXCEPTION;
-    const WVal* o = w->a[1].dict;
-    q.no_search   = o[WD_MultiCacheQueryOptions_ignoreSearch].b;
-    q.no_method   = o[WD_MultiCacheQueryOptions_ignoreMethod].b;
-    q.no_vary     = o[WD_MultiCacheQueryOptions_ignoreVary].b;
+    const WVal* o    = w->a[1].dict;
+    q.no_search      = o[WD_MultiCacheQueryOptions_ignoreSearch].b;
+    q.no_method      = o[WD_MultiCacheQueryOptions_ignoreMethod].b;
+    q.no_vary        = o[WD_MultiCacheQueryOptions_ignoreVary].b;
+    const WVal* name = &o[WD_MultiCacheQueryOptions_cacheName];
     pthread_mutex_lock(&mu);
-    Store* s = store_of(w->w);
-    for (size_t i = 0; i < s->s.n && !l.n; i++) {
-        Shelf* f = s->s.p[i];
-        if (o[WD_MultiCacheQueryOptions_cacheName].has &&
-            !str_eq(f->name, o[WD_MultiCacheQueryOptions_cacheName].s))
-            continue;
-        for (size_t k = 0; k < f->r.n && !l.n; k++)
-            if (fits(f->r.p[k], &q)) {
-                f->r.p[k]->refs++;
-                vec_push(&l, f->r.p[k]);
-            }
-    }
+    first_of(store_of(w->w), name->has ? name->s : (Str){0}, &q, &l);
     pthread_mutex_unlock(&mu);
     JSValue v = l.n ? answer(w->w, l.p[0]) : JS_UNDEFINED;
     drop(&l);

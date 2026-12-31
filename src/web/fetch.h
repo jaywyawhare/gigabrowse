@@ -232,4 +232,7 @@ typedef struct WebUrl {
     Url u;
     JSValue params;
 } WebUrl;
+struct Json;
+bool web_pattern_put(WCall* w, const WVal* in, Str base, Buf* out);
+bool web_pattern_fits(const struct Json* p, Str url, bool (*stop)(void*), void* ud);
 #endif

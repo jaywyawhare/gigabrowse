@@ -11,6 +11,8 @@ WEB_EXPOSE(NotificationEvent)
 WebEvent* sw_other_event(Web* w, SwEvent* e) {
     if (e->kind == SWE_PUSH)
         return sw_push_event(w, e);
+    if (e->kind == SWE_SYNC)
+        return sw_sync_event(w, e);
     WebEvent* v =
         web_event_new(w, WI_NotificationEvent,
                       e->kind == SWE_NOTE_CLICK ? S("notificationclick") : S("notificationclose"),

@@ -115,6 +115,7 @@ void sw_version_unref(SwVersion* v) {
         return;
     sw_thread_stop(v->th);
     sw_scripts_unref(v->scripts);
+    free((char*)v->routes.p);
     free((char*)v->url.p);
     free((char*)v->csp.p);
     free(v);
@@ -253,6 +254,8 @@ static void over(SwHost* h, SwPending p, bool ok) {
         sw_activated(v->reg, v);
     if (p.kind == SWE_PUSH)
         sw_push_over(h, &p);
+    if (p.kind == SWE_SYNC)
+        sw_sync_over(&p, ok);
     if (p.kind != SWE_INSTALL)
         look_again(v->reg);
     if (v->state == WE_ServiceWorkerState_redundant && !sw_busy(h, v)) {
@@ -494,6 +497,7 @@ bool web_sw_turn(Browser* b) {
     watch(h, now);
     sw_jobs_turn(h, now);
     sw_push_turn(h, now);
+    sw_sync_turn(h, now);
     if (now - h->tried > TRY_MS) {
         h->tried = now;
         tend(h);
@@ -512,7 +516,7 @@ f64 web_sw_wake(Browser* b) {
         const SwHost* h = hosts.p[n];
         if (h->b != b || h->ending)
             continue;
-        t = MIN(sw_jobs_wake(h), sw_push_wake(h));
+        t = MIN(MIN(sw_jobs_wake(h), sw_push_wake(h)), sw_sync_wake(h));
         for (size_t i = 0; i < h->pending.n; i++)
             t = MIN(t, until(&h->pending.p[i]) + 1);
         for (size_t i = 0; i < h->regs.n; i++)

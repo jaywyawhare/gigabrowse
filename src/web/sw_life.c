@@ -54,6 +54,20 @@ bool sw_in_use(const SwReg* r) {
 }
 
 /**
+ * Tell whether a page with the storage key of a registration is open.
+ * @param r (const SwReg*)
+ * @param online (bool) and one that does not believe it is offline
+ * @return (bool)
+ */
+bool sw_has_page(const SwReg* r, bool online) {
+    Clients c = {r->h, 0, r->key};
+    for (Web* w; (w = next_client(&c));)
+        if (!online || !page_acts(w->page)->offline)
+            return true;
+    return false;
+}
+
+/**
  * Find a client by its id.
  * @param h (SwHost*)
  * @param id (Str)
@@ -215,6 +229,7 @@ void sw_reg_drop(SwReg* r) {
     sw_answers_lost(h, r);
     sw_notes_gone(h, r);
     sw_push_end(r);
+    sw_sync_free(r);
     for (int i = 0; i < SW_GONE; i++) {
         SwVersion* v = r->at[i];
         r->at[i]     = NULL;
