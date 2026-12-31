@@ -251,7 +251,7 @@ void browser_start(Start how) {
  */
 bool in_processes(void) {
     const char* say = getenv("BROWSER_PROCESSES");
-#if defined(__APPLE__)
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
     return !say || strcmp(say, "0") != 0;
 #else
     return say && strcmp(say, "0") != 0;

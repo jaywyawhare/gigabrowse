@@ -92,15 +92,16 @@ void page_place_in_tab(const Page* p, f32* x, f32* y) {
 Page* page_with_keys(Page* p) { return page_is_far(p) ? far_typing(p) : p; }
 
 /**
- * Keep the pages of websites in processes of their own from now on, if their program is there.
+ * Keep the pages of websites in processes of their own from now on, if a confined renderer can
+ * start.
  * @param b (Browser*)
  * @param on (bool)
  * @return (void)
  */
 void browser_use_processes(Browser* b, bool on) {
-    b->processes = on && sandbox_can_start(SB_RENDERER_JIT);
+    b->processes = on && sandbox_can_confine(SB_RENDERER_JIT);
     if (on && !b->processes)
-        LOGW("engine", "no browser-child-jit: pages stay in this process");
+        LOGW("engine", "no browser-child-jit, or no way to confine it: pages stay in this process");
 }
 
 /**

@@ -112,6 +112,22 @@ bool sandbox_can_start(SbKind kind) {
 }
 
 /**
+ * Tell whether a child of a kind can start and, where the sandbox may fail, enters its sandbox.
+ * @param kind (SbKind)
+ * @return (bool)
+ */
+bool sandbox_can_confine(SbKind kind) {
+    if (!sandbox_can_start(kind))
+        return false;
+    if (!sb_sys_may_fail)
+        return true;
+    SbProcess* ready = sandbox_start_ready(kind);
+    const bool ok    = ready != NULL;
+    sandbox_end(ready);
+    return ok;
+}
+
+/**
  * Start a child and tell it which sandbox to enter.
  * @param kind (SbKind)
  * @param store (Str)

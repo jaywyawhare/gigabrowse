@@ -44,7 +44,7 @@ What the browser does, mostly on macOS. Keys: [SHORTCUTS.md](SHORTCUTS.md). Gaps
 
 ## Reading and media
 
-- Pickers for date, time, month, week and color fields; spelling checked by macOS.
+- Pickers for date, time, month, week and color fields; spelling checked by macOS, or on Linux by Enchant or Hunspell when those libraries are present.
 - PDF reader of our own, with search, forms and passwords. Scripts in PDF files never run.
 - Reader view, print preview with PDF output, "Take Picture of Page", "Save Page as Markdown".
 - Kept pages (⌘D) store a text copy, note and highlights, searchable and readable when the page is gone. Collections can fill themselves by a saved search; export as a bookmarks file or Markdown.

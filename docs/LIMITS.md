@@ -5,7 +5,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 ## Security
 
 - Not reviewed by an outside party. Use a scratch profile, not for banking or mail.
-- On macOS, frames of other sites have processes of their own (`BROWSER_FRAMES=0` joins them to their page's); no outside review.
+- On macOS and Linux, frames of other sites have processes of their own (`BROWSER_FRAMES=0` joins them to their page's); no outside review.
 - `BROWSER_PROCESSES=0` turns page processes off, `BROWSER_NETWORK_PROCESS=0` the network process.
 - The script compiler needs executable memory. `JS_JIT=0` turns it off, `JS_WASM=0` for WebAssembly; `make JIT=0` never maps such memory.
 - A space lock that shares sign-ins with an unlocked space only hides. The lock does not protect against a program acting as this one. Downloads, bookmarks, favorites and earlier history stay visible.
@@ -17,7 +17,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 ## Platform features
 
 - Windows: on a real PC images do not load, and there is no video or sound.
-- Linux: VP9 needs VA-API. Media keys need a session bus. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
+- Linux: VP9 needs VA-API. Media keys need a session bus. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library. Where a renderer cannot be confined, pages stay in the browser process.
 - Android: video, sound, camera, microphone, location, notifications and TalkBack are built, untested on a phone. There are no media keys.
 - Absent: protected video (DRM), translation, Payment Request, WebTransport, background sync, static service worker routes.
 - Push messages are off: no server is set.

@@ -25,9 +25,9 @@ Version 0.1, early. No outside party has reviewed its security.
 | System | State |
 |---|---|
 | macOS (Apple silicon, 14 or later; only run on 26) | usable |
-| Linux (X11, Wayland) | partial: no media keys; pages stay in the browser process unless asked |
+| Linux (X11, Wayland) | partial: VP9 needs VA-API; media keys need a session bus |
 | Windows | partial: no video, no sound; on a real PC images do not load |
-| Android 11 or later | partial: only tried in a container |
+| Android 11 or later | partial: built, untested on a phone |
 
 ## Build and run
 
@@ -71,7 +71,7 @@ A driven browser reports `navigator.webdriver`. More in [docs/FEATURES.md](docs/
 
 - Many sites look or behave wrong. There is no protected video (DRM), no translation and no Payment Request.
 - **Security:** not reviewed by an outside party. Do not use it for banking or mail; use a scratch profile.
-- On macOS, each site's pages run in a confined process. Frames of other sites still share their page's process. Network code is confined on macOS and Linux. On Linux and Windows, pages run in the browser process.
+- On macOS and Linux, each site's pages and frames of other sites run in a confined process. On Android, pages of each site run in a renderer; frames of other sites stay with the page. Network code is confined on macOS and Linux, and on Android when Landlock holds. On Windows, pages run in the browser process.
 - Scripts, layout and painting share one thread: a busy page stalls the interface until it is stopped.
 - The interface translations are machine made and not checked by native speakers.
 - The app is not notarized, and no update server exists.

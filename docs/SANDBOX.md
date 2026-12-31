@@ -12,8 +12,8 @@ The design is ahead of the browser, and no outside party has reviewed it.
 | Video and audio files | taken apart in a confined process per file; system decoders are called from the browser process |
 | VP8, and AV1 without a hardware decoder | confined process per video |
 | PDF files | confined process per file |
-| Pages | a renderer per site on macOS; `BROWSER_PROCESSES=0` turns it off. Linux: off unless `BROWSER_PROCESSES=1`. Windows: off, not tried |
-| Frames of other sites | a renderer per site on macOS; `BROWSER_FRAMES=0` keeps them in the page's process (not reviewed) |
+| Pages | a renderer per site on macOS and Linux; `BROWSER_PROCESSES=0` turns it off. Where Linux cannot confine a renderer, pages stay in the browser process. Windows and Android: off, not tried |
+| Frames of other sites | a renderer per site on macOS and Linux; `BROWSER_FRAMES=0` keeps them in the page's process (not reviewed) |
 | Connections (HTTP, TLS, WebSockets, DNS, decompression) | network process on macOS and Linux, `BROWSER_NETWORK_PROCESS=0` turns it off. Linux without namespaces and Landlock, Windows, Android: browser process |
 | "Connect a Phone" (TLS, packets, codes in messages) | confined process without network on macOS and Linux; where Linux cannot confine it, the feature stays off |
 | Proxy scripts | confined process with the interpreter only |
@@ -23,7 +23,7 @@ The design is ahead of the browser, and no outside party has reviewed it.
 
 A missing child program is reported on stderr and the browser does the work itself.
 
-So on macOS a hole in the script engine, layout or file readers ends in a process without rights that holds one site. A hole in HTTP, TLS or QUIC ends in the network process. A hole in what the browser reads from either, or from a cookie or header, ends in the browser process with your rights.
+So on macOS and Linux a hole in the script engine, layout or file readers ends in a process without rights that holds one site. A hole in HTTP, TLS or QUIC ends in the network process. A hole in what the browser reads from either, or from a cookie or header, ends in the browser process with your rights.
 
 ## Child processes
 
@@ -67,7 +67,7 @@ The browser compares the site of the answer with the renderer's sites and sends 
 
 Cost on macOS, medians of 5: 30 frames of 30 sites take 493 MB and 135 ms, against 148 MB and 46 ms in one process.
 
-Frames stay with the page when they are same site, `about:blank`, `srcdoc`, or `data:` or `blob:` addresses that the page made, while developer tools are attached, on Linux and Windows, or with `BROWSER_PROCESSES=0` or `BROWSER_FRAMES=0`. A frame of another site that sends itself to a `data:` address shows nothing.
+Frames stay with the page when they are same site, `about:blank`, `srcdoc`, or `data:` or `blob:` addresses that the page made, while developer tools are attached, on Windows and Android, or with `BROWSER_PROCESSES=0` or `BROWSER_FRAMES=0`. A frame of another site that sends itself to a `data:` address shows nothing.
 
 ## Network process
 
@@ -108,7 +108,7 @@ Cross-origin answers without CORS are passed only as pictures, sound, fonts, scr
 
 The sandbox has had no attacks, long fuzzing or bug bounty against it. Also:
 
-- With `BROWSER_FRAMES=0`, and on Linux and Windows, a renderer can, after a click in its page, open a window, lead it to any site and read the result with your cookies.
+- With `BROWSER_FRAMES=0`, and on Windows and Android, a renderer can, after a click in its page, open a window, lead it to any site and read the result with your cookies.
 - Frames of other sites in their own processes: no service worker answers for the frame's document; nothing can be dragged between a frame and what is around it, and touch does not reach into frames; frames print as pictures; `CryptoKey`, `ImageBitmap` and streams do not cross processes.
 - Kernel attacks through allowed calls (macOS exempts about twenty from filters).
 - A child can use processor time and memory up to its limit (3 GB decoder, 8 GB renderer) and signal by timing.
@@ -121,7 +121,8 @@ The sandbox has had no attacks, long fuzzing or bug bounty against it. Also:
 
     make sandbox-probe && build/release/sandbox-probe     # tries to get out from inside each kind of child
     make test-sandbox
-    BROWSER_PROCESSES=1 make suite                        # the end-to-end suite on far pages
+    make suite                                            # far pages on macOS and Linux
+    BROWSER_PROCESSES=0 make suite                        # pages in the browser process
 
 Also `tests/sandbox/test_pages.c`, `test_frames.c`, `test_network.c`, `test_far_media.c`, and `tests/net/apart_test.c`. Recorded probe results:
 

@@ -6674,13 +6674,13 @@ void app_save_session(void) {
 }
 
 /**
- * Tell whether the pages of each site live in a process of their own: on the Mac, unless
+ * Tell whether the pages of each site live in a process of their own: on the Mac and Linux, unless
  * BROWSER_PROCESSES is 0.
  * @return (bool)
  */
 static bool pages_apart(void) {
     const char* say = getenv("BROWSER_PROCESSES");
-#if defined(__APPLE__)
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
     const bool usual = true;
 #else
     const bool usual = false;
@@ -6689,12 +6689,13 @@ static bool pages_apart(void) {
 }
 
 /**
- * Tell whether frames of other sites live in processes of their own.
+ * Tell whether frames of other sites live in processes of their own: on the Mac and Linux, unless
+ * BROWSER_FRAMES is 0.
  * @return (bool)
  */
 static bool frames_apart(void) {
     const char* say = getenv("BROWSER_FRAMES");
-#if defined(__APPLE__)
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
     return !say || strcmp(say, "0") != 0;
 #else
     return say && strcmp(say, "0") != 0;

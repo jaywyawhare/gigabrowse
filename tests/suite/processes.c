@@ -1,5 +1,6 @@
 #include <signal.h>
 #include <stdlib.h>
+#include <string.h>
 #include "../../src/shell/shell.h"
 #include "kit/kit.h"
 
@@ -17,6 +18,40 @@ static bool end_process(long process) { return process > 1 && !kill((pid_t)proce
 static void apart(void) {
     browser_quit();
     browser_start((Start){.env = "BROWSER_PROCESSES=1"});
+}
+
+/**
+ * Tell whether pages usually live in processes of their own.
+ * @return (bool)
+ */
+static bool pages_usual(void) {
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+    return true;
+#else
+    return false;
+#endif
+}
+
+/**
+ * Pages of sites have processes of their own by default, and BROWSER_PROCESSES=0 puts them back.
+ * @return (void)
+ */
+static void switched(void) {
+    static const char* const env[] = {NULL, "BROWSER_PROCESSES=0"};
+    const char* had                = getenv("BROWSER_PROCESSES");
+    char* saved                    = had ? strdup(had) : NULL;
+    unsetenv("BROWSER_PROCESSES");
+    for (size_t i = 0; i < ARRAY_LEN(env); i++) {
+        browser_quit();
+        browser_start((Start){.env = env[i]});
+        go("~h~/r?body=<title>apart</title><p id=p>apart");
+        CHECK((process_of(0) != 0) == (!i && pages_usual()));
+        expect("p.innerText", "apart");
+    }
+    if (saved) {
+        setenv("BROWSER_PROCESSES", saved, 1);
+        free(saved);
+    }
 }
 
 /**
@@ -903,6 +938,7 @@ static void rare_calls(void) {
 }
 
 static const Case cases[] = {
+    RUN("on unless switched off", switched),
     RUN("a page ends", crash),
     RUN("the button on it", again),
     RUN("no way in", no_way_in),

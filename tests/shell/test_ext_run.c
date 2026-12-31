@@ -654,7 +654,7 @@ int main(int argc, char** argv) {
     char path[700];
     fx_start(routes);
     test_all(false);
-#if defined(__APPLE__)
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
     snprintf(path, sizeof path, "%s", argv[0]);
     char* end = strstr(path, "tests/");
     CHECK(end != NULL);

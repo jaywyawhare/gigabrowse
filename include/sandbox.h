@@ -51,6 +51,7 @@ bool sandbox_ended(SbProcess* p);
 void sandbox_end(SbProcess* p);
 void sandbox_set_program(const char* path);
 bool sandbox_can_start(SbKind kind);
+bool sandbox_can_confine(SbKind kind);
 bool sb_sys_self(char* out, size_t cap);
 
 SbProcess* sandbox_take(SbKind kind);
