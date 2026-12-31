@@ -57,14 +57,15 @@ Script commands include `nav`, `idle`, `rest`, `shot`, `size`, `dark`, `key`, `t
 | `linux_x11.c`, `linux_xclip.c`, `linux_xim.c` | X11 |
 | `linux_xkb.c` | keyboard layouts (`libxkbcommon`; else US) |
 | `linux_bus.c`, `linux_portal.c` | D-Bus and desktop portal |
-| `linux_ax.c` | AT-SPI for screen readers |
+| `linux_ax.c` | AT-SPI for screen readers, including menus and dialogs |
 | `linux_secret.c` | passwords in the Secret Service |
-| `linux_quick.c`, `linux_open.c`, `release_linux.c` | quick window key (X11), second start, default browser and crash places |
+| `linux_quick.c`, `linux_open.c`, `release_linux.c` | quick window key (X11 and the Wayland portal), second start, default browser and crash places |
+| `media_linux.c`, `services_linux.c` | video and sound; notifications, camera, microphone, and location when GeoClue2 is there |
 
 - `BROWSER_DISPLAY=wayland|x11` chooses the server.
 - In tests set `DBUS_SESSION_BUS_ADDRESS` to a private or missing bus.
 - Passwords need GNOME Keyring, KWallet or KeePassXC, else none are kept. Linux cannot verify who is at the keyboard.
-- Missing: sound, media keys, the quick window key under Wayland, dragging out of the window, menus and dialogs as accessible objects.
+- Missing: media keys. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library; the browser uses those libraries when they are present and ships none of them. VP9 is not decoded yet. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
 - `make package` builds `.tar.gz`, `.deb` and AppDir (`tools/pack_linux.c`); build on the oldest C library you support.
 
 ## Android
@@ -74,16 +75,17 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 | File | Does |
 |---|---|
 | `linux_android.c` | activity, surface, input |
-| `java_android.c` | clipboard, sharing, keyboard, system bars |
+| `java_android.c` | clipboard, sharing, keyboard, system bars, file chooser, opening a download |
 | `fingers.c`, `softtext.c` | gestures; on-screen keyboard text |
-| `phone.c`, `src/engine/touch.c` | narrow windows, touch actions |
+| `phone.c`, `src/engine/touch.c` | narrow windows, touch actions, selection handles |
+| `media_android.c`, `services_android.c`, `ax_android.c` | video and sound; camera, microphone, location, notifications; TalkBack. Built, untested on a phone |
 | `tools/pack_apk.c` | package and signature, no SDK tool |
 
 - Activity callbacks only leave notes; the browser has its own thread.
 - The package is signed with `build/android.pem` (made if missing, `APK_KEY=`); updates need the same key.
-- Missing: file choosers for pages, saved passwords, video, sound, camera, location, notifications, TalkBack, opening downloads in other apps, `TouchEvent`, selection handles.
+- Passwords stay in the profile, sealed with a key of the Android Keystore.
 - Without the SDK license, an NDK can be built from AOSP sources (`DL/port-ndk/android-ndk-aosp`: sysroot headers of bionic, frameworks/native, libnativehelper, liblog; system image libraries; clang, lld).
-- Tried only with `redroid` in a container: no SELinux, no syscall filter, no graphics chip.
+- Built as an APK; not tried on a real phone. Earlier container runs had no SELinux, no syscall filter, no graphics chip.
 
 ## Windows
 
@@ -107,9 +109,9 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 
 | | Linux and Windows | Where |
 |---|---|---|
-| Video and sound | none | `media_none.c` |
+| Video and sound | Linux: PulseAudio or ALSA, software VP8 and AV1, VA-API for H.264 and HEVC, when those system libraries are present. Windows: none | `media_linux.c`, `media_none.c` |
 | Video small window | none | `pip_none.c` |
-| Camera, microphone, location, notifications | refused | `services.c` |
+| Camera, microphone, location, notifications | Linux: V4L2, Pulse or ALSA, GeoClue2, desktop notifications. Windows: refused | `services_linux.c`, `services.c` |
 | Spelling, printers | none (PDF saving works) | `printer_none.c` |
 | Media keys | none | `nowplaying_none.c` |
 | Calls, recording | not offered (macOS only) | `names_none.c`, `sock_none.c` |

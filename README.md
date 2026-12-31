@@ -25,9 +25,9 @@ Version 0.1, early. No outside party has reviewed its security.
 | System | State |
 |---|---|
 | macOS (Apple silicon, 14 or later; only run on 26) | usable |
-| Linux (X11, Wayland) | partial: no video, no sound |
+| Linux (X11, Wayland) | partial: no media keys; pages stay in the browser process unless asked |
 | Windows | partial: no video, no sound; on a real PC images do not load |
-| Android 11 or later | partial: no video, no sound, no saved passwords; only tried in a container |
+| Android 11 or later | partial: only tried in a container |
 
 ## Build and run
 
@@ -61,7 +61,7 @@ A driven browser reports `navigator.webdriver`. More in [docs/FEATURES.md](docs/
 - Fingerprinting defences.
 - Passwords, one-time codes, passkeys, cards and addresses, kept in the system keychain.
 - A PDF reader, a reader view, printing to PDF, saved page copies with highlights.
-- Video, audio, WebGL and calls (WebRTC) on macOS.
+- Video and audio on macOS and Linux. On Android they are built, untested on a phone. WebGL and calls (WebRTC) on macOS.
 - "Connect a Phone": pages, texts and one-time codes from a phone over your own network, without an account. Off by default.
 - Extensions in the `.crx` format, and import of bookmarks and sign-ins from other browsers.
 - Sync through a folder you choose, encrypted, without an account.

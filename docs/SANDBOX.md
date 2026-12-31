@@ -12,7 +12,7 @@ The design is ahead of the browser, and no outside party has reviewed it.
 | Video and audio files | taken apart in a confined process per file; system decoders are called from the browser process |
 | VP8, and AV1 without a hardware decoder | confined process per video |
 | PDF files | confined process per file |
-| Pages | a renderer per site on macOS; `BROWSER_PROCESSES=0` turns it off. Linux, Windows: off, not tried |
+| Pages | a renderer per site on macOS; `BROWSER_PROCESSES=0` turns it off. Linux: off unless `BROWSER_PROCESSES=1`. Windows: off, not tried |
 | Frames of other sites | a renderer per site on macOS; `BROWSER_FRAMES=0` keeps them in the page's process (not reviewed) |
 | Connections (HTTP, TLS, WebSockets, DNS, decompression) | network process on macOS and Linux, `BROWSER_NETWORK_PROCESS=0` turns it off. Linux without namespaces and Landlock, Windows, Android: browser process |
 | "Connect a Phone" (TLS, packets, codes in messages) | confined process without network on macOS and Linux; where Linux cannot confine it, the feature stays off |
