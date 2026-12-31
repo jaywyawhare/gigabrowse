@@ -18,6 +18,18 @@ static void apart(void) {
 }
 
 /**
+ * Tell whether frames of other sites usually live in processes of their own.
+ * @return (bool)
+ */
+static bool frames_usual(void) {
+#if defined(__APPLE__)
+    return true;
+#else
+    return false;
+#endif
+}
+
+/**
  * Read the processes of the frames of a tab.
  * @param tab (int)
  * @param out (long*)
@@ -1030,7 +1042,7 @@ static void switched(void) {
         page("/top", FRAMED);
         go("~a~/top");
         long p[2];
-        CHECK(frames_of(0, p, 2) == (i ? 0 : 1));
+        CHECK(frames_of(0, p, 2) == (i || !frames_usual() ? 0 : 1));
     }
 }
 

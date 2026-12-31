@@ -455,6 +455,24 @@ bool page_drop_popup(Page* p) { return false; }
 int page_pans(Page* p, f32 x, f32 y) { return 3; }
 
 /**
+ * Do nothing: pages in these tests do not listen for fingers.
+ * @param p (Page*)
+ * @param t (const TouchInfo*)
+ * @return (bool)
+ */
+bool page_touch(Page* p, const TouchInfo* t) { return false; }
+
+/**
+ * Do nothing: there is no selection to drag.
+ * @param p (Page*)
+ * @param grip (int)
+ * @param x (f32)
+ * @param y (f32)
+ * @return (bool)
+ */
+bool page_select_to(Page* p, int grip, f32 x, f32 y) { return false; }
+
+/**
  * Record the position and ask for a pointer cursor.
  * @param p (Page*)
  * @param m (const MouseInfo*)
@@ -1073,6 +1091,14 @@ bool page_dragged_link(Page* p, Buf* url) {
     buf_puts(url, str_c(p->dragged));
     return true;
 }
+
+/**
+ * Engine: append what is being dragged.
+ * @param p (Page*)
+ * @param text (Buf*)
+ * @return (bool)
+ */
+bool page_dragged_text(Page* p, Buf* text) { return page_dragged_link(p, text); }
 
 /**
  * Engine: end the drag of a link.
@@ -2392,6 +2418,25 @@ void web_each_listener(JSValue v, void (*fn)(void* ud, const WebHeard* h), void*
 void page_set_selection(Page* p, DomPoint anchor, DomPoint focus) {}
 
 /**
+ * Do nothing: there is no selection.
+ * @param p (Page*)
+ * @param anchor (Rect*)
+ * @param focus (Rect*)
+ * @return (bool)
+ */
+bool page_selection_ends(Page* p, Rect* anchor, Rect* focus) { return false; }
+
+/**
+ * Do nothing: there is no text.
+ * @param p (Page*)
+ * @param x (f32)
+ * @param y (f32)
+ * @param out (DomPoint*)
+ * @return (bool)
+ */
+bool page_point_at(Page* p, f32 x, f32 y, DomPoint* out) { return false; }
+
+/**
  * Stand in for page_host_speaks_for.
  * @param p (const Page*)
  * @param url (Str)
@@ -2431,9 +2476,9 @@ void page_refers(Page* p, Str from) {}
 /**
  * Stand in for page_drags.
  * @param p (Page*)
- * @return (bool) false: nothing is dragged
+ * @return (bool) whether a link is being dragged
  */
-bool page_drags(Page* p) { return false; }
+bool page_drags(Page* p) { return p && p->dragged; }
 
 /**
  * Stand in for page_files_pack.

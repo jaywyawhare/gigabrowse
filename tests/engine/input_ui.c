@@ -479,13 +479,17 @@ static void t_drag_link(void) {
         press(0, 1);
         at(60, 45);
         at(300, 150);
-        Buf u   = {0};
+        Buf u = {0}, text = {0};
         bool is = page_dragged_link(P, &u);
         if (*links[i / 2].href)
             CHECK_STR(buf_str(&u), str_c(links[i / 2].opens));
         CHECK(is == (u.n > 0));
+        if (u.n)
+            CHECK(page_dragged_text(P, &text) && text.n);
+        buf_free(&text);
         page_drag_stop(P);
         CHECK(!page_dragged_link(P, &u));
+        CHECK(!page_dragged_text(P, &u));
         lift(0, 1);
         buf_free(&u);
     }

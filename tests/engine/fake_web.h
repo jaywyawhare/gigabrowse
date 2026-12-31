@@ -1028,6 +1028,20 @@ bool web_dispatch_mouse(Web* w, Node* t, Str type, const MouseInfo* m) {
 }
 
 /**
+ * Run the listeners of a touch event; never cancelled.
+ * @param w (Web*)
+ * @param t (Node*)
+ * @param type (Str)
+ * @param info (const TouchInfo*)
+ * @return (bool)
+ */
+bool web_dispatch_touch(Web* w, Node* t, Str type, const TouchInfo* info) {
+    UNUSED(info);
+    run_event(w, t, type);
+    return true;
+}
+
+/**
  * Run the listeners of a key event; never cancelled.
  * @param w (Web*)
  * @param t (Node*)

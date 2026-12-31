@@ -6,6 +6,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -213,6 +214,24 @@ static void test_scripts(void) {
 }
 
 /**
+ * A renderer sees the time zone named by TZ.
+ * @return (void)
+ */
+static void test_zone(void) {
+    SbProcess* p;
+    Buf b = {0};
+    u32 status;
+    setenv("TZ", "UTC", 1);
+    p = start(SB_RENDERER_JIT, S(""));
+    CHECK(p);
+    CHECK_STR(
+        work(p, S("new Intl.DateTimeFormat('en').resolvedOptions().timeZone"), S(""), &status, &b),
+        S("UTC"));
+    sandbox_end(p);
+    buf_free(&b);
+}
+
+/**
  * WebAssembly in a renderer that may compile and in one that may not: a bad memory access, which
  * is a signal in compiled code, and a module that is large enough for several threads.
  * @param kind (SbKind)
@@ -334,6 +353,7 @@ int main(int argc, char** argv) {
     if (argc > 1)
         return load(argv + 1, argc - 1, str_c(store));
     test_scripts();
+    test_zone();
     test_wasm(SB_RENDERER);
     test_wasm(SB_RENDERER_JIT);
     test_network(str_c(store));

@@ -32,7 +32,8 @@ static const char* at(char* out, const char* name) {
  */
 static void put_text(const char* name, Str text) {
     char path[800];
-    char* end = strrchr(at(path, name), '/');
+    at(path, name);
+    char* end = strrchr(path, '/');
     *end      = 0;
     CHECK(os_make_dirs(path));
     CHECK(file_replace(at(path, name), text, false));

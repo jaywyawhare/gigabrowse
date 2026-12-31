@@ -8,9 +8,11 @@
 
 static struct {
     Frame last;
-    int shows, raised, away;
+    int shows, raised, away, lents;
     Rect r;
-    Buf primary;
+    Buf primary, lent, ask_name;
+    bool lent_uris, ask_ok;
+    int ask_root, ask_n, ask_focus, ask_kind, ask_step, ask_was;
 } seen;
 
 /**
@@ -141,6 +143,21 @@ static void pointed(PWin* p, int css) {}
  */
 static void caret_at(PWin* p, Rect r, bool reset) {}
 
+/**
+ * Keep a drag that has left the window.
+ * @param p (PWin*)
+ * @param text (Str)
+ * @param uris (bool)
+ * @return (bool)
+ */
+static bool handed(PWin* p, Str text, bool uris) {
+    seen.lents++;
+    seen.lent_uris = uris;
+    seen.lent.n    = 0;
+    buf_puts(&seen.lent, text);
+    return true;
+}
+
 static const Screen memory = {.name   = "memory",
                               .fd     = no_fd,
                               .pump   = pumped,
@@ -154,7 +171,8 @@ static const Screen memory = {.name   = "memory",
                               .show   = shown,
                               .own    = owned,
                               .read   = readout,
-                              .caret  = caret_at};
+                              .caret  = caret_at,
+                              .lend   = handed};
 
 /**
  * Let the loop run.
@@ -388,6 +406,106 @@ static void fingers(Win* w) {
 }
 
 /**
+ * Drag a link out of the window.
+ * @param w (Win*)
+ * @return (void)
+ */
+static void leaving(Win* w) {
+    Tab* t = win_tab(w);
+    f32 x = w->g.page.x + 40, y = w->g.page.y + 40;
+    CHECK(t && t->page);
+    if (!t || !t->page)
+        return;
+    in_push(
+        (InEvent){.kind = IN_BUTTON, .win = number_of(w), .x = x, .y = y, .down = true, .code = 0});
+    rounds(30);
+    CHECK(w->page_down);
+    t->page->dragged = "https://lent.example/";
+    in_push((InEvent){.kind = IN_LEAVE, .win = number_of(w)});
+    rounds(30);
+    CHECK(seen.lents == 1 && seen.lent_uris);
+    CHECK_STR(buf_str(&seen.lent), S("https://lent.example/"));
+    CHECK(!w->page_down && !t->page->dragged);
+}
+
+/**
+ * Read the open menu or dialog as a screen reader would, then close it.
+ * @return (void)
+ */
+static void see_ask(void) {
+    Buf name = {0};
+    Rect box;
+    bool on, focus, enabled;
+    int kind = 0;
+    if (!ask_open() || seen.ask_ok)
+        return;
+    if (seen.ask_step) {
+        seen.ask_focus = ask_ax_focused();
+        seen.ask_ok    = true;
+        ask_cancel();
+        return;
+    }
+    seen.ask_root  = ask_ax_root();
+    seen.ask_n     = ask_ax_count();
+    seen.ask_focus = ask_ax_focused();
+    if (seen.ask_n)
+        ask_ax_get(0, &kind, &name, &box, &on, &focus, &enabled);
+    seen.ask_kind   = kind;
+    seen.ask_name.n = 0;
+    buf_puts(&seen.ask_name, buf_str(&name));
+    buf_free(&name);
+    if (seen.ask_root == 1 && seen.ask_n) {
+        ask_ax_focus(0);
+        seen.ask_focus = ask_ax_focused();
+        seen.ask_ok    = true;
+        ask_cancel();
+        return;
+    }
+    seen.ask_was = seen.ask_focus;
+    if (seen.ask_root == 2 && app.wins.n)
+        press(app.wins.p[0], 15, NULL);
+    seen.ask_step = 1;
+}
+
+/**
+ * Show menus and dialogs to a screen reader.
+ * @param w (Win*)
+ * @return (void)
+ */
+static void readers(Win* w) {
+    static const MenuItem items[] = {{.title = "One", .id = 11},
+                                     {0},
+                                     {.title = "Two", .id = 12, .disabled = true},
+                                     {.title = "Three", .id = 13}};
+    seen.ask_ok = seen.ask_step = 0;
+    app_script(see_ask);
+    CHECK(ask_menu(w, 50, 50, items, ARRAY_LEN(items)) == 0);
+    CHECK(seen.ask_ok && seen.ask_root == 1 && seen.ask_n == 4 && seen.ask_kind == AX_ITEM);
+    CHECK_STR(buf_str(&seen.ask_name), S("One"));
+    CHECK(seen.ask_focus == 0);
+    seen.ask_ok = seen.ask_step = 0;
+    CHECK(plat_dialog(w, 2, "Name?", S("Who?"), S("Ada"), NULL, NULL) == 0);
+    app_script(NULL);
+    CHECK(seen.ask_ok && seen.ask_root == 2 && seen.ask_n >= 3);
+    CHECK(seen.ask_kind == AX_STATIC);
+    CHECK_STR(buf_str(&seen.ask_name), S("Who?"));
+    CHECK(seen.ask_was >= 0 && seen.ask_focus >= 0 && seen.ask_focus != seen.ask_was);
+}
+
+/**
+ * Keep returning false for the quick window key when the portal is missing.
+ * @return (void)
+ */
+static void shortcuts(void) {
+    QuickKey k = {.alt = true};
+    snprintf(k.name, sizeof k.name, "space");
+    CHECK(portal_quick_grab(NULL));
+    if (!portal_bus())
+        CHECK(!portal_quick_grab(&k));
+    CHECK(plat_quick_key(NULL));
+}
+
+/**
  * Run the tests.
  * @return (int)
  */
@@ -409,11 +527,16 @@ int main(void) {
     fingers(w);
     second_start(w);
     dropping(w);
+    leaving(w);
+    readers(w);
+    shortcuts();
     running = false;
     for (size_t i = 0; i < app.wins.n; i++)
         drop(app.wins.p[i]);
     app_free();
     in_free();
     buf_free(&seen.primary);
+    buf_free(&seen.lent);
+    buf_free(&seen.ask_name);
     TEST_DONE();
 }

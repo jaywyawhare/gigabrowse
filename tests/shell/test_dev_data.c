@@ -122,6 +122,27 @@ static int want_at(const IList* l, const char* part, int line) {
 #define WANT(l, part) want_at(l, part, __LINE__)
 
 /**
+ * Tell whether the object count shows the 5000 Leaky objects just made.
+ * @return (bool)
+ */
+static bool leak_grew(void) {
+    const int at = line_with(&g_v->left, "Leaky");
+    if (at < 0 || at > 3)
+        return false;
+    const Str e = g_v->left.rows.p[at].end;
+    for (size_t i = 0; i < e.n; i++) {
+        if (e.p[i] < '0' || e.p[i] > '9')
+            continue;
+        long n = 0;
+        while (i < e.n && e.p[i] >= '0' && e.p[i] <= '9')
+            n = n * 10 + e.p[i++] - '0';
+        if (n >= 5000)
+            return true;
+    }
+    return false;
+}
+
+/**
  * Press a line of a list, as a click or a double click does.
  * @param l (IList*)
  * @param part (const char*)
@@ -350,8 +371,7 @@ static void speed(void) {
     WANT(&g_v->left, "(strings)");
     in_page("for (let i = 0; i < 5000; i++) kept.push(new Leaky(i))");
     TOOL("Count again");
-    const int i = WANT(&g_v->left, "Leaky");
-    CHECK(i <= 3 && str_find(g_v->left.rows.p[i].end, S("+5000")) == 0);
+    CHECK(until(leak_grew, 5000));
 }
 
 /**

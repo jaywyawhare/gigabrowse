@@ -543,12 +543,89 @@ static void t_outside(void) {
 }
 
 /**
+ * Check TouchEvent lists, preventDefault, and that a page without listeners is left alone.
+ * @return (void)
+ */
+static void t_touch(void) {
+    load("<div id=a style='width:120px;height:80px'></div>"
+         "<script>on($('a'), 'touchstart touchmove touchend touchcancel', e => {"
+         "log(e.type, e.touches.length, e.changedTouches.length, e.changedTouches[0].identifier,"
+         "e.changedTouches.item(0).clientX, e.targetTouches.length);"
+         "if (e.type == 'touchmove') e.preventDefault(); })</script>");
+    TouchInfo t = {.phase = TOUCH_START, .n = 1, .changed = 3, .p[0] = {.id = 3, .x = 20, .y = 20}};
+    CHECK(!page_touch(P, &t));
+    LOGGED("touchstart 1 1 3 20 1");
+    t.phase  = TOUCH_MOVE;
+    t.p[0].x = 40;
+    CHECK(page_touch(P, &t));
+    LOGGED("touchmove 1 1 3 40 1");
+    t.phase = TOUCH_END;
+    CHECK(!page_touch(P, &t));
+    LOGGED("touchend 0 1 3 40 0");
+    t.phase = TOUCH_START;
+    CHECK(!page_touch(P, &t));
+    LOGGED("touchstart 1 1 3 40 1");
+    t.n       = 2;
+    t.changed = 4;
+    t.p[1]    = (TouchPoint){.id = 4, .x = 60, .y = 20};
+    CHECK(!page_touch(P, &t));
+    LOGGED("touchstart 2 1 4 60 2");
+    t.phase = TOUCH_CANCEL;
+    CHECK(!page_touch(P, &t));
+    LOGGED("touchcancel 0 2 3 40 0");
+    JS("typeof Touch + typeof TouchEvent + typeof TouchList", "functionfunctionfunction");
+    JS("new Touch({identifier: 7, target: $('a'), clientX: 3, clientY: 4}).identifier", "7");
+    JS("new TouchEvent('touchstart', {touches: [new Touch({identifier: 1, target: $('a')})]}) "
+       ".touches.length",
+       "1");
+    JS("new TouchEvent('touchstart', {ctrlKey: true}).getModifierState('Control')", "true");
+    load("<iframe id=f style='margin:0;border:0;width:120px;height:80px' srcdoc=\""
+         "<body style='margin:0'><div id=a style='width:120px;height:80px'></div>\"></iframe>"
+         "<script>on($('f'), 'load')</script>");
+    page_run(P, 1000);
+    JS("on($('f').contentDocument.getElementById('a'), 'touchstart touchmove', e => {"
+       "log(e.type + ' ' + e.touches.length + ' ' + Math.round(e.changedTouches[0].clientX));"
+       "if (e.type == 'touchmove') e.preventDefault(); })",
+       "undefined");
+    t = (TouchInfo){
+        .phase = TOUCH_START, .n = 1, .changed = 5, .p[0] = {.id = 5, .x = 20, .y = 20}};
+    CHECK(!page_touch(P, &t));
+    LOGGED("touchstart 1 20");
+    t.phase  = TOUCH_MOVE;
+    t.p[0].x = 36;
+    CHECK(page_touch(P, &t));
+    LOGGED("touchmove 1 36");
+    t.phase = TOUCH_END;
+    CHECK(!page_touch(P, &t));
+    load("<div id=a style='width:120px;height:80px'></div>");
+    t = (TouchInfo){
+        .phase = TOUCH_START, .n = 1, .changed = 1, .p[0] = {.id = 1, .x = 10, .y = 10}};
+    CHECK(!page_touch(P, &t));
+    CHECK(!page_touch(NULL, &t));
+    load("<p id=t>hello world</p>");
+    at(8, 8);
+    press(0, 2);
+    lift(0, 2);
+    Rect a, f;
+    CHECK(page_selection_ends(P, &a, &f));
+    CHECK(a.h > 0 && f.h > 0);
+    DomPoint p;
+    CHECK(page_point_at(P, f.x, f.y, &p));
+    CHECK(page_select_to(P, 2, f.x + 20, f.y));
+    CHECK(page_text_chosen(P));
+    CHECK(page_selection_ends(P, &a, &f));
+    load("<p id=t>hello world</p>");
+    CHECK(!page_selection_ends(P, &a, &f));
+}
+
+/**
  * Test mouse, keyboard, focus and scrolling as page scripts see them.
  * @return (int)
  */
 int main(void) {
     setup();
     t_mouse();
+    t_touch();
     t_moving_layout();
     t_prevent();
     t_capture();
