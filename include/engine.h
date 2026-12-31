@@ -435,6 +435,8 @@ void page_mouse_button(Page* p, const MouseInfo* m, bool down);
 bool page_wheel(Page* p, const MouseInfo* m);
 void page_mouse_leave(Page* p);
 int page_pans(Page* p, f32 x, f32 y);
+bool page_touch(Page* p, const TouchInfo* t);
+bool page_select_to(Page* p, int grip, f32 x, f32 y);
 bool page_drop_popup(Page* p);
 void page_key(Page* p, const KeyInfo* k, bool down);
 bool page_key_taken(Page* p);
@@ -526,6 +528,8 @@ typedef struct DomPoint {
 void page_selection(Page* p, DomPoint* anchor, DomPoint* focus);
 void page_set_selection(Page* p, DomPoint anchor, DomPoint focus);
 bool page_text_chosen(Page* p);
+bool page_selection_ends(Page* p, Rect* anchor, Rect* focus);
+bool page_point_at(Page* p, f32 x, f32 y, DomPoint* out);
 Element* page_context_table(Page* top);
 void page_prepare_script(Page* p, Element* script, bool force_async);
 void page_navigate_from(Page* p, Page* from, Str url, bool replace);
@@ -780,6 +784,7 @@ bool page_drag(Page* p, const MouseInfo* m, int phase, const Str* paths, int npa
 bool page_drag_files(Page* p, const MouseInfo* m, int phase, const struct ControlFile* files, int n,
                      Str text);
 bool page_dragged_link(Page* p, Buf* url);
+bool page_dragged_text(Page* p, Buf* text);
 void page_drag_stop(Page* p);
 bool page_drags(Page* p);
 bool page_fullscreen(Page* p);

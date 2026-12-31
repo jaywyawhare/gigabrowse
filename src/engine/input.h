@@ -91,6 +91,15 @@ typedef struct Pointer {
     Element* table;
     Element* lock;
     View* lock_v;
+
+    struct {
+        int id;
+        Element* el;
+        View* v;
+        Page* away;
+    } finger[TOUCH_MAX];
+
+    int nfingers;
 } Pointer;
 
 typedef VEC(Element*) Els;

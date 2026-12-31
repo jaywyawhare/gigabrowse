@@ -226,6 +226,9 @@ typedef enum {
     FAR_PORT_IS,
     FAR_TIED,
     FAR_TAB,
+    FAR_TOUCH,
+    FAR_SEL_ENDS,
+    FAR_SELECT_TO,
     FAR_CALLS
 } FarCall;
 

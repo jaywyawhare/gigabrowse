@@ -606,6 +606,23 @@ bool page_drag_files(Page* p, const MouseInfo* m, int phase, const struct Contro
 }
 
 /**
+ * Append what is being dragged: its address, or the text of the selection.
+ * @param p (Page*)
+ * @param text (Buf*)
+ * @return (bool) false when nothing of the page is dragged
+ */
+bool page_dragged_text(Page* p, Buf* text) {
+    Pointer* q;
+    if (!p || p->dead || !page_drags(p))
+        return false;
+    q = pointer_of(p);
+    if (q->data_foreign)
+        return false;
+    dragged_text(q, text);
+    return text->n > 0 || page_dragged_link(p, text);
+}
+
+/**
  * Append the address of the link that is being dragged, also by its picture, while nothing under
  * the mouse takes it.
  * @param p (Page*)

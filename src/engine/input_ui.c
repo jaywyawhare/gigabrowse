@@ -441,6 +441,8 @@ void ui_page_free(Page* p) {
     if (!q)
         return;
     popup_free(p);
+    while (q->nfingers)
+        drop(q->finger[--q->nfingers].el);
     drop_own(&q->status);
     drop_own(&q->tip);
     buf_free(&q->clip_text);
@@ -639,9 +641,20 @@ void ui_paint_opts(View* v, PaintOpts* o) {
  */
 bool page_text_chosen(Page* p) {
     DomPoint a, b;
+    View* v;
+    if (!p || p->dead)
+        return false;
+    p = root_of(p);
     if (p->far)
         return page_with_keys(p)->far->state.chosen;
-    page_selection(p, &a, &b);
+    v = focused_view(p);
+    if (live(v) && v->p->far)
+        return v->p->far->state.chosen;
+    if (live(v)) {
+        a = v->anchor;
+        b = v->caret;
+    } else
+        page_selection(p, &a, &b);
     return a.node && b.node && (a.node != b.node || a.off != b.off);
 }
 

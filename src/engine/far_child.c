@@ -809,6 +809,23 @@ static void call_more(FarView* v, const FmCall* q, Str all, Buf* text, FmResult*
         if (far_child.host && far_child.host->called && q->a < HOST_TOPICS)
             far_child.host->called(p, (HostTopic)q->a, all, text);
         break;
+    case FAR_TOUCH: {
+        TouchInfo t;
+        r->a = touch_unpack(all, &t) && page_touch(p, &t);
+        break;
+    }
+    case FAR_SEL_ENDS: {
+        Rect a, f;
+        r->a = page_selection_ends(p, &a, &f);
+        if (r->a) {
+            buf_put(text, &a, sizeof a);
+            buf_put(text, &f, sizeof f);
+        }
+        break;
+    }
+    case FAR_SELECT_TO:
+        r->a = page_select_to(p, (int)q->a, far_real(q->b), far_real(q->c));
+        break;
     default:
         if (call_others(v, q, all, text, r))
             break;

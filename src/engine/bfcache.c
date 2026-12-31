@@ -516,7 +516,11 @@ bool bfcache_restore(Page* p, u32 doc, bool by_script) {
  * @return (RestState)
  */
 RestState bfcache_lie_down(Page* p) {
-    if (!tab_may_rest(p) || !p->v->web)
+    if (!p->v->web)
+        return REST_NOT;
+    for (Req* q = p->v->reqs; q; q = p->v->reqs)
+        req_abort(q, false);
+    if (!tab_may_rest(p))
         return REST_NOT;
     view_unload_events(p->v, true);
     swap_left(p->v);

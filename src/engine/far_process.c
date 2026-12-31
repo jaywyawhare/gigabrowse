@@ -72,14 +72,14 @@ static void process_free(FarProcess* pr) {
 }
 
 /**
- * Give a new renderer the decoders and speakers of the system, by way of a thread of ours.
+ * Give a new renderer a channel for media, the chip and calls, by way of a thread of ours.
  * @param pr (FarProcess*)
  * @return (void)
  */
 static void give_media(FarProcess* pr) {
     IpcHandle ends[2];
     const u32 codecs = far_media_codecs();
-    if ((!codecs && !media_platform()->sink_open) || !ipc_pair(ends))
+    if (!ipc_pair(ends))
         return;
     pr->media = far_media_serve(ends[0], net_gate(pr->b->net));
     if (pr->media)

@@ -893,6 +893,8 @@ Page* page_stand_in_new(Browser* b, Page* parent, Str origin);
 void page_blank(View* v);
 void page_stands_for(Page* p, Str origin);
 void ui_page_free(Page* p);
+void touch_pack(Buf* out, const TouchInfo* t);
+bool touch_unpack(Str in, TouchInfo* t);
 void ui_hooks(View* v, LayoutHooks* l, PaintHooks* p);
 void ui_paint_opts(View* v, PaintOpts* o);
 void ui_overlay(View* v, Canvas* c);
