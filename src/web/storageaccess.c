@@ -15,6 +15,24 @@ bool web_cookies_refused(Page* p) {
 }
 
 /**
+ * Tell whether a page is of another site than its tab and may not ask for its cookies.
+ * @param p (Page*)
+ * @return (bool)
+ */
+bool web_storage_barred(Page* p) {
+    Url u, top;
+    if (page_may_ask_storage(p) || !url_parse(page_origin(p), NULL, &u))
+        return false;
+    bool r = !url_parse(page_top_origin(p), NULL, &top);
+    if (!r) {
+        r = !url_same_site(&top, &u);
+        url_free(&top);
+    }
+    url_free(&u);
+    return r;
+}
+
+/**
  * Return the page a document is shown in; NULL after throwing InvalidStateError.
  * @param w (WCall*)
  * @return (Page*)
@@ -46,7 +64,7 @@ WEB_OP(Document, requestStorageAccess) {
         return web_fail(w, "NotAllowedError", "The document has an opaque origin.");
     if (page_bare(p))
         return web_fail(w, "NotAllowedError", "The document is in a credentialless frame.");
-    if (web_cookies_refused(p) && !page_ask_storage_access(p))
+    if (web_storage_barred(p) || (web_cookies_refused(p) && !page_ask_storage_access(p)))
         return web_fail(w, "NotAllowedError", "Storage access was not granted.");
     return web_resolved(w->w, JS_UNDEFINED);
 }

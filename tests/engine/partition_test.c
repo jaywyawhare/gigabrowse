@@ -157,24 +157,36 @@ static Str later(Page* p, const char* js) {
 }
 
 /**
- * Add a frame that fills the page and show host/path in it.
+ * Append a frame with further attributes to a page and wait for it to load.
+ * @param p (Page*)
+ * @param host (const char*)
+ * @param path (const char*)
+ * @param attr (const char*) script that sets them on f
+ * @return (Page*)
+ */
+static Page* frame_as(Page* p, const char* host, const char* path, const char* attr) {
+    char js[512];
+    snprintf(js, sizeof js,
+             "{ const f = document.createElement('iframe'); f.style = 'position:fixed;left:0;top:0;"
+             "width:100%%;height:100%%;border:0'; %s; f.src = 'http://%s:%d%s'; "
+             "document.body.append(f) } 1",
+             attr, host, srv_port, path);
+    int n = page_nframes(p);
+    ev(p, js);
+    CHECK(page_run(p, 8000));
+    CHECK(page_nframes(p) == n + 1);
+    return page_frame(p, n);
+}
+
+/**
+ * Append a frame to a page and wait for it to load.
  * @param p (Page*)
  * @param host (const char*)
  * @param path (const char*)
  * @return (Page*)
  */
 static Page* frame(Page* p, const char* host, const char* path) {
-    char js[512];
-    snprintf(js, sizeof js,
-             "{ const f = document.createElement('iframe'); f.style = 'position:fixed;left:0;top:0;"
-             "width:100%%;height:100%%;border:0'; f.src = 'http://%s:%d%s'; "
-             "document.body.append(f) } 1",
-             host, srv_port, path);
-    int n = page_nframes(p);
-    ev(p, js);
-    CHECK(page_run(p, 8000));
-    CHECK(page_nframes(p) == n + 1);
-    return page_frame(p, n);
+    return frame_as(p, host, path, "");
 }
 
 /**
@@ -463,6 +475,16 @@ static void t_storage_access(void) {
     CHECK_STR(ev(t, "document.cookie"), S("n=1"));
     CHECK_STR(later(t, SENT), S("n=1"));
     CHECK_STR(ev(frame(p, "t.localhost", "/cookies"), TEXT), S(""));
+    static const char* const barred[] = {"f.allow = \"storage-access 'none'\"",
+                                         "f.sandbox = 'allow-scripts allow-same-origin'"};
+    go(p, "a.localhost", "/plain");
+    for (size_t i = 0; i < ARRAY_LEN(barred); i++) {
+        t = frame_as(p, "t.localhost", "/plain", barred[i]);
+        CHECK_STR(later(t, STATE), S("denied"));
+        CHECK_STR(later(t, ASK), S("NotAllowedError"));
+        CHECK_STR(later(frame_as(p, "www.a.localhost", "/plain", barred[i]), ASK), S("yes"));
+    }
+    CHECK(asked == 1);
     go(p, "b.localhost", "/plain");
     t      = frame(p, "t.localhost", "/plain");
     answer = false;

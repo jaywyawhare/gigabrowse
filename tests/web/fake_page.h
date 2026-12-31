@@ -2427,6 +2427,13 @@ f64 page_last_activation(Page* p) { return 0; }
 void page_consume_activation(Page* p) {}
 
 /**
+ * Let every frame ask: there is no policy and no sandbox.
+ * @param p (Page*)
+ * @return (bool)
+ */
+bool page_may_ask_storage(Page* p) { return true; }
+
+/**
  * Refuse: there is nobody to ask.
  * @param p (Page*)
  * @return (bool)

@@ -767,6 +767,7 @@ void page_tell_invalid(Page* p, Element* control, Str text);
 void page_set_pointer_capture(Page* p, Element* e);
 Element* page_pointer_capture(Page* p);
 bool page_button_down(Page* p);
+bool page_may_ask_storage(Page* p);
 bool page_ask_storage_access(Page* p);
 f64 page_last_activation(Page* p);
 void page_consume_activation(Page* p);

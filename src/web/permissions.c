@@ -224,9 +224,9 @@ static PermState status_now(Web* w, const Status* s) {
     if (s->given)
         return w->page && page_feature(w->page, S("clipboard-write")) ? PERM_ALLOW : PERM_BLOCK;
     if (s->cookies && w->page && page_browser(w->page))
-        return !web_cookies_refused(w->page)                     ? PERM_ALLOW
-               : page_feature_open(w->page, S("storage-access")) ? PERM_ASK
-                                                                 : PERM_BLOCK;
+        return web_storage_barred(w->page)    ? PERM_BLOCK
+               : web_cookies_refused(w->page) ? PERM_ASK
+                                              : PERM_ALLOW;
     return PERM_BLOCK;
 }
 

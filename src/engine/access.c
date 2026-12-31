@@ -118,6 +118,15 @@ void page_scrolled_by_user(const Page* p) {
 }
 
 /**
+ * Tell whether Permissions Policy and the sandbox of a frame let it ask for its cookies.
+ * @param p (Page*)
+ * @return (bool)
+ */
+bool page_may_ask_storage(Page* p) {
+    return !sandboxed(p, SB_STORAGE) && page_feature_open(p, S("storage-access"));
+}
+
+/**
  * Ask the user whether a frame may use the cookies its site has elsewhere, once for each click and
  * not again after a no; an answer of the last weeks holds without asking.
  * @param p (Page*)
@@ -128,8 +137,8 @@ bool page_ask_storage_access(Page* p) {
     const PageHost* h = &root_of(p)->h;
     Net* net          = p->b->net;
     Url u;
-    if (top->dead || p->v->in_unload || sandboxed(p, SB_STORAGE) ||
-        !page_feature_open(p, S("storage-access")) || !url_parse(page_origin(p), NULL, &u))
+    if (top->dead || p->v->in_unload || !page_may_ask_storage(p) ||
+        !url_parse(page_origin(p), NULL, &u))
         return false;
     Site* at          = site_ref(top->v->site);
     StorageAccess was = net_storage_access(net, at->ser, &u);

@@ -111,8 +111,8 @@ static bool lend_cookies(Far* f, Str embedded) {
     PageHost* h = far_host(f);
     Net* net    = f->p->b->net;
     Url u;
-    if (!far_speaks_for(f->pr, embedded) || sandboxed(f->p, SB_STORAGE) ||
-        !page_feature_open(f->p, S("storage-access")) || !url_parse(embedded, NULL, &u))
+    if (!far_speaks_for(f->pr, embedded) || !page_may_ask_storage(f->p) ||
+        !url_parse(embedded, NULL, &u))
         return false;
     Site* top              = site_ref(page_top(f->p)->v->site);
     const StorageAccess is = net_storage_access(net, top->ser, &u);

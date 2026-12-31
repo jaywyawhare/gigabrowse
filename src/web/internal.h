@@ -679,6 +679,7 @@ void web_storage_key_at(Page* p, Str origin, Buf* out);
 Str web_worker_key(const WorkerThread* th);
 bool web_cookies(Web* w, Buf* out, Str line);
 bool web_cookies_refused(Page* p);
+bool web_storage_barred(Page* p);
 void web_cookies_changed(Web* w);
 void web_idb_checkpoint(Web* w);
 void web_idb_shutdown(Web* w);
