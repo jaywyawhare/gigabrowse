@@ -30,7 +30,35 @@ static struct {
     long win;
     f32 x, y;
     Window settings;
+    Buf lend;
+    bool lending, lend_uris, lend_done, lend_ok;
+    Window lend_from, lend_to;
 } clip;
+
+enum {
+    XA_SELECTION,
+    XA_AWARE,
+    XA_TYPES,
+    XA_ENTER,
+    XA_POSITION,
+    XA_STATUS,
+    XA_COPY,
+    XA_LEAVE,
+    XA_DROP,
+    XA_FINISHED
+};
+
+/**
+ * Return an atom of the drag protocol.
+ * @param k (int) XA_
+ * @return (Atom_)
+ */
+static Atom_ xa(int k) {
+    static const char* const names[] = {
+        "XdndSelection", "XdndAware",      "XdndTypeList", "XdndEnter", "XdndPosition",
+        "XdndStatus",    "XdndActionCopy", "XdndLeave",    "XdndDrop",  "XdndFinished"};
+    return x_atom(names[k]);
+}
 
 /**
  * Read a whole property.
@@ -268,20 +296,28 @@ static bool give_piece(const XPropertyEvent* e) {
  */
 static void give(const XSelectionRequestEvent* r) {
     int k          = r->selection == XA_PRIMARY;
-    bool picture   = !k && clip.picture;
+    bool drag      = r->selection == xa(XA_SELECTION);
+    bool picture   = !k && !drag && clip.picture;
     Atom_ property = r->property ? r->property : r->target;
-    Atom_ types[]  = {
-        x_atom("TARGETS"),    x_atom("UTF8_STRING"), x_atom("text/plain;charset=utf-8"),
-        x_atom("text/plain"), x_atom("TEXT"),        XA_STRING,
-        x_atom(SECRET_MARK)};
-    XEvent e = {0};
-    if (picture) {
-        types[1] = x_atom("image/png");
-        types[2] = types[ARRAY_LEN(types) - 1];
+    Atom_ types[8];
+    XEvent e   = {0};
+    size_t n   = 0;
+    types[n++] = x_atom("TARGETS");
+    if (picture)
+        types[n++] = x_atom("image/png");
+    else {
+        if (drag && clip.lend_uris)
+            types[n++] = x_atom("text/uri-list");
+        types[n++] = x_atom("UTF8_STRING");
+        types[n++] = x_atom("text/plain;charset=utf-8");
+        types[n++] = x_atom("text/plain");
+        types[n++] = x_atom("TEXT");
+        types[n++] = XA_STRING;
     }
-    size_t n   = picture ? 2 : ARRAY_LEN(types) - 1;
+    types[n]   = x_atom(SECRET_MARK);
     bool known = false;
-    bool hint  = !k && clip.own[k] && clip.secret;
+    bool hint  = !k && !drag && clip.own[k] && clip.secret;
+    bool ours  = drag ? clip.lending : clip.own[k];
     for (size_t i = 1; i < n; i++)
         known |= types[i] == r->target;
     for (size_t i = clip.out.n; i-- > 0;)
@@ -294,8 +330,8 @@ static void give(const XSelectionRequestEvent* r) {
                             (int)n + hint);
     else if (hint && r->target == types[n])
         g_x.XChangeProperty(g_x.d, r->requestor, property, r->target, 8, 0, (const u8*)"secret", 6);
-    else if (known && clip.own[k])
-        give_text(r, property, buf_str(&clip.mine[k]));
+    else if (known && ours)
+        give_text(r, property, drag ? buf_str(&clip.lend) : buf_str(&clip.mine[k]));
     else
         property = 0;
     e.selection = (XSelectionEvent){.type      = SelectionNotify,
@@ -314,7 +350,7 @@ static void give(const XSelectionRequestEvent* r) {
  */
 void xclip_accept_drags(Window w) {
     Atom_ version = 5;
-    g_x.XChangeProperty(g_x.d, w, x_atom("XdndAware"), XA_ATOM, 32, 0, (const u8*)&version, 1);
+    g_x.XChangeProperty(g_x.d, w, xa(XA_AWARE), XA_ATOM, 32, 0, (const u8*)&version, 1);
 }
 
 /**
@@ -362,7 +398,7 @@ static void enter_drag(const XClientMessageEvent* e) {
     end_drag();
     clip.from = (Window)e->data.l[0];
     if (e->data.l[1] & 1)
-        x_property(clip.from, x_atom("XdndTypeList"), &type, &b, false);
+        x_property(clip.from, xa(XA_TYPES), &type, &b, false);
     else
         buf_put(&b, &e->data.l[2], 3 * sizeof(long));
     for (size_t i = 0; i < ARRAY_LEN(want) && !clip.type; i++)
@@ -389,9 +425,9 @@ static bool drag_message(PWin* p, const XClientMessageEvent* e) {
     XEvent back = {.client = {.type = ClientMessage, .window = (Window)e->data.l[0], .format = 32}};
     long* l     = back.client.data.l;
     l[0]        = (long)e->window;
-    if (what == x_atom("XdndEnter"))
+    if (what == xa(XA_ENTER))
         enter_drag(e);
-    else if (what == x_atom("XdndPosition")) {
+    else if (what == xa(XA_POSITION)) {
         int x, y;
         Window child;
         g_x.XTranslateCoordinates(g_x.d, g_x.root, e->window, (int)(e->data.l[2] >> 16 & 0xffff),
@@ -402,7 +438,7 @@ static bool drag_message(PWin* p, const XClientMessageEvent* e) {
         if (clip.type && !clip.asked) {
             Buf b      = {0};
             clip.asked = true;
-            if (convert(x_atom("XdndSelection"), clip.type, (Time)e->data.l[3], &b)) {
+            if (convert(xa(XA_SELECTION), clip.type, (Time)e->data.l[3], &b)) {
                 buf_putc(&b, 0);
                 clip.text = b.p;
             } else
@@ -410,22 +446,27 @@ static bool drag_message(PWin* p, const XClientMessageEvent* e) {
         }
         if (clip.text)
             tell_drag(IN_DRAG);
-        back.client.message_type = x_atom("XdndStatus");
+        back.client.message_type = xa(XA_STATUS);
         l[1]                     = clip.text != NULL;
-        l[4]                     = clip.text ? (long)x_atom("XdndActionCopy") : 0;
+        l[4]                     = clip.text ? (long)xa(XA_COPY) : 0;
         g_x.XSendEvent(g_x.d, back.client.window, 0, 0, &back);
-    } else if (what == x_atom("XdndLeave")) {
+    } else if (what == xa(XA_LEAVE)) {
         clip.win = p->id;
         tell_drag(IN_DRAG_END);
         end_drag();
-    } else if (what == x_atom("XdndDrop")) {
+    } else if (what == xa(XA_DROP)) {
         if (clip.text)
             tell_drag(IN_DROP);
-        back.client.message_type = x_atom("XdndFinished");
+        back.client.message_type = xa(XA_FINISHED);
         l[1]                     = clip.text != NULL;
-        l[2]                     = clip.text ? (long)x_atom("XdndActionCopy") : 0;
+        l[2]                     = clip.text ? (long)xa(XA_COPY) : 0;
         g_x.XSendEvent(g_x.d, back.client.window, 0, 0, &back);
         end_drag();
+    } else if (what == xa(XA_STATUS) && clip.lending) {
+        clip.lend_ok = e->data.l[1] & 1;
+    } else if (what == xa(XA_FINISHED) && clip.lending) {
+        clip.lend_done = true;
+        clip.lend_ok   = e->data.l[1] & 1;
     } else
         return false;
     return true;
@@ -492,9 +533,12 @@ void xclip_settings(void) {
 bool xclip_event(const XEvent* e) {
     if (e->type == SelectionRequest)
         give(&e->request);
-    else if (e->type == SelectionClear)
-        clip.own[e->clear.selection == XA_PRIMARY] = false;
-    else if (e->type == PropertyNotify && clip.settings && e->property.window == clip.settings) {
+    else if (e->type == SelectionClear) {
+        if (e->clear.selection == xa(XA_SELECTION))
+            clip.lending = false;
+        else
+            clip.own[e->clear.selection == XA_PRIMARY] = false;
+    } else if (e->type == PropertyNotify && clip.settings && e->property.window == clip.settings) {
         xclip_settings();
         plat_apply_theme(app.prof.set.theme);
     } else if (e->type == PropertyNotify)
@@ -507,9 +551,150 @@ bool xclip_event(const XEvent* e) {
                     return drag_message(p, &e->client);
             }
         }
+        if (clip.lending && clip.lend_from == e->client.window)
+            return drag_message(&(PWin){0}, &e->client);
         return false;
     } else
         return e->any.window == g_x.self;
+    return true;
+}
+
+/**
+ * Find the window under the pointer that takes a drag, and the pointer on the root.
+ * @param x (int*)
+ * @param y (int*)
+ * @param held (bool*) whether the first button is down
+ * @return (Window) 0 when none takes it
+ */
+static Window drop_target(int* x, int* y, bool* held) {
+    Window root = 0, child = 0, w;
+    int wx, wy;
+    unsigned mask = 0;
+    Atom_ type;
+    Buf b = {0};
+    if (!g_x.XQueryPointer(g_x.d, g_x.root, &root, &child, x, y, &wx, &wy, &mask))
+        return 0;
+    *held = mask & Button1Mask;
+    w     = child ? child : g_x.root;
+    for (;;) {
+        Window next = 0;
+        if (!g_x.XTranslateCoordinates(g_x.d, g_x.root, w, *x, *y, &wx, &wy, &next) || !next)
+            break;
+        w = next;
+    }
+    while (w) {
+        if (x_property(w, xa(XA_AWARE), &type, &b, false) && b.n) {
+            buf_free(&b);
+            return w;
+        }
+        buf_free(&b);
+        b         = (Buf){0};
+        Window up = 0, parent = 0, *kids = NULL;
+        unsigned n = 0;
+        if (w == g_x.root || !g_x.XQueryTree(g_x.d, w, &up, &parent, &kids, &n))
+            break;
+        if (kids)
+            g_x.XFree(kids);
+        w = parent;
+    }
+    return 0;
+}
+
+/**
+ * Send one Xdnd client message to a window.
+ * @param to (Window)
+ * @param what (Atom_)
+ * @param a (long)
+ * @param b (long)
+ * @param c (long)
+ * @param d (long)
+ * @return (void)
+ */
+static void xdnd(Window to, Atom_ what, long a, long b, long c, long d) {
+    XEvent e              = {.client = {.type = ClientMessage, .window = to, .format = 32}};
+    e.client.message_type = what;
+    e.client.data.l[0]    = (long)clip.lend_from;
+    e.client.data.l[1]    = a;
+    e.client.data.l[2]    = b;
+    e.client.data.l[3]    = c;
+    e.client.data.l[4]    = d;
+    g_x.XSendEvent(g_x.d, to, 0, 0, &e);
+}
+
+/**
+ * Follow the pointer over other windows until the button is let go.
+ * @return (void)
+ */
+static void follow_lend(void) {
+    int x = 0, y = 0;
+    bool held = true;
+    g_x.XGrabPointer(g_x.d, clip.lend_from, 0, ButtonReleaseMask | PointerMotionMask, 1, 1, 0, 0,
+                     g_x.now);
+    while (held && clip.lending && g_screen && g_screen->pump()) {
+        Window to = drop_target(&x, &y, &held);
+        if (to != clip.lend_to) {
+            if (clip.lend_to)
+                xdnd(clip.lend_to, xa(XA_LEAVE), 0, 0, 0, 0);
+            clip.lend_to = to;
+            clip.lend_ok = false;
+            if (to) {
+                long version  = 5 << 24;
+                long types[3] = {
+                    (long)x_atom(clip.lend_uris ? "text/uri-list" : "text/plain;charset=utf-8"),
+                    (long)x_atom("text/plain"), (long)x_atom("UTF8_STRING")};
+                xdnd(to, xa(XA_ENTER), version, types[0], types[1], types[2]);
+            }
+        }
+        if (to)
+            xdnd(to, xa(XA_POSITION), 0, (long)((x & 0xffff) << 16 | (y & 0xffff)), (long)g_x.now,
+                 (long)xa(XA_COPY));
+        struct pollfd f = {g_x.XConnectionNumber(g_x.d), POLLIN, 0};
+        g_x.XFlush(g_x.d);
+        poll(&f, 1, 10);
+    }
+    if (clip.lend_to && clip.lend_ok)
+        xdnd(clip.lend_to, xa(XA_DROP), 0, (long)g_x.now, 0, 0);
+    else if (clip.lend_to)
+        xdnd(clip.lend_to, xa(XA_LEAVE), 0, 0, 0, 0);
+    for (f64 end = now_ms() + 1500;
+         clip.lend_to && clip.lend_ok && !clip.lend_done && now_ms() < end;) {
+        if (g_screen)
+            g_screen->pump();
+        struct pollfd f = {g_x.XConnectionNumber(g_x.d), POLLIN, 0};
+        poll(&f, 1, 10);
+    }
+    g_x.XUngrabPointer(g_x.d, g_x.now);
+}
+
+/**
+ * Offer a text to other programs as a drag that has left the window.
+ * @param p (PWin*)
+ * @param text (Str)
+ * @param uris (bool) it is a list of addresses
+ * @return (bool) false when the drag cannot start
+ */
+bool xclip_lend(PWin* p, Str text, bool uris) {
+    Buf offer = {0};
+    if (!p || !p->on || !text.n)
+        return false;
+    buf_puts(&offer, text);
+    if (uris && (offer.n < 2 || offer.p[offer.n - 1] != '\n'))
+        buf_puts(&offer, S("\r\n"));
+    buf_free(&clip.lend);
+    clip.lend      = offer;
+    clip.lend_uris = uris;
+    clip.lend_from = *(Window*)p->on;
+    clip.lend_to   = 0;
+    clip.lend_done = clip.lend_ok = false;
+    clip.lending                  = true;
+    g_x.XSetSelectionOwner(g_x.d, xa(XA_SELECTION), clip.lend_from, g_x.now);
+    if (g_x.XGetSelectionOwner(g_x.d, xa(XA_SELECTION)) != clip.lend_from) {
+        clip.lending = false;
+        return false;
+    }
+    follow_lend();
+    clip.lending = false;
+    clip.lend_to = 0;
     return true;
 }
 
@@ -523,5 +708,6 @@ void xclip_free(void) {
     vec_free(&clip.out);
     buf_free(&clip.mine[0]);
     buf_free(&clip.mine[1]);
+    buf_free(&clip.lend);
     end_drag();
 }

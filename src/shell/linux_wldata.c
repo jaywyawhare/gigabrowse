@@ -31,6 +31,9 @@ static struct {
     char *mark, *commit;
     int mark_a, mark_b;
     u32 before, after;
+    u32 lent;
+    Buf lent_text;
+    bool lent_done;
 } data;
 
 /**
@@ -269,6 +272,23 @@ void wldata_disown(void) {
  */
 static void source_event(WireMsg* m, bool primary) {
     bool asked = m->op == (primary ? 0 : 1), over = m->op == (primary ? 1 : 2);
+    if (!primary && m->object == data.lent) {
+        if (m->op == 1) {
+            Sending* s = xcalloc(1, sizeof *s);
+            Str text   = buf_str(&data.lent_text);
+            s->fd      = wire_take_fd();
+            s->n       = text.n;
+            s->text    = str_dupz(text);
+            if (s->fd < 0 || !os_thread(send_text, s, 0)) {
+                if (s->fd >= 0)
+                    close(s->fd);
+                free(s->text);
+                free(s);
+            }
+        } else if (m->op == 2 || m->op == 4)
+            data.lent_done = true;
+        return;
+    }
     if (asked) {
         Str text   = str_eq(wire_s(m), S(SECRET_MARK)) ? S("secret") : buf_str(&data.mine[primary]);
         Sending* s = xcalloc(1, sizeof *s);
@@ -497,12 +517,55 @@ void wldata_event(WireMsg* m, WlKind kind) {
 }
 
 /**
+ * Offer a text to other programs as a drag that has left the window.
+ * @param p (PWin*)
+ * @param text (Str)
+ * @param uris (bool) it is a list of addresses
+ * @return (bool) false when the drag cannot start
+ */
+bool wldata_lend(PWin* p, Str text, bool uris) {
+    static const char* const plain[] = {
+        "text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "STRING", "TEXT", NULL};
+    static const char* const links[] = {"text/uri-list", "text/plain;charset=utf-8", "text/plain",
+                                        "UTF8_STRING", NULL};
+    const char* const* types         = uris ? links : plain;
+    const WlWin* q                   = p ? p->on : NULL;
+    Buf offer                        = {0};
+    if (!q || !data.device || !g_wl_serial || !text.n)
+        return false;
+    buf_puts(&offer, text);
+    if (uris && (offer.n < 2 || offer.p[offer.n - 1] != '\n'))
+        buf_puts(&offer, S("\r\n"));
+    buf_free(&data.lent_text);
+    data.lent_text = offer;
+    data.lent      = wire_make(WL_DATA_SOURCE, NULL);
+    data.lent_done = false;
+    for (; *types; types++)
+        wire_send(data.lent, 0, "s", *types);
+    if (g_wl.data_v >= 3)
+        wire_send(data.lent, 2, "u", 1u);
+    wire_send(data.device, 0, "ouou", data.lent, q->surface, 0u, g_wl_serial);
+    wire_flush();
+    for (f64 end = now_ms() + 60000; !data.lent_done && now_ms() < end;) {
+        if (!g_screen || !g_screen->pump())
+            break;
+        struct pollfd f = {wire_fd(), POLLIN, 0};
+        poll(&f, 1, 10);
+    }
+    wire_send(data.lent, 1, "");
+    wire_forget(data.lent);
+    data.lent = 0;
+    return true;
+}
+
+/**
  * Free what is kept.
  * @return (void)
  */
 void wldata_free(void) {
     buf_free(&data.mine[0]);
     buf_free(&data.mine[1]);
+    buf_free(&data.lent_text);
     vec_free(&data.offers);
     free(data.drag_text);
     free(data.mark);

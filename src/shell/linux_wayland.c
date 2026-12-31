@@ -38,6 +38,7 @@ static struct {
     f32 step_x, step_y;
     bool fingers, stopped, scrolled;
     u32 time;
+    bool taken;
     int shown;
     u32 cursor;
     Shared cursor_mem;
@@ -572,6 +573,40 @@ static void gesture_event(WireMsg* m, bool pinch) {
 }
 
 /**
+ * Tell the page of one Wayland finger.
+ * @param p (const PWin*)
+ * @param phase (int) TOUCH_
+ * @param id (int)
+ * @param x (f32)
+ * @param y (f32)
+ * @return (void)
+ */
+static void touch_page(const PWin* p, int phase, int id, f32 x, f32 y) {
+    wl.taken |= win_touch(((PWin*)p)->w, phase, id, x, y,
+                          &(TouchInfo){.n = 1, .p[0] = {.id = id, .x = x, .y = y}});
+}
+
+/**
+ * End the first finger: pan on, or click if it never moved and the page did not take it.
+ * @param p (const PWin*)
+ * @param e (InEvent*)
+ * @param op (u32)
+ * @return (void)
+ */
+static void touch_up(const PWin* p, InEvent* e, u32 op) {
+    wl.finger = -1;
+    e->kind   = wl.panning ? IN_PAN_END : IN_MOVE;
+    if (!wl.taken)
+        in_push(*e);
+    for (int i = 0; i < 2 && !wl.panning && !wl.taken && op == 1; i++) {
+        e->kind = IN_BUTTON;
+        e->down = i == 0;
+        in_push(*e);
+    }
+    wl.taken = false;
+}
+
+/**
  * Follow the first finger on a touch screen: it scrolls, or clicks when it has not moved.
  * @param m (WireMsg*)
  * @return (void)
@@ -585,35 +620,35 @@ static void touch_event(WireMsg* m) {
         return;
     InEvent e = {.win = p->id, .t = time, .x = wl.sx, .y = wl.sy};
     f32 x = m->op == 1 ? wl.tx : wire_f(m), y = m->op == 1 ? wl.ty : wire_f(m);
+    int phase = TOUCH_END;
+    if (m->op == 0)
+        phase = TOUCH_START;
+    else if (m->op == 2)
+        phase = TOUCH_MOVE;
+    else if (m->op == 4)
+        phase = TOUCH_CANCEL;
     if (m->op == 0) {
         g_wl_serial = serial;
         wl.finger   = id;
         wl.touched  = surface;
         wl.sx = wl.tx = x;
         wl.sy = wl.ty = y;
-        wl.panning    = false;
-    } else if (m->op == 2) {
+        wl.panning = wl.taken = false;
+    }
+    touch_page(p, phase, id, x, y);
+    if (m->op == 2) {
         wl.panning |= hypotf(x - wl.sx, y - wl.sy) > 8;
-        if (wl.panning) {
-            e.kind = IN_PAN;
-            e.dx   = wl.tx - x;
-            e.dy   = wl.ty - y;
-            in_push(e);
-        }
+        if (wl.panning && !wl.taken)
+            in_push((InEvent){.kind = IN_PAN, .win = p->id, .t = time, .x = wl.sx, .y = wl.sy,
+                              .dx = wl.tx - x, .dy = wl.ty - y});
         if (wl.panning) {
             wl.tx = x;
             wl.ty = y;
         }
-    } else {
-        wl.finger = -1;
-        e.kind    = wl.panning ? IN_PAN_END : IN_MOVE;
-        in_push(e);
-        for (int i = 0; i < 2 && !wl.panning && m->op == 1; i++) {
-            e.kind = IN_BUTTON;
-            e.down = i == 0;
-            in_push(e);
-        }
+        return;
     }
+    if (m->op != 0)
+        touch_up(p, &e, m->op);
 }
 
 /**
@@ -1034,4 +1069,6 @@ const Screen screen_wayland = {.name        = "wayland",
                                .read        = wldata_read,
                                .caret       = wldata_caret,
                                .beep        = beep,
-                               .parent      = parent_name};
+                               .parent      = parent_name,
+                               .grab        = portal_quick_grab,
+                               .lend        = wldata_lend};

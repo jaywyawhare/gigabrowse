@@ -2,6 +2,9 @@
 #include "media.h"
 #include "os.h"
 #include "vault.h"
+#ifdef __ANDROID__
+#include "java_android.h"
+#endif
 #include <langinfo.h>
 #include <locale.h>
 #include <math.h>
@@ -258,14 +261,15 @@ static f64 draw_all(f64 next) {
  * @return (void)
  */
 static void rest_until(f64 until) {
-    enum { SCREEN, PORTAL, OPEN, AX, NETS, BELLS = 32, ALL = NETS + BELLS };
+    enum { SCREEN, PORTAL, OPEN, AX, PLACE, NETS, BELLS = 32, ALL = NETS + BELLS };
 
     int bells[BELLS];
 
     struct pollfd f[ALL] = {[SCREEN] = {g_screen ? g_screen->fd() : -1, POLLIN, 0},
                             [PORTAL] = {portal_fd(), POLLIN, 0},
                             [OPEN]   = {open_fd(), POLLIN, 0},
-                            [AX]     = {ax_fd(), POLLIN, 0}};
+                            [AX]     = {ax_fd(), POLLIN, 0},
+                            [PLACE]  = {services_fd(), POLLIN, 0}};
     const int n          = NETS + apps_bells(bells, BELLS);
     for (int i = NETS; i < n; i++)
         f[i] = (struct pollfd){bells[i - NETS], POLLIN, 0};
@@ -280,6 +284,8 @@ static void rest_until(f64 until) {
         open_pump();
     if (f[AX].revents)
         ax_pump();
+    if (f[PLACE].revents)
+        services_pump();
 }
 
 /**
@@ -535,6 +541,10 @@ int plat_run(void) {
         portal_start();
         open_start(app.prof.dir);
     }
+#ifndef __ANDROID__
+    if (!drive_file)
+        services_linux();
+#endif
     const struct sigaction end = {.sa_handler = end_signal, .sa_flags = SA_RESETHAND};
     sigaction(SIGTERM, &end, NULL);
     sigaction(SIGINT, &end, NULL);
@@ -717,12 +727,12 @@ void plat_fullscreen(Win* w) {
 }
 
 /**
- * Refuse: the pointer cannot be held here yet.
+ * Hold the pointer for a hidden run; a visible window cannot keep it yet.
  * @param w (Win*)
  * @param on (bool)
- * @return (bool) false
+ * @return (bool) false when a visible window would have to keep it
  */
-bool plat_hold_pointer(Win* w, bool on) { return false; }
+bool plat_hold_pointer(Win* w, bool on) { return drive_asks() || !g_screen; }
 
 /**
  * Read the game controllers: there are none here.
@@ -952,6 +962,12 @@ int plat_open_panel(Win* w, bool multiple, bool dirs, Str accept, void (*each)(v
         return 0;
     if (drive_asks())
         return drive_panel(false, "", each, ud);
+#ifdef __ANDROID__
+    if (!app_scripted() && java_pick_begin(dirs ? 2 : 0, multiple, accept, NULL)) {
+        ask_wait(w, java_pick_ready);
+        return java_pick_take(each, ud);
+    }
+#endif
     int n = app_scripted() ? -1 : portal_choose(w->plat, &ask, "", accept, each, ud);
     if (n >= 0)
         return n;
@@ -1000,6 +1016,12 @@ bool plat_save_panel(Win* w, const char* name, Buf* path) {
         return false;
     if (drive_asks())
         return drive_panel(true, name, keep_path, path) > 0;
+#ifdef __ANDROID__
+    if (!app_scripted() && java_pick_begin(1, false, S(""), name)) {
+        ask_wait(w, java_pick_ready);
+        return java_pick_save(path);
+    }
+#endif
     int n   = app_scripted() ? -1 : portal_choose(w->plat, &ask, name, S(""), keep_path, &got);
     bool ok = n > 0;
     if (n < 0) {
@@ -1092,10 +1114,18 @@ static void open_with_desktop(const char* what) {
  * @return (void)
  */
 void plat_open_file(const char* path) {
+#ifdef __ANDROID__
+    OsStat st;
+    if (running && path && os_stat(path, &st) && st.dir)
+        java_downloads();
+    else if (running && path)
+        java_open_file(path);
+#else
     if (running && g_screen && g_screen->downloads)
         g_screen->downloads();
     else if (running && path[0] == '/')
         open_with_desktop(path);
+#endif
 }
 
 /**
@@ -1137,6 +1167,11 @@ void plat_open_url(const char* url) {
  * @return (void)
  */
 void plat_reveal(const char* path) {
+#ifdef __ANDROID__
+    if (running)
+        java_downloads();
+    return;
+#endif
     if (!running || portal_show_file(path))
         return;
     const char* end = strrchr(path, '/');

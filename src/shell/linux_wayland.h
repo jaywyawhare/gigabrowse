@@ -84,6 +84,7 @@ void wldata_own(bool primary, Str text, bool secret);
 bool wldata_own_picture(Str png, bool secret);
 void wldata_disown(void);
 bool wldata_read(bool primary, Buf* out);
+bool wldata_lend(PWin* p, Str text, bool uris);
 void wldata_caret(PWin* p, Rect r, bool reset);
 void wldata_free(void);
 PWin* wl_window(u32 surface);

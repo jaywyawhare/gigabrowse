@@ -22,6 +22,7 @@ enum {
     PropertyChangeMask = 1 << 22
 };
 enum { ShiftMask = 1, LockMask = 2, ControlMask = 4, Mod1Mask = 8, Mod4Mask = 64 };
+enum { Button1Mask = 1 << 8 };
 enum { CWBackPixel = 2, CWBorderPixel = 8, CWBitGravity = 16, CWEventMask = 2048, CWColormap = 8192 };
 enum { XA_ATOM = 4, XA_CARDINAL = 6, XA_STRING = 31, XA_WM_CLASS = 67, XA_PRIMARY = 1 };
 enum {
@@ -335,6 +336,12 @@ typedef struct XIMDraw {
     F(int, XDefineCursor, (XDisplay*, Window, XID))                                                \
     F(int, XBell, (XDisplay*, int))                                                                \
     F(int, XTranslateCoordinates, (XDisplay*, Window, Window, int, int, int*, int*, Window*))      \
+    F(int, XQueryPointer,                                                                          \
+      (XDisplay*, Window, Window*, Window*, int*, int*, int*, int*, unsigned*))                    \
+    F(int, XGrabPointer,                                                                           \
+      (XDisplay*, Window, int, unsigned, int, int, Window, unsigned long, Time))                   \
+    F(int, XUngrabPointer, (XDisplay*, Time))                                                      \
+    F(int, XQueryTree, (XDisplay*, Window, Window*, Window*, Window**, unsigned*))                 \
     F(int, XQueryExtension, (XDisplay*, const char*, int*, int*, int*))                            \
     F(int, XGetEventData, (XDisplay*, XGenericEventCookie*))                                       \
     F(void, XFreeEventData, (XDisplay*, XGenericEventCookie*))                                     \
@@ -409,6 +416,7 @@ bool xclip_own_picture(Str png, bool secret);
 void xclip_disown(void);
 bool xclip_read(bool primary, Buf* out);
 void xclip_accept_drags(Window w);
+bool xclip_lend(PWin* p, Str text, bool uris);
 bool x_property(Window w, Atom_ name, Atom_* type, Buf* out, bool remove);
 void xclip_settings(void);
 void xclip_free(void);

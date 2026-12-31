@@ -106,6 +106,11 @@ typedef struct Services {
 extern Services services;
 void services_pretend(void);
 void services_cocoa(void);
+void services_linux(void);
+void services_android(void);
+void services_android_pump(void);
+void ax_android_start(void);
+void ax_android_pump(void);
 void service_fix(const GeoFix* f);
 void service_notice(u32 key, NoticeEvent e);
 

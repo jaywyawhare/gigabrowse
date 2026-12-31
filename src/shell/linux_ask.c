@@ -86,11 +86,14 @@ static void redraw(void) {
  * @return (void)
  */
 static void finish(int answer) {
+    Win* w = pop.w;
     if (!pop.kind)
         return;
     redraw();
     pop.answer = answer;
     pop.kind   = POP_NONE;
+    if (w)
+        plat_ax_changed(w);
 }
 
 /**
@@ -122,6 +125,7 @@ static int ask(Win* w, PopKind kind) {
     KEEP_APP;
     app.in_page++;
     redraw();
+    plat_ax_changed(w);
     while (pop.kind && !app_ending() && !(pop.done && pop.done())) {
         TextField* f = kind == POP_DIALOG ? typed() : NULL;
         int phase    = f ? (int)(fmod(now_ms() - f->blink0, 1060) / 530) : 0;
@@ -134,6 +138,7 @@ static int ask(Win* w, PopKind kind) {
     app.in_page--;
     pop.kind = POP_NONE;
     pop.w    = NULL;
+    plat_ax_changed(w);
     plat_wake();
     return pop.answer;
 }
@@ -252,6 +257,8 @@ static void light(int i, bool follow) {
         Str keys, title = item_text(&pop.items[i], &keys);
         say(title, S(""));
     }
+    if (pop.w)
+        plat_ax_changed(pop.w);
     if (i >= 0 && follow) {
         Rect r = item_rect(i);
         pop.scroll += MIN(0, r.y - pop.r.y - MENU_PAD);
@@ -590,6 +597,8 @@ static void press_part(int part) {
     else if (part == ON_CHECK)
         pop.checked = !pop.checked;
     redraw();
+    if (pop.kind == POP_DIALOG && pop.w)
+        plat_ax_changed(pop.w);
 }
 
 /**
@@ -672,6 +681,8 @@ static void dialog_key(const KeyIn* k) {
             at = (at + (k->m.shift ? n - 1 : 1)) % n;
         while (rect_empty(pop.part[order[at]]));
         pop.focus = order[at];
+        if (pop.w)
+            plat_ax_changed(pop.w);
     } else if (typed())
         field_key(typed(), k);
     else if (k->vk == 49)
@@ -763,6 +774,8 @@ static void press_field(int part, f32 x) {
     field_select(f, off, off);
     field_free(&dots);
     redraw();
+    if (pop.w)
+        plat_ax_changed(pop.w);
 }
 
 /**
@@ -897,4 +910,206 @@ bool ask_script_menu(const char* title) {
     }
     finish(answer);
     return true;
+}
+
+/**
+ * List the parts of the dialog that a screen reader can land on.
+ * @param out (int[8])
+ * @return (int) how many
+ */
+static int dialog_parts(int out[8]) {
+    int n = 0;
+    if (pop.kind == POP_DIALOG)
+        layout_dialog();
+    if (pop.lines.n)
+        out[n++] = AX_MSG;
+    for (int i = ON_FIELD; i <= ON_CHECK; i++)
+        if (!rect_empty(pop.part[i]))
+            out[n++] = i;
+    if (!rect_empty(pop.part[ON_NO]))
+        out[n++] = ON_NO;
+    if (!rect_empty(pop.part[ON_YES]))
+        out[n++] = ON_YES;
+    return n;
+}
+
+/**
+ * Return whether a menu or a dialog is open, as a menu or a dialog.
+ * @return (int) 1 for a menu, 2 for a dialog, 0 for none
+ */
+int ask_ax_root(void) { return pop.kind == POP_MENU ? 1 : pop.kind == POP_DIALOG ? 2 : 0; }
+
+/**
+ * Count the objects in the open menu or dialog.
+ * @return (int)
+ */
+int ask_ax_count(void) {
+    int ids[8];
+    return pop.kind == POP_MENU ? pop.n : pop.kind == POP_DIALOG ? dialog_parts(ids) : 0;
+}
+
+/**
+ * Read one object of the open menu or dialog.
+ * @param i (int)
+ * @param kind (int*) AX_ITEM and the others
+ * @param name (Buf*)
+ * @param r (Rect*)
+ * @param on (bool*) checked
+ * @param focus (bool*)
+ * @param enabled (bool*)
+ * @return (bool) false when it is gone
+ */
+bool ask_ax_get(int i, int* kind, Buf* name, Rect* r, bool* on, bool* focus, bool* enabled) {
+    int ids[8], part;
+    Str keys;
+    if (i < 0 || i >= ask_ax_count())
+        return false;
+    *on = *focus = false;
+    *enabled     = true;
+    if (pop.kind == POP_MENU) {
+        const MenuItem* it = &pop.items[i];
+        layout_menu();
+        *kind    = it->title ? AX_ITEM : AX_SEP;
+        *r       = item_rect(i);
+        *enabled = it->title && !it->disabled;
+        *on      = it->checked;
+        *focus   = i == pop.sel;
+        if (it->title)
+            buf_puts(name, item_text(it, &keys));
+        return true;
+    }
+    layout_dialog();
+    dialog_parts(ids);
+    part   = ids[i];
+    *focus = part == pop.focus;
+    if (part == AX_MSG) {
+        *kind = AX_STATIC;
+        *r    = (Rect){pop.r.x + 24, pop.r.y + 56, pop.r.w - 48, TEXT_ROW * (f32)pop.lines.n};
+        for (size_t k = 0; k < pop.lines.n; k++) {
+            if (k)
+                buf_putc(name, ' ');
+            buf_puts(name, pop.lines.p[k]);
+        }
+    } else if (part == ON_FIELD || part == ON_SECRET) {
+        *kind = AX_ENTRY;
+        *r    = pop.part[part];
+        buf_puts(name, str_c(part == ON_SECRET ? "Password"
+                             : pop.asks == 4   ? "Name"
+                             : pop.heading     ? pop.heading
+                                               : ""));
+        *focus = pop.focus == part;
+    } else if (part == ON_CHECK) {
+        *kind = AX_CHECK;
+        *r    = pop.part[part];
+        *on   = pop.checked;
+        buf_puts(name, str_c(more));
+    } else {
+        *kind = AX_BUTTON;
+        *r    = pop.part[part];
+        buf_puts(name, str_c(button_text(part)));
+    }
+    return true;
+}
+
+/**
+ * Press an object of the open menu or dialog.
+ * @param i (int)
+ * @return (void)
+ */
+void ask_ax_do(int i) {
+    int ids[8];
+    if (i < 0 || i >= ask_ax_count())
+        return;
+    if (pop.kind == POP_MENU) {
+        if (pop.items[i].title && !pop.items[i].disabled)
+            finish(pop.items[i].id);
+        return;
+    }
+    dialog_parts(ids);
+    if (ids[i] == ON_YES || ids[i] == ON_NO || ids[i] == ON_CHECK)
+        press_part(ids[i]);
+    else
+        ask_ax_focus(i);
+}
+
+/**
+ * Give the keyboard to an object of the open menu or dialog.
+ * @param i (int)
+ * @return (void)
+ */
+void ask_ax_focus(int i) {
+    int ids[8], part;
+    if (i < 0 || i >= ask_ax_count())
+        return;
+    if (pop.kind == POP_MENU) {
+        if (pop.items[i].title && !pop.items[i].disabled)
+            light(i, true);
+        return;
+    }
+    dialog_parts(ids);
+    part = ids[i];
+    if (part != AX_MSG) {
+        pop.focus = part;
+        redraw();
+        if (pop.w)
+            plat_ax_changed(pop.w);
+    }
+}
+
+/**
+ * Return the object of the menu or dialog that has the keyboard.
+ * @return (int) -1 for the menu or the dialog itself
+ */
+int ask_ax_focused(void) {
+    int ids[8], n;
+    if (pop.kind == POP_MENU)
+        return pop.sel;
+    if (pop.kind != POP_DIALOG)
+        return -1;
+    n = dialog_parts(ids);
+    for (int i = 0; i < n; i++)
+        if (ids[i] == pop.focus)
+            return i;
+    return -1;
+}
+
+/**
+ * Write the heading of the open dialog, or nothing for a menu.
+ * @param out (Buf*)
+ * @return (void)
+ */
+void ask_ax_title(Buf* out) {
+    if (pop.kind == POP_DIALOG && pop.heading)
+        buf_puts(out, str_c(pop.heading));
+}
+
+/**
+ * Write the text of a field of the dialog.
+ * @param i (int)
+ * @param out (Buf*)
+ * @return (bool) false when it is not a field
+ */
+bool ask_ax_text(int i, Buf* out) {
+    int ids[8];
+    if (pop.kind != POP_DIALOG || i < 0 || i >= ask_ax_count())
+        return false;
+    dialog_parts(ids);
+    if (ids[i] == ON_FIELD)
+        buf_puts(out, buf_str(&pop.field.text));
+    else if (ids[i] != ON_SECRET)
+        return false;
+    return true;
+}
+
+/**
+ * Write the place of the open menu or dialog.
+ * @param out (Rect*)
+ * @return (void)
+ */
+void ask_ax_box(Rect* out) {
+    if (pop.kind == POP_MENU)
+        layout_menu();
+    else if (pop.kind == POP_DIALOG)
+        layout_dialog();
+    *out = pop.kind == POP_MENU || pop.kind == POP_DIALOG ? pop.r : (Rect){0};
 }

@@ -160,11 +160,15 @@ static void act(Win* w, const char* arg) {
     sscanf(arg, "%59s %199[^\n]", what, label);
     HitId h    = find(w, (HitId){0}, str_c(label), 0);
     bool focus = !strcmp(what, "focus"), press = !strcmp(what, "accessibilityPerformPress"),
-         done = h.kind || ((focus || press) && touch_page(w, str_c(label), focus));
+         done = h.kind || ((focus || press) && touch_page(w, str_c(label), focus)),
+         stop = h.kind == H_AGENT && h.i == AG_STOP;
     if (!done)
         printf("axdo: no %s\n", label);
-    if (!h.kind || app.in_page)
+    if (!h.kind || (app.in_page && !stop)) {
+        if (done && !h.kind)
+            printf("axdo: 1\n");
         return;
+    }
     if (focus && ax_can_focus(h))
         access_enter(w, h);
     if (focus)

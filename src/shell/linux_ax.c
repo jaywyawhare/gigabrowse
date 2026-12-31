@@ -12,10 +12,12 @@
 enum {
     R_CHECK       = 7,
     R_COMBO       = 11,
+    R_DIALOG      = 16,
     R_FRAME       = 23,
     R_IMAGE       = 27,
     R_LIST        = 31,
     R_LIST_ITEM   = 32,
+    R_MENU        = 33,
     R_MENU_ITEM   = 35,
     R_TAB         = 37,
     R_TABS        = 38,
@@ -62,6 +64,7 @@ typedef struct Ref {
     PWin* p;
     HitId h;
     const WebAxItem* item;
+    int ask;
 } Ref;
 
 typedef struct Refs {
@@ -119,6 +122,10 @@ static const char* path_of(Ref r, char out[128]) {
     else if (r.item)
         snprintf(out, 128, PREFIX "w%ld/p%llx_%d", r.p->id,
                  (unsigned long long)(uintptr_t)r.item->node, r.item->role);
+    else if (r.ask > 1)
+        snprintf(out, 128, PREFIX "w%ld/a%d", r.p->id, r.ask - 2);
+    else if (r.ask)
+        snprintf(out, 128, PREFIX "w%ld/a", r.p->id);
     else if (r.h.kind)
         snprintf(out, 128, PREFIX "w%ld/c%d_%u", r.p->id, r.h.kind, (u32)r.h.i);
     else
@@ -148,6 +155,15 @@ static bool find_ref(const char* path, Ref* out) {
     path += n;
     if (!*path)
         return true;
+    if (!strcmp(path, "/a") && ask_on(out->p->w) && ask_ax_root()) {
+        out->ask = 1;
+        return true;
+    }
+    if (sscanf(path, "/a%d%n", &kind, &n) == 1 && !path[n] && ask_on(out->p->w) && kind >= 0 &&
+        kind < ask_ax_count()) {
+        out->ask = kind + 2;
+        return true;
+    }
     if (sscanf(path, "/c%d_%u", &kind, &i) == 2) {
         out->h = (HitId){(u8)kind, (int)i};
         return kind == H_PAGE || !rect_empty(ax_rect(out->p->w, out->h));
@@ -175,17 +191,24 @@ static void list_children(Ref r, Refs* out) {
                 if (a->wins.p[i]->plat)
                     vec_push(&out->v, ((Ref){.p = a->wins.p[i]->plat}));
         }
+    } else if (r.ask == 1) {
+        for (int i = 0; i < ask_ax_count(); i++)
+            vec_push(&out->v, ((Ref){.p = r.p, .ask = i + 2}));
+    } else if (r.ask) {
+        return;
     } else if (r.h.kind == H_PAGE) {
         const WebAx* web = r.item ? &ax.web : web_items(r.p);
         int up = r.item ? (int)(r.item - web->p) : -1, end = r.item ? r.item->end : (int)web->n;
         for (int i = up + 1; i < end; i = web->p[i].end)
-            vec_push(&out->v, ((Ref){r.p, r.h, &web->p[i]}));
+            vec_push(&out->v, ((Ref){.p = r.p, .h = r.h, .item = &web->p[i]}));
     } else {
         HitIds kids = {0};
         ax_kids(r.p->w, r.h, &kids);
         for (size_t i = 0; i < kids.n; i++)
             vec_push(&out->v, ((Ref){.p = r.p, .h = kids.p[i]}));
         vec_free(&kids);
+        if (!r.h.kind && ask_on(r.p->w) && ask_ax_root())
+            vec_push(&out->v, ((Ref){.p = r.p, .ask = 1}));
     }
 }
 
@@ -195,13 +218,18 @@ static void list_children(Ref r, Refs* out) {
  * @return (Ref)
  */
 static Ref parent_of(Ref r) {
+    if (r.ask > 1)
+        return (Ref){.p = r.p, .ask = 1};
+    if (r.ask)
+        return (Ref){.p = r.p};
     if (r.item)
-        return (Ref){r.p, r.h, r.item->up >= 0 ? &ax.web.p[r.item->up] : NULL};
+        return (Ref){.p = r.p, .h = r.h, .item = r.item->up >= 0 ? &ax.web.p[r.item->up] : NULL};
     if (r.h.kind)
         return (Ref){.p = r.p, .h = ax_parent_of(r.p->w, r.h)};
     return (Ref){0};
 }
 
+#ifndef __ANDROID__
 /**
  * Return the object with the keyboard in a window.
  * @param p (PWin*)
@@ -210,11 +238,17 @@ static Ref parent_of(Ref r) {
 static Ref focus_of(PWin* p) {
     const HitId h    = ax_focus(p->w);
     const WebAx* web = h.kind == H_PAGE ? web_items(p) : NULL;
+    int at;
+    if (ask_on(p->w) && ask_ax_root()) {
+        at = ask_ax_focused();
+        return at >= 0 ? (Ref){.p = p, .ask = at + 2} : (Ref){.p = p, .ask = 1};
+    }
     for (size_t i = 0; web && i < web->n; i++)
         if (web->p[i].focused)
-            return (Ref){p, h, &web->p[i]};
+            return (Ref){.p = p, .h = h, .item = &web->p[i]};
     return (Ref){.p = p, .h = h};
 }
+#endif
 
 /**
  * Return the role of an object.
@@ -257,6 +291,23 @@ static u32 role_of(Ref r) {
 
     if (!r.p)
         return R_APPLICATION;
+    if (r.ask) {
+        int kind = 0, role = ask_ax_root() == 2 ? R_DIALOG : R_MENU;
+        Buf name = {0};
+        Rect box;
+        bool on, focus, enabled;
+        if (r.ask == 1)
+            return role;
+        if (ask_ax_get(r.ask - 2, &kind, &name, &box, &on, &focus, &enabled))
+            role = kind == AX_SEP      ? R_SEPARATOR
+                   : kind == AX_BUTTON ? R_BUTTON
+                   : kind == AX_ENTRY  ? R_ENTRY
+                   : kind == AX_CHECK  ? R_CHECK
+                   : kind == AX_STATIC ? R_STATIC
+                                       : R_MENU_ITEM;
+        buf_free(&name);
+        return role;
+    }
     if (r.item && aria_is_landmark((AriaRole)r.item->aria))
         return R_LANDMARK;
     if (r.item && r.item->aria == ARIA_listitem)
@@ -280,9 +331,11 @@ static u32 role_of(Ref r) {
 static const char* role_word(u32 role) {
     static const char* const words[] = {[R_CHECK]       = "check box",
                                         [R_COMBO]       = "combo box",
+                                        [R_DIALOG]      = "dialog",
                                         [R_FRAME]       = "frame",
                                         [R_IMAGE]       = "image",
                                         [R_LIST]        = "list",
+                                        [R_MENU]        = "menu",
                                         [R_MENU_ITEM]   = "menu item",
                                         [R_TAB]         = "page tab",
                                         [R_TABS]        = "page tab list",
@@ -319,7 +372,15 @@ static void name_of(Ref r, Buf* out) {
     const Tab* t = r.p ? win_tab(r.p->w) : NULL;
     if (!r.p)
         buf_puts(out, S(APP_NAME));
-    else if (r.item)
+    else if (r.ask) {
+        int kind;
+        Rect box;
+        bool on, focus, enabled;
+        if (r.ask == 1)
+            ask_ax_title(out);
+        else
+            ask_ax_get(r.ask - 2, &kind, out, &box, &on, &focus, &enabled);
+    } else if (r.item)
         buf_puts(out, str_c(r.item->role == WAX_TEXT ? r.item->value : r.item->label));
     else if (!r.h.kind || r.h.kind == H_PAGE)
         buf_puts(out, str_c(t && t->title ? t->title : ""));
@@ -334,8 +395,10 @@ static void name_of(Ref r, Buf* out) {
  * @return (bool) false when it is none that has text
  */
 static bool text_of(Ref r, Buf* out) {
-    if (!r.p || !r.h.kind)
+    if (!r.p || (!r.h.kind && !r.ask))
         return false;
+    if (r.ask)
+        return r.ask > 1 && ask_ax_text(r.ask - 2, out);
     if (!r.item)
         return role_of(r) == R_ENTRY && ax_text(r.p->w, r.h, out);
     if (webax_has_value(r.item))
@@ -345,6 +408,42 @@ static bool text_of(Ref r, Buf* out) {
     else
         return false;
     return true;
+}
+
+/**
+ * Add the states of an object of an open menu or dialog.
+ * @param r (Ref)
+ * @param s (u64)
+ * @param role (u32)
+ * @return (u64)
+ */
+static u64 ask_states(Ref r, u64 s, u32 role) {
+    int kind = 0;
+    Buf name = {0};
+    Rect box;
+    bool on = false, focus = false, enabled = true;
+    if (r.ask > 1)
+        ask_ax_get(r.ask - 2, &kind, &name, &box, &on, &focus, &enabled);
+    else
+        focus = ask_ax_focused() < 0;
+    buf_free(&name);
+    if (r.ask == 1 || kind == AX_ITEM || kind == AX_BUTTON || kind == AX_ENTRY || kind == AX_CHECK)
+        s |= 1ull << S_FOCUSABLE;
+    if (focus)
+        s |= 1ull << S_FOCUSED;
+    if (kind == AX_ITEM)
+        s |= 1ull << S_SELECTABLE;
+    if (kind == AX_ITEM && focus)
+        s |= 1ull << S_SELECTED;
+    if (!enabled)
+        s &= ~(1ull << S_ENABLED | 1ull << S_SENSITIVE);
+    if (role == R_ENTRY)
+        s |= 1ull << S_EDITABLE | 1ull << S_SINGLE_LINE;
+    if (role == R_CHECK || (kind == AX_ITEM && on))
+        s |= 1ull << S_CHECKABLE;
+    if (on)
+        s |= 1ull << S_CHECKED;
+    return s;
 }
 
 /**
@@ -361,8 +460,10 @@ static u64 states_of(Ref r) {
     u64 s    = seen;
     u32 role = role_of(r);
     bool can = r.item ? webax_can_focus(r.item) : ax_can_focus(r.h);
-    if (!r.h.kind)
+    if (!r.h.kind && !r.ask)
         return seen | (w->key ? 1ull << S_ACTIVE : 0);
+    if (r.ask)
+        return ask_states(r, s, role);
     if (can || r.h.kind == H_PAGE)
         s |= 1ull << S_FOCUSABLE;
     if (r.item ? r.item->focused && w->focus == FOCUS_PAGE : ax_has_focus(w, r.h))
@@ -395,8 +496,20 @@ static Rect place_of(Ref r, bool screen) {
     Win* w = r.p->w;
     f32 k  = g_screen == &screen_x11 ? w->dpr : 1;
     Rect q = r.item     ? webax_rect(w, r.item)
+             : r.ask    ? (Rect){0}
              : r.h.kind ? mirror_rect(w, ax_rect(w, r.h))
                         : (Rect){0, 0, w->w, w->h};
+    if (r.ask) {
+        int kind = 0;
+        Buf name = {0};
+        bool on, focus, enabled;
+        if (r.ask > 1)
+            ask_ax_get(r.ask - 2, &kind, &name, &q, &on, &focus, &enabled);
+        else
+            ask_ax_box(&q);
+        buf_free(&name);
+        q = mirror_rect(w, q);
+    }
     if (screen) {
         q.x += r.p->frame.x;
         q.y += r.p->frame.y;
@@ -530,9 +643,21 @@ static int caret_in(Ref r, Str s) {
  * @return (const char*) NULL after the last
  */
 static const char* action_at(Ref r, int n) {
-    if (!r.p || !r.h.kind ||
-        (r.item ? !webax_can_focus(r.item) : r.h.kind == H_PAGE || r.h.kind == H_GROUP))
+    if (!r.p || (!r.h.kind && !r.ask) ||
+        (r.item ? !webax_can_focus(r.item) : !r.ask && (r.h.kind == H_PAGE || r.h.kind == H_GROUP)))
         return NULL;
+    if (r.ask == 1)
+        return NULL;
+    if (r.ask > 1) {
+        int kind = 0;
+        Buf name = {0};
+        Rect box;
+        bool on, focus, enabled = true;
+        ask_ax_get(r.ask - 2, &kind, &name, &box, &on, &focus, &enabled);
+        buf_free(&name);
+        if (!enabled || kind == AX_SEP || kind == AX_STATIC)
+            return NULL;
+    }
     if (n == 0)
         return r.item && r.item->role == WAX_LINK ? "jump" : "press";
     for (int k = 0; k < AX__N && !r.item; k++)
@@ -548,11 +673,15 @@ static const char* action_at(Ref r, int n) {
  * @return (bool)
  */
 static bool act(Ref r, int n) {
-    if (app.in_page || !action_at(r, n))
+    if ((app.in_page && !r.ask) || !action_at(r, n))
         return false;
     if (r.item) {
         ax.t = 0;
         win_web_press(r.p->w, r.item->node, false);
+        return true;
+    }
+    if (r.ask > 1) {
+        ask_ax_do(r.ask - 2);
         return true;
     }
     if (n == 0) {
@@ -571,12 +700,14 @@ static bool act(Ref r, int n) {
  * @return (bool)
  */
 static bool grab(Ref r) {
-    if (app.in_page || !r.p || !(states_of(r) >> S_FOCUSABLE & 1))
+    if ((app.in_page && !r.ask) || !r.p || !(states_of(r) >> S_FOCUSABLE & 1))
         return false;
     if (r.item) {
         ax.t = 0;
         win_web_press(r.p->w, r.item->node, true);
-    } else if (ax_can_focus(r.h))
+    } else if (r.ask > 1)
+        ask_ax_focus(r.ask - 2);
+    else if (ax_can_focus(r.h))
         access_enter(r.p->w, r.h);
     else
         return false;
@@ -1026,6 +1157,7 @@ static void answer(DBusMessage* m) {
     g_dbus.message_unref(reply);
 }
 
+#ifndef __ANDROID__
 /**
  * Tell those who listen that something has happened to an object.
  * @param path (const char*)
@@ -1057,7 +1189,9 @@ static void tell(const char* path, const char* kind, const char* what, int n, co
     g_dbus.message_unref(m);
     plat_wake();
 }
+#endif
 
+#ifndef __ANDROID__
 /**
  * Tell assistive technology that the active tab has finished loading.
  * @param w (Win*)
@@ -1096,6 +1230,7 @@ void plat_ax_changed(Win* w) {
     tell(path, "Object:StateChanged", "focused", 1, NULL);
     snprintf(ax.focus, sizeof ax.focus, "%s", path);
 }
+#endif
 
 /**
  * Notice when the keyboard has moved inside the page, which nobody tells us.
@@ -1104,7 +1239,11 @@ void plat_ax_changed(Win* w) {
  */
 void ax_follow(Win* w) {
     static const Node* last;
-    const Tab* t   = ax.c && w->key && w->focus == FOCUS_PAGE ? win_tab(w) : NULL;
+#ifdef __ANDROID__
+    const Tab* t = w->key && w->focus == FOCUS_PAGE ? win_tab(w) : NULL;
+#else
+    const Tab* t = ax.c && w->key && w->focus == FOCUS_PAGE ? win_tab(w) : NULL;
+#endif
     WebAxWatch now = {0};
     if (t && t->page && !app.in_page)
         webax_watch(t->page, &now, false);
@@ -1116,6 +1255,7 @@ void ax_follow(Win* w) {
     plat_ax_changed(w);
 }
 
+#ifndef __ANDROID__
 /**
  * Have a screen reader speak a text, after what it is saying.
  * @param w (Win*)
@@ -1127,6 +1267,7 @@ void plat_ax_say(Win* w, const char* text) {
     if (ax.c && w && w->plat)
         tell(path_of((Ref){.p = w->plat}, path), "Object:Announcement", "", 1, text);
 }
+#endif
 
 /**
  * Ask a question on the bus of the session, without starting anything for it.
@@ -1193,6 +1334,10 @@ static void join_in(const char* address) {
  * @return (void)
  */
 void ax_start(void* session) {
+#ifdef __ANDROID__
+    UNUSED(session);
+    return;
+#endif
     ax.session = session;
     if (!session)
         return;

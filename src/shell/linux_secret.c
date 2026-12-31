@@ -12,7 +12,7 @@
 #define PROMPT_MS 180000
 
 #ifdef __ANDROID__
-#define IN_FILE(name) (secret_kind(name, NULL) == SECRET_PHONES)
+#define IN_FILE(name) true
 #else
 #define IN_FILE(name) false
 #endif

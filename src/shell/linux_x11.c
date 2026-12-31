@@ -1065,4 +1065,5 @@ const Screen screen_x11 = {.name        = "x11",
                            .size        = set_size,
                            .dark        = is_dark,
                            .parent      = parent_name,
-                           .grab        = xquick_grab};
+                           .grab        = xquick_grab,
+                           .lend        = xclip_lend};

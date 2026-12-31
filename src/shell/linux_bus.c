@@ -34,6 +34,25 @@ void bus_put_text(DBusIter* it, const char* text) {
 }
 
 /**
+ * Append a variant holding a simple value.
+ * @param it (DBusIter*)
+ * @param key (const char*)
+ * @param type (int)
+ * @param value (const void*)
+ * @return (void)
+ */
+void bus_put_option(DBusIter* it, const char* key, int type, const void* value) {
+    DBusIter pair, v;
+    const char form[2] = {(char)type, 0};
+    g_dbus.message_iter_open_container(it, T_PAIR, NULL, &pair);
+    bus_put_text(&pair, key);
+    g_dbus.message_iter_open_container(&pair, T_VARIANT, form, &v);
+    g_dbus.message_iter_append_basic(&v, type, value);
+    g_dbus.message_iter_close_container(&pair, &v);
+    g_dbus.message_iter_close_container(it, &pair);
+}
+
+/**
  * Read a text and go on to the next value.
  * @param it (DBusIter*)
  * @return (const char*) borrowed from the message; "" when it is something else

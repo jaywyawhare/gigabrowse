@@ -453,7 +453,10 @@ static void press_key(Win* w, const char* arg) {
             strcpy(text, names[i][1]);
             break;
         }
-    drv_key(w, code, text, mods_of(held), false);
+    Mods m = mods_of(held);
+    if (!strcmp(text, "\031"))
+        m.shift = true;
+    drv_key(w, code, text, m, false);
 }
 
 /**

@@ -1,5 +1,6 @@
 #include "layers.h"
 #include "dev.h"
+#include "kit.h"
 #include "same.h"
 #include "motion.h"
 #include "mirror.h"
@@ -60,6 +61,12 @@ void layer_paint(Win* w, LayerId l, Rect r, Surface* out, CanvasSum* shown) {
         app.in_page++;
         page_paint_over(win_shown(w, l)->page, out, shown);
         app.in_page--;
+        if (win_phone(w) && w->grips.on) {
+            Canvas* c = canvas_new(out);
+            canvas_set_transform(c, (Mat){layer_dpr(w, l), 0, 0, layer_dpr(w, l), 0, 0});
+            phone_grips_paint(w, c);
+            canvas_free(c);
+        }
         return;
     }
     shown->w = 0;

@@ -85,6 +85,7 @@ extern struct BusApi {
 bool bus_load(void);
 bool bus_clean(const char* text);
 void bus_put_text(DBusIter* it, const char* text);
+void bus_put_option(DBusIter* it, const char* key, int type, const void* value);
 const char* bus_get_text(DBusIter* it);
 int bus_unwrap(DBusIter* it);
 #endif

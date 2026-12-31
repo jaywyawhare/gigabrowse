@@ -66,6 +66,7 @@ typedef struct Screen {
     void (*visit)(const char* url);
     bool (*visitor)(const char* url, Buf* name);
     void (*downloads)(void);
+    bool (*lend)(PWin* p, Str text, bool uris);
 } Screen;
 
 #define SECRET_MARK "x-kde-passwordManagerHint"
@@ -165,6 +166,18 @@ bool ask_types(bool* secret);
 bool ask_script_button(const char* what, const char* text);
 bool ask_script_menu(const char* title);
 
+enum { AX_ITEM, AX_SEP, AX_BUTTON, AX_ENTRY, AX_CHECK, AX_STATIC, AX_MSG = 10 };
+
+int ask_ax_root(void);
+int ask_ax_count(void);
+bool ask_ax_get(int i, int* kind, Buf* name, Rect* r, bool* on, bool* focus, bool* enabled);
+void ask_ax_do(int i);
+void ask_ax_focus(int i);
+int ask_ax_focused(void);
+void ask_ax_title(Buf* out);
+bool ask_ax_text(int i, Buf* out);
+void ask_ax_box(Rect* out);
+
 bool desktop_program(Str scheme, Buf* name);
 
 void open_start(const char* dir);
@@ -187,6 +200,10 @@ f64 secret_pump(void);
 void desktop_proxy_start(void);
 void portal_start(void);
 void portal_stop(void);
+void services_news(void* message);
+void services_pump(void);
+int services_fd(void);
+void services_stop(void);
 void* portal_bus(void);
 u32 portal_send(void* message);
 bool portal_wait(int ms);
@@ -197,6 +214,7 @@ bool portal_accent(Color* out);
 int portal_choose(PWin* p, const AskFile* f, const char* name, Str accept, void (*each)(void*, Str),
                   void* ud);
 bool portal_show_file(const char* path);
+bool portal_quick_grab(const struct QuickKey* k);
 
 bool xkb_start(void);
 bool xkb_keymap(const char* text, size_t n);

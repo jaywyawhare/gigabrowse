@@ -1141,6 +1141,11 @@ struct Win {
 
     bool selecting;
     u32 sel_a, sel_b;
+    struct {
+        bool on;
+        int drag;
+    } grips;
+    bool touching;
     Geom g;
     u32 dirty;
     f64 last_anim, hover_t;
@@ -2075,6 +2080,9 @@ void win_mouse_up(Win* w, f32 x, f32 y, int button, int clicks, Mods m, f32 sx, 
 void win_mouse_leave(Win* w);
 void win_wheel(Win* w, f32 x, f32 y, f32 dx, f32 dy, Mods m);
 void win_fingers(Win* w, f32 x, f32 y, f32 dx, f32 dy, Mods m, WheelPhase phase);
+bool win_touch(Win* w, int phase, int id, f32 x, f32 y, const TouchInfo* t);
+bool win_grips(Win* w, int phase, f32 x, f32 y);
+void win_grips_show(Win* w, bool on);
 bool pointer_host(void* ud, bool on);
 bool pointer_back(Win* w);
 void stage_shrunk(Win* w);

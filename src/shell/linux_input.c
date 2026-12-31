@@ -12,6 +12,7 @@
 
 static VEC(InEvent) queue;
 static Mods held;
+static bool lending;
 
 static struct {
     long win;
@@ -30,6 +31,23 @@ static struct {
 } click;
 
 static f32 pinch = 1;
+
+/**
+ * Scale the page while two fingers pinch, following how far they are apart.
+ * @param p (PWin*)
+ * @param e (const InEvent*)
+ * @return (void)
+ */
+static void pinch_to(PWin* p, const InEvent* e) {
+    if (e->kind == IN_PINCH_END) {
+        pinch = 1;
+        return;
+    }
+    if (pinch > 0 && e->dx > 0 && fabsf(e->dx / pinch - 1) > .001f)
+        win_zoom_by(p->w, e->dx / pinch);
+    if (e->dx > 0)
+        pinch = e->dx;
+}
 
 static struct {
     bool selects;
@@ -464,8 +482,14 @@ static void held_down(PWin* p, const InEvent* e) {
     }
     hold.selects = false;
     win_mouse_up(w, e->x, e->y, 0, 2, e->m, sx, sy);
-    if (e->kind == IN_HOLD_END && pwin_find(id))
-        press_right(p, hold.x, hold.y);
+    if (e->kind == IN_HOLD_END && pwin_find(id)) {
+        Tab* t = win_tab(w);
+        Rect a, f;
+        if (win_phone(w) && t && t->page && page_selection_ends(t->page, &a, &f))
+            win_grips_show(w, true);
+        else
+            press_right(p, hold.x, hold.y);
+    }
 }
 
 /**
@@ -515,6 +539,31 @@ static void go_back(PWin* p) {
 }
 
 /**
+ * Hand a drag of a link, a picture or text to other programs once it has left the window.
+ * @param p (PWin*)
+ * @return (bool) whether it was handed over
+ */
+static bool lend_page(PWin* p) {
+    Tab* t = win_tab(p->w);
+    Buf text = {0};
+    bool uris, ok;
+    if (lending || !g_screen || !g_screen->lend || !p->w->page_down || !t || !t->page ||
+        !page_drags(t->page) || !page_dragged_text(t->page, &text) || !text.n) {
+        buf_free(&text);
+        return false;
+    }
+    uris    = str_find(buf_str(&text), S("://")) >= 0;
+    lending = true;
+    ok      = g_screen->lend(p, buf_str(&text), uris);
+    lending = false;
+    buf_free(&text);
+    PG(page_drag_stop(t->page));
+    p->w->buttons   = 0;
+    p->w->page_down = false;
+    return ok;
+}
+
+/**
  * Handle a movement of the pointer.
  * @param p (PWin*)
  * @param e (const InEvent*)
@@ -523,6 +572,9 @@ static void go_back(PWin* p) {
 static void move(PWin* p, const InEvent* e) {
     bool drags = p->w->buttons || p->w->press.kind;
     int edges  = drags ? 0 : deco_edge(p, e->x, e->y);
+    if (p->w->page_down && (e->x < 0 || e->y < 0 || e->x >= p->w->w || e->y >= p->w->h) &&
+        lend_page(p))
+        return;
     if (edges) {
         win_mouse_leave(p->w);
         plat_cursor(p->w, deco_cursor(edges));
@@ -810,6 +862,20 @@ static bool for_finger(PWin* p, const InEvent* e) {
 }
 
 /**
+ * Hold pointer events while a drag is lent to other programs; drops still land.
+ * @param p (PWin*)
+ * @param e (const InEvent*)
+ * @return (bool) whether the event was held
+ */
+static bool lend_holds(PWin* p, const InEvent* e) {
+    if (!lending)
+        return false;
+    if (e->kind == IN_DRAG || e->kind == IN_DRAG_END || e->kind == IN_DROP)
+        dragged(p, e);
+    return true;
+}
+
+/**
  * Do what an event asks for.
  * @param e (const InEvent*)
  * @return (void)
@@ -823,7 +889,7 @@ static void handle(const InEvent* e) {
     app_enter(p->w->owner);
     if (ask_open() && for_popup(p, e))
         return;
-    if (!print_allows(p, e) || for_finger(p, e))
+    if (!print_allows(p, e) || for_finger(p, e) || lend_holds(p, e))
         return;
     switch (e->kind) {
     case IN_SCRIPT:
@@ -833,7 +899,8 @@ static void handle(const InEvent* e) {
         move(p, e);
         break;
     case IN_LEAVE:
-        win_mouse_leave(p->w);
+        if (!lend_page(p))
+            win_mouse_leave(p->w);
         break;
     case IN_BUTTON:
         button(p, e);
@@ -846,12 +913,8 @@ static void handle(const InEvent* e) {
         scroll_on(p, e);
         break;
     case IN_PINCH:
-        pinch = e->dx;
-        break;
     case IN_PINCH_END:
-        if (fabsf(pinch - 1) > .03f)
-            win_zoom_by(p->w, CLAMP(pinch, .2f, 6));
-        pinch = 1;
+        pinch_to(p, e);
         break;
     case IN_KEY:
         key(p, e);

@@ -4477,6 +4477,105 @@ static void wheel_zoom(Win* w, f32 dy) {
 }
 
 /**
+ * Deliver TouchEvent to the page under a point; true when the page cancelled it.
+ * @param w (Win*)
+ * @param phase (int) TOUCH_
+ * @param id (int) the finger that changed
+ * @param x (f32)
+ * @param y (f32)
+ * @param t (const TouchInfo*) fingers in window points
+ * @return (bool)
+ */
+bool win_touch(Win* w, int phase, int id, f32 x, f32 y, const TouchInfo* t) {
+    Tab* tab = win_tab(w);
+    if (!tab || !tab->page || app.in_page || !t)
+        return false;
+    x       = mirror_x(w, x);
+    HitId h = chrome_hit(w, x, y);
+    Tab* to = tab_under(w, h.kind == H_NONE ? (HitId){H_PAGE, 0} : h);
+    if (phase == TOUCH_START) {
+        if (!to || !to->page)
+            return false;
+        w->touching = true;
+    } else if (!w->touching)
+        return false;
+    else if (!to || !to->page)
+        to = tab;
+    if (!to || !to->page)
+        return false;
+    const Rect at = chrome_layer_rect(w, win_layer(to));
+    const f32 k   = dev_scale(to);
+    TouchInfo e   = *t;
+    e.phase       = phase;
+    e.changed     = id;
+    for (int i = 0; i < e.n; i++) {
+        e.p[i].screen_x = e.p[i].x;
+        e.p[i].screen_y = e.p[i].y;
+        e.p[i].x        = (mirror_x(w, e.p[i].x) - at.x) / k;
+        e.p[i].y        = (e.p[i].y - at.y) / k;
+    }
+    bool taken;
+    PG(taken = page_touch(to->page, &e));
+    if ((phase == TOUCH_END && t->n <= 1) || phase == TOUCH_CANCEL)
+        w->touching = false;
+    return taken;
+}
+
+/**
+ * Show or hide the handles of a selection on a phone.
+ * @param w (Win*)
+ * @param on (bool)
+ * @return (void)
+ */
+void win_grips_show(Win* w, bool on) {
+    if (!w || w->grips.on == on)
+        return;
+    w->grips.on   = on;
+    w->grips.drag = 0;
+    win_dirty(w, DIRTY(L_PAGE));
+}
+
+/**
+ * Drag a selection handle, or put the handles away; true when the finger is for them.
+ * @param w (Win*)
+ * @param phase (int) TOUCH_
+ * @param x (f32)
+ * @param y (f32)
+ * @return (bool)
+ */
+bool win_grips(Win* w, int phase, f32 x, f32 y) {
+    if (!w || !win_phone(w))
+        return false;
+    Tab* t = win_tab(w);
+    if (!t || !t->page)
+        return false;
+    x = mirror_x(w, x);
+    if (phase == TOUCH_START) {
+        int hit = phone_grip_at(w, x, y);
+        if (hit) {
+            w->grips.drag = hit;
+            return true;
+        }
+        if (w->grips.on) {
+            win_grips_show(w, false);
+            return false;
+        }
+        return false;
+    }
+    if (!w->grips.drag)
+        return false;
+    if (phase == TOUCH_MOVE) {
+        const Rect at = chrome_layer_rect(w, win_layer(t));
+        const f32 k   = dev_scale(t);
+        PG(page_select_to(t->page, w->grips.drag, (x - at.x) / k, (y - at.y) / k));
+        win_dirty(w, DIRTY(L_PAGE));
+        return true;
+    }
+    w->grips.drag = 0;
+    return true;
+}
+
+/**
  * Scroll what the pointer is on: a page, also one without the input, or the sidebar, whose spaces
  * are gone through sideways.
  * @param w (Win*)
@@ -6590,13 +6689,16 @@ static bool pages_apart(void) {
 }
 
 /**
- * Tell whether frames of other sites live in processes of their own too, where pages do: unless
- * BROWSER_FRAMES is 0.
+ * Tell whether frames of other sites live in processes of their own.
  * @return (bool)
  */
 static bool frames_apart(void) {
     const char* say = getenv("BROWSER_FRAMES");
+#if defined(__APPLE__)
     return !say || strcmp(say, "0") != 0;
+#else
+    return say && strcmp(say, "0") != 0;
+#endif
 }
 
 /**

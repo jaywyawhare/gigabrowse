@@ -1,5 +1,6 @@
 #include "linux_app.h"
 #include "linux_bus.h"
+#include "links.h"
 #include <poll.h>
 #include <stdio.h>
 
@@ -12,31 +13,16 @@ static struct {
     char path[256];
     bool answered, failed;
     VEC(char*) files;
+    char session[256], request[256];
+    bool short_done, short_ok, shortcuts;
+    u32 token;
 } bus = {.fd = -1, .dark = -1};
 
 static const char* const portal_name = "org.freedesktop.portal.Desktop";
 static const char* const portal_path = "/org/freedesktop/portal/desktop";
 static const char* const settings    = "org.freedesktop.portal.Settings";
 static const char* const looks       = "org.freedesktop.appearance";
-
-/**
- * Append an entry with a simple value to a table of options.
- * @param it (DBusIter*) an array of {sv}
- * @param key (const char*)
- * @param type (int) T_BOOL or T_STRING
- * @param value (const void*) a pointer to it
- * @return (void)
- */
-static void put_option(DBusIter* it, const char* key, int type, const void* value) {
-    DBusIter pair, v;
-    const char form[2] = {(char)type, 0};
-    g_dbus.message_iter_open_container(it, T_PAIR, NULL, &pair);
-    bus_put_text(&pair, key);
-    g_dbus.message_iter_open_container(&pair, T_VARIANT, form, &v);
-    g_dbus.message_iter_append_basic(&v, type, value);
-    g_dbus.message_iter_close_container(&pair, &v);
-    g_dbus.message_iter_close_container(it, &pair);
-}
+static const char* const shortcuts   = "org.freedesktop.portal.GlobalShortcuts";
 
 /**
  * Send a message and free it.
@@ -119,6 +105,31 @@ static void chosen(DBusIter* it) {
 }
 
 /**
+ * Take the answer of a request for the session or the shortcuts.
+ * @param it (DBusIter*) a number, 0 for a choice, then a table
+ * @return (void)
+ */
+static void took_shortcut(DBusIter* it) {
+    u32 failed = 1;
+    if (g_dbus.message_iter_get_arg_type(it) == T_U32)
+        g_dbus.message_iter_get_basic(it, &failed);
+    bus.short_done = true;
+    bus.short_ok   = !failed;
+    if (failed || !g_dbus.message_iter_next(it) || g_dbus.message_iter_get_arg_type(it) != T_ARRAY)
+        return;
+    DBusIter pairs, pair;
+    g_dbus.message_iter_recurse(it, &pairs);
+    for (; g_dbus.message_iter_get_arg_type(&pairs) == T_PAIR; g_dbus.message_iter_next(&pairs)) {
+        g_dbus.message_iter_recurse(&pairs, &pair);
+        if (strcmp(bus_get_text(&pair), "session_handle") != 0)
+            continue;
+        int type = bus_unwrap(&pair);
+        if (type == T_STRING || type == T_PATH)
+            snprintf(bus.session, sizeof bus.session, "%s", bus_get_text(&pair));
+    }
+}
+
+/**
  * Handle a message that has come.
  * @param m (DBusMessage*)
  * @return (bool) whether the look of the desktop may have changed
@@ -140,6 +151,8 @@ static bool handle(DBusMessage* m) {
         const char* path = g_dbus.message_get_path(m);
         if (path && bus.path[0] && !strcmp(path, bus.path))
             chosen(&it);
+        else if (path && bus.request[0] && !strcmp(path, bus.request))
+            took_shortcut(&it);
     } else if (g_dbus.message_is_signal(m, settings, "SettingChanged") &&
                !strcmp(bus_get_text(&it), looks)) {
         const char* key = bus_get_text(&it);
@@ -147,6 +160,11 @@ static bool handle(DBusMessage* m) {
             look(key[0] == 'a', &it);
             return true;
         }
+    } else if (g_dbus.message_is_signal(m, shortcuts, "Activated")) {
+        const char* session = bus_get_text(&it);
+        if (session && bus.session[0] && !strcmp(session, bus.session) &&
+            !strcmp(bus_get_text(&it), "quick"))
+            in_push((InEvent){.kind = IN_QUICK});
     }
     return false;
 }
@@ -167,6 +185,7 @@ static bool take_all(void) {
         changed |= handle(m);
         ax_news(m);
         secret_news(m);
+        services_news(m);
         g_dbus.message_unref(m);
     }
     return changed;
@@ -179,6 +198,7 @@ static bool take_all(void) {
 void portal_pump(void) {
     if (bus.c && take_all())
         plat_apply_theme(app.prof.set.theme);
+    services_pump();
 }
 
 /**
@@ -219,6 +239,10 @@ void portal_start(void) {
                          "type='signal',interface='org.freedesktop.portal.Request',"
                          "member='Response'",
                          NULL);
+    g_dbus.bus_add_match(bus.c,
+                         "type='signal',interface='org.freedesktop.portal.GlobalShortcuts',"
+                         "member='Activated'",
+                         NULL);
     ax_start(bus.c);
     bus.asked[0] = ask_look("color-scheme");
     bus.asked[1] = ask_look("accent-color");
@@ -233,8 +257,14 @@ void portal_start(void) {
  * @return (void)
  */
 void portal_stop(void) {
+    services_stop();
     ax_stop();
     ax_start(NULL);
+    if (bus.c && bus.session[0])
+        post(g_dbus.message_new_method_call(portal_name, bus.session,
+                                            "org.freedesktop.portal.Session", "Close"));
+    bus.session[0] = 0;
+    bus.shortcuts  = false;
     if (bus.c) {
         g_dbus.connection_close(bus.c);
         g_dbus.connection_unref(bus.c);
@@ -368,11 +398,11 @@ int portal_choose(PWin* p, const AskFile* f, const char* name, Str accept, void 
     bus_put_text(&it, tr(f->save ? "Save as" : f->dirs ? "Open a folder" : "Open a file"));
     g_dbus.message_iter_open_container(&it, T_ARRAY, "{sv}", &options);
     if (f->multiple)
-        put_option(&options, "multiple", T_BOOL, &yes);
+        bus_put_option(&options, "multiple", T_BOOL, &yes);
     if (f->dirs)
-        put_option(&options, "directory", T_BOOL, &yes);
+        bus_put_option(&options, "directory", T_BOOL, &yes);
     if (f->save && bus_clean(name))
-        put_option(&options, "current_name", T_STRING, &name);
+        bus_put_option(&options, "current_name", T_STRING, &name);
     if (str_trim(accept).n && accept.n < 4096)
         put_filter(&options, accept);
     g_dbus.message_iter_close_container(&it, &options);
@@ -406,6 +436,180 @@ int portal_choose(PWin* p, const AskFile* f, const char* name, Str accept, void 
     }
     bus.files.n = 0;
     return n;
+}
+
+/**
+ * Tell whether the desktop portal has global shortcuts.
+ * @return (bool)
+ */
+static bool shortcuts_there(void) {
+    DBusIter it;
+    DBusMessage *m, *r;
+    u32 version = 0;
+    if (!bus.c)
+        return false;
+    m = g_dbus.message_new_method_call(portal_name, portal_path, "org.freedesktop.DBus.Properties",
+                                       "Get");
+    g_dbus.message_iter_init_append(m, &it);
+    bus_put_text(&it, shortcuts);
+    bus_put_text(&it, "version");
+    r = call(m, 2000);
+    if (!r)
+        return false;
+    if (g_dbus.message_iter_init(r, &it) && bus_unwrap(&it) == T_U32)
+        g_dbus.message_iter_get_basic(&it, &version);
+    g_dbus.message_unref(r);
+    return version > 0;
+}
+
+/**
+ * Wait until a portal request has been answered.
+ * @param ms (int)
+ * @return (bool) false when it failed or did not come
+ */
+static bool wait_shortcut(int ms) {
+    for (f64 end = now_ms() + ms; bus.c && !bus.short_done && now_ms() < end;)
+        if (!portal_wait(50))
+            break;
+    bus.request[0] = 0;
+    return bus.short_done && bus.short_ok;
+}
+
+/**
+ * Write the trigger of a key as the shortcuts specification has it.
+ * @param k (const QuickKey*)
+ * @param out (char[40])
+ * @return (void)
+ */
+static void trigger_of(const QuickKey* k, char out[40]) {
+    char key[8];
+    int f = 0;
+    snprintf(key, sizeof key, "%s", k->name);
+    if (k->name[0] == 'f' && sscanf(k->name, "f%d", &f) == 1 && f >= 1 && f <= 12)
+        snprintf(key, sizeof key, "F%d", f);
+    snprintf(out, 40, "%s%s%s%s%s", k->ctrl ? "CTRL+" : "", k->alt ? "ALT+" : "",
+             k->shift ? "SHIFT+" : "", k->cmd ? "LOGO+" : "", key);
+}
+
+/**
+ * Append one shortcut to bind, with its name and preferred trigger.
+ * @param it (DBusIter*) an array of (sa{sv})
+ * @param k (const QuickKey*)
+ * @return (void)
+ */
+static void put_shortcut(DBusIter* it, const QuickKey* k) {
+    DBusIter one, options;
+    char trigger[40];
+    const char *id = "quick", *about = "Quick window";
+    trigger_of(k, trigger);
+    g_dbus.message_iter_open_container(it, T_STRUCT, NULL, &one);
+    bus_put_text(&one, id);
+    g_dbus.message_iter_open_container(&one, T_ARRAY, "{sv}", &options);
+    bus_put_option(&options, "description", T_STRING, &about);
+    const char* pref = trigger;
+    bus_put_option(&options, "preferred_trigger", T_STRING, &pref);
+    g_dbus.message_iter_close_container(&one, &options);
+    g_dbus.message_iter_close_container(it, &one);
+}
+
+/**
+ * Close the session of the shortcuts, if there is one.
+ * @return (void)
+ */
+static void drop_session(void) {
+    if (bus.c && bus.session[0])
+        post(g_dbus.message_new_method_call(portal_name, bus.session,
+                                            "org.freedesktop.portal.Session", "Close"));
+    bus.session[0] = 0;
+    bus.shortcuts  = false;
+}
+
+/**
+ * Send a portal request and wait for its answer.
+ * @param m (DBusMessage*)
+ * @param ms (int)
+ * @return (bool) false when it failed
+ */
+static bool ask_portal(DBusMessage* m, int ms) {
+    DBusIter it;
+    DBusMessage* r = call(m, 5000);
+    if (!r)
+        return false;
+    bus.request[0] = 0;
+    if (g_dbus.message_iter_init(r, &it))
+        snprintf(bus.request, sizeof bus.request, "%s", bus_get_text(&it));
+    g_dbus.message_unref(r);
+    bus.short_done = bus.short_ok = false;
+    return bus.request[0] && wait_shortcut(ms);
+}
+
+/**
+ * Open a session of the shortcuts portal.
+ * @return (bool) false when it failed
+ */
+static bool open_shortcuts(void) {
+    DBusIter it, options;
+    DBusMessage* m;
+    char token[32];
+    bus.token++;
+    snprintf(token, sizeof token, "quick%u", bus.token);
+    m = g_dbus.message_new_method_call(portal_name, portal_path, shortcuts, "CreateSession");
+    g_dbus.message_iter_init_append(m, &it);
+    g_dbus.message_iter_open_container(&it, T_ARRAY, "{sv}", &options);
+    const char* handle = token;
+    bus_put_option(&options, "handle_token", T_STRING, &handle);
+    bus_put_option(&options, "session_handle_token", T_STRING, &handle);
+    g_dbus.message_iter_close_container(&it, &options);
+    return ask_portal(m, 8000) && bus.session[0];
+}
+
+/**
+ * Bind the key of the quick window in the session that is open.
+ * @param k (const QuickKey*)
+ * @return (bool) false when it failed
+ */
+static bool bind_quick(const QuickKey* k) {
+    DBusIter it, options, list;
+    DBusMessage* m;
+    char token[32], parent[80] = "";
+    if (app.wins.n && app_front() && app_front()->plat && g_screen && g_screen->parent)
+        snprintf(parent, sizeof parent, "%s", g_screen->parent(app_front()->plat));
+    bus.token++;
+    snprintf(token, sizeof token, "bind%u", bus.token);
+    m = g_dbus.message_new_method_call(portal_name, portal_path, shortcuts, "BindShortcuts");
+    g_dbus.message_iter_init_append(m, &it);
+    const char* session = bus.session;
+    g_dbus.message_iter_append_basic(&it, T_PATH, &session);
+    g_dbus.message_iter_open_container(&it, T_ARRAY, "(sa{sv})", &list);
+    put_shortcut(&list, k);
+    g_dbus.message_iter_close_container(&it, &list);
+    bus_put_text(&it, parent);
+    g_dbus.message_iter_open_container(&it, T_ARRAY, "{sv}", &options);
+    const char* handle = token;
+    bus_put_option(&options, "handle_token", T_STRING, &handle);
+    g_dbus.message_iter_close_container(&it, &options);
+    return ask_portal(m, 120000);
+}
+
+/**
+ * Take a key from the desktop portal for the quick window, or give it back.
+ * @param k (const QuickKey*) NULL for none
+ * @return (bool) false when the portal is missing or will not take it
+ */
+bool portal_quick_grab(const QuickKey* k) {
+    if (!k) {
+        drop_session();
+        return true;
+    }
+    if (!shortcuts_there())
+        return false;
+    drop_session();
+    if (!open_shortcuts() || !bind_quick(k)) {
+        drop_session();
+        return false;
+    }
+    bus.shortcuts = true;
+    return true;
 }
 
 /**

@@ -96,6 +96,8 @@ void phone_layout(Win* w, Geom* g);
 HitId phone_hit(Win* w, f32 x, f32 y);
 void phone_name(Win* w, int i, Buf* b);
 void phone_paint(Win* w, Canvas* c);
+void phone_grips_paint(Win* w, Canvas* c);
+int phone_grip_at(Win* w, f32 x, f32 y);
 f32 swipe_share(const Win* w, int* to);
 bool swipe_animate(Win* w, f32 dt);
 bool swipe_paint(Win* w, Canvas* c, const Theme* t);

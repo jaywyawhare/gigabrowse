@@ -1,4 +1,8 @@
+#include "dev.h"
 #include "kit.h"
+#include "mirror.h"
+#include "window_priv.h"
+#include <math.h>
 #include <stdio.h>
 
 #define PHONE_BAR 52.f
@@ -142,6 +146,51 @@ static void paint_part(Win* w, Canvas* c, const Theme* t, int i, Icon ic, bool e
     if (enabled && down(w, H_PHONE, i))
         ui_rrect(c, r, 9, t->press);
     ui_icon(c, ic, r.x + r.w / 2, r.y + r.h / 2, 19, enabled ? t->text : col_a(t->text, .3f));
+}
+
+/**
+ * Return the handle at a window point: 1 for the start, 2 for the end, 0 for none.
+ * @param w (Win*)
+ * @param x (f32)
+ * @param y (f32)
+ * @return (int)
+ */
+int phone_grip_at(Win* w, f32 x, f32 y) {
+    Rect a, f;
+    Tab* t = win_tab(w);
+    if (!w->grips.on || !t || !t->page)
+        return 0;
+    bool ok;
+    PG(ok = page_selection_ends(t->page, &a, &f));
+    if (!ok)
+        return 0;
+    const Rect page = mirror_rect(w, w->g.page);
+    const f32 k = dev_scale(t), r = 22;
+    if (hypotf(x - (page.x + a.x * k), y - (page.y + (a.y + a.h + 10) * k)) <= r)
+        return 1;
+    if (hypotf(x - (page.x + f.x * k), y - (page.y + (f.y + f.h + 10) * k)) <= r)
+        return 2;
+    return 0;
+}
+
+/**
+ * Draw the two handles of a selection on a phone, under its ends.
+ * @param w (Win*)
+ * @param c (Canvas*) of the page layer
+ * @return (void)
+ */
+void phone_grips_paint(Win* w, Canvas* c) {
+    Rect a, f;
+    Tab* t         = win_tab(w);
+    const Theme th = chrome_theme(w);
+    bool ok        = false;
+    if (!w->grips.on || !t || !t->page)
+        return;
+    PG(ok = page_selection_ends(t->page, &a, &f));
+    if (!ok)
+        return;
+    ui_rrect(c, (Rect){a.x - 7, a.y + a.h + 3, 14, 14}, 7, th.accent);
+    ui_rrect(c, (Rect){f.x - 7, f.y + f.h + 3, 14, 14}, 7, th.accent);
 }
 
 /**
