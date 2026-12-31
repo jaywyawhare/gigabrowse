@@ -32,7 +32,7 @@ enum { CHILD_FD = 3, STACK_BYTES = 64 << 10, IDS_BYTES = 64 };
 typedef struct Launch {
     const char* program;
     int channel;
-    int flags;
+    int flags, refused;
     bool namespaces, done;
     pid_t pid;
     char uids[IDS_BYTES], gids[IDS_BYTES];
@@ -89,7 +89,7 @@ static bool close_from(int first) {
  * @return (int)
  */
 static int launch(void* arg) {
-    const Launch* l = arg;
+    Launch* l = arg;
     sigset_t none;
     char zone[256];
     char* env[]    = {NULL, NULL};
@@ -115,11 +115,13 @@ static int launch(void* arg) {
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, NULL);
     execve(l->program, (char* const[]){(char*)l->program, "--sandbox-child", NULL}, env);
+    l->refused = errno;
     _exit(1);
 }
 
 /**
- * Make the process, in new namespaces if the system lets us.
+ * Make the process, in new namespaces if the system lets us. Without one for mounts where a held
+ * program cannot be run from there: AppArmor then loses its path and refuses, and mounts as well.
  * @param l (Launch*)
  * @param stack (u8*)
  * @return (void)
@@ -131,6 +133,9 @@ static void make_process(Launch* l, u8* stack) {
     if (l->pid < 0) {
         l->namespaces = false;
         l->pid        = clone(launch, stack + STACK_BYTES, borrow, l);
+    } else if (l->refused == EACCES) {
+        waitpid(l->pid, NULL, 0);
+        l->pid = clone(launch, stack + STACK_BYTES, borrow | (l->flags & ~CLONE_NEWNS), l);
     }
 }
 
