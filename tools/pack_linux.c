@@ -135,6 +135,19 @@ static const char apparmor[] =
     "  /etc/pulse/{,**} r,\n"
     "  /usr/share/pulseaudio/{,**} r,\n"
     "  /usr/share/pipewire/{,**} r,\n"
+    "  /usr/share/hunspell/{,**} r,\n"
+    "  /usr/share/myspell/{,**} r,\n"
+    "  /usr/local/share/hunspell/{,**} r,\n"
+    "  /usr/share/enchant/{,**} r,\n"
+    "  /usr/share/enchant-2/{,**} r,\n"
+    "  /usr/share/aspell/{,**} r,\n"
+    "  /var/lib/aspell/{,**} r,\n"
+    "  /usr/lib/aspell/{,**} r,\n"
+    "  /etc/enchant/{,**} r,\n"
+    "  /usr/share/cups/{,**} r,\n"
+    "  /etc/cups/{,**} r,\n"
+    "  /run/cups/{,**} rw,\n"
+    "  /var/run/cups/{,**} rw,\n"
     "  /etc/drirc r,\n"
     "  /usr/share/drirc.d/{,**} r,\n"
     "  /etc/igfx_user_feature*.txt r,\n"
@@ -296,6 +309,16 @@ static Buf icon(int px) {
 }
 
 /**
+ * Add the AppArmor profile, and a copy beside the children.
+ * @param f (Files*)
+ * @return (void)
+ */
+static void carry_profile(Files* f) {
+    add(f, PROFILE, 0644, copy(str_c(apparmor)));
+    add(f, "lib/" PROGRAM "/apparmor", 0644, copy(str_c(apparmor)));
+}
+
+/**
  * Collect what every package holds.
  * @param f (Files*)
  * @param program (Str) its bytes
@@ -314,6 +337,7 @@ static void collect(Files* f, Str program, Str child, Str jitchild, Str netchild
     add(f, "share/applications/" ID ".desktop", 0644, copy(str_c(desktop)));
     add(f, "share/metainfo/" ID ".metainfo.xml", 0644, copy(str_c(about)));
     add(f, "share/polkit-1/actions/" ID ".policy", 0644, copy(str_c(policy)));
+    add(f, "lib/" PROGRAM "/" ID ".policy", 0644, copy(str_c(policy)));
     for (size_t i = 0; i < ARRAY_LEN(sizes); i++) {
         snprintf(path, sizeof path, "share/icons/hicolor/%dx%d/apps/" ID ".png", sizes[i],
                  sizes[i]);
@@ -460,6 +484,7 @@ static Buf deb(const Files* f, const char* arch, int libc) {
             add(&d, path, e->mode, copy(buf_str(&e->data)));
     }
     add(&d, PROFILE, 0644, copy(str_c(apparmor)));
+    add(&d, "usr/lib/" PROGRAM "/apparmor", 0644, copy(str_c(apparmor)));
     Buf control = tar_gz(&c, "./"), data = tar_gz(&d, "./");
     ar_member(&ar, "debian-binary", S("2.0\n"));
     ar_member(&ar, "control.tar.gz", buf_str(&control));
@@ -516,7 +541,9 @@ static void app_dir(const char* out, const Files* f) {
     put_dir(dir, "usr");
     for (size_t i = 0; i < f->v.n; i++) {
         const Entry* e = &f->v.p[i];
-        snprintf(path, sizeof path, "usr/%s", e->path);
+        const bool system =
+            str_eq(str_c(e->path), S("etc")) || str_starts(str_c(e->path), S("etc/"));
+        snprintf(path, sizeof path, "%s%s", system ? "" : "usr/", e->path);
         if (e->mode)
             put_file(dir, path, buf_str(&e->data), e->mode);
         else
@@ -568,7 +595,9 @@ int main(int argc, char** argv) {
     const int libc = MAX(libc_needed(buf_str(&program)),
                          MAX(libc_needed(buf_str(&child)), MAX(libc_needed(buf_str(&jitchild)),
                                                                libc_needed(buf_str(&netchild)))));
-    Buf tar = tar_gz(&f, prefix), package = deb(&f, debian, libc);
+    Buf package    = deb(&f, debian, libc);
+    carry_profile(&f);
+    Buf tar = tar_gz(&f, prefix);
     snprintf(name, sizeof name, PROGRAM "-" APP_VERSION "-linux-%s.tar.gz", arch);
     put_file(to, name, buf_str(&tar), 0644);
     printf("%s/%s\n", to, name);

@@ -98,17 +98,17 @@ static bool tar_file(Str tar, const char* name, Str* out) {
 }
 
 /**
- * Read the AppArmor profile out of a Debian package.
+ * Read a named file out of a Debian package.
  * @param path (const char*)
+ * @param name (const char*)
  * @param out (Buf*)
  * @return (bool)
  */
-static bool deb_profile(const char* path, Buf* out) {
+static bool deb_file(const char* path, const char* name, Buf* out) {
     Buf deb = {0}, tar = {0};
     Str data, plain;
     bool ok = file_read(path, &deb) && ar_member(buf_str(&deb), "data.tar.gz", &data) &&
-              inflate_gzip(data, &tar, 64u << 20) &&
-              tar_file(buf_str(&tar), "etc/apparmor.d/" APP_PROGRAM, &plain);
+              inflate_gzip(data, &tar, 64u << 20) && tar_file(buf_str(&tar), name, &plain);
     if (ok) {
         buf_puts(out, plain);
         buf_putc(out, 0);
@@ -119,19 +119,171 @@ static bool deb_profile(const char* path, Buf* out) {
 }
 
 /**
- * Pack dummy programs and check the profile of the Debian package.
+ * Read a named file out of a gzip ustar archive.
+ * @param path (const char*)
+ * @param name (const char*)
+ * @param out (Buf*)
+ * @return (bool)
+ */
+static bool tgz_file(const char* path, const char* name, Buf* out) {
+    Buf packed = {0}, tar = {0};
+    Str plain;
+    bool ok = file_read(path, &packed) && inflate_gzip(buf_str(&packed), &tar, 64u << 20) &&
+              tar_file(buf_str(&tar), name, &plain);
+    if (ok) {
+        buf_puts(out, plain);
+        buf_putc(out, 0);
+    }
+    buf_free(&packed);
+    buf_free(&tar);
+    return ok;
+}
+
+/**
+ * Read a file from disk into a buffer with a trailing zero.
+ * @param path (const char*)
+ * @param out (Buf*)
+ * @return (bool)
+ */
+static bool disk_file(const char* path, Buf* out) {
+    if (!file_read(path, out))
+        return false;
+    buf_putc(out, 0);
+    return true;
+}
+
+/**
+ * Check the AppArmor profile that a package carries.
+ * @param profile (Str)
+ * @return (void)
+ */
+static void check_profile(Str profile) {
+    CHECK(has(profile, "browser-child"));
+    CHECK(has(profile, "browser-child-jit"));
+    CHECK(has(profile, "browser-child-net"));
+    CHECK(has(profile, "/usr{,/local}/lib/" APP_PROGRAM "/browser-child{,-jit,-net}"));
+    CHECK(has(profile, "userns"));
+    CHECK(has(profile, "abi <abi/4.0>"));
+    CHECK(!has(profile, "flags=(unconfined)"));
+    CHECK(has(profile, "dbus"));
+    CHECK(has(profile, "/dev/snd"));
+    CHECK(has(profile, "/dev/video"));
+    CHECK(has(profile, "/dev/dri"));
+    CHECK(has(profile, "pulse"));
+    CHECK(has(profile, "/usr/share/hunspell"));
+    CHECK(has(profile, "/usr/share/myspell"));
+    CHECK(has(profile, "/usr/share/enchant"));
+    CHECK(has(profile, "/usr/share/cups"));
+    CHECK(has(profile, "/etc/cups"));
+    CHECK(has(profile, "/run/cups"));
+    CHECK(has(profile, "/var/run/cups"));
+}
+
+/**
+ * Check the polkit action that a package carries.
+ * @param policy (Str)
+ * @return (void)
+ */
+static void check_policy(Str policy) {
+    CHECK(has(policy, APP_ID ".owner"));
+    CHECK(has(policy, "auth_self"));
+    CHECK(has(policy, "<policyconfig>"));
+}
+
+/**
+ * Check the Debian package for the profile and the polkit action.
+ * @param outdir (const char*)
+ * @return (void)
+ */
+static void check_deb(const char* outdir) {
+    char deb[600];
+    Buf profile = {0}, policy = {0}, beside = {0};
+    snprintf(deb, sizeof deb, "%s/" APP_PROGRAM "_" APP_VERSION "_amd64.deb", outdir);
+    if (!os_exists(deb))
+        snprintf(deb, sizeof deb, "%s/" APP_PROGRAM "_" APP_VERSION "_arm64.deb", outdir);
+    CHECK(deb_file(deb, "etc/apparmor.d/" APP_PROGRAM, &profile));
+    check_profile(buf_str(&profile));
+    CHECK(deb_file(deb, "usr/share/polkit-1/actions/" APP_ID ".policy", &policy));
+    check_policy(buf_str(&policy));
+    CHECK(deb_file(deb, "usr/lib/" APP_PROGRAM "/apparmor", &beside));
+    CHECK(has(buf_str(&beside), "/usr/share/hunspell"));
+    buf_free(&beside);
+    CHECK(deb_file(deb, "usr/lib/" APP_PROGRAM "/" APP_ID ".policy", &beside));
+    check_policy(buf_str(&beside));
+    buf_free(&profile);
+    buf_free(&policy);
+    buf_free(&beside);
+}
+
+/**
+ * Check the tar archive for the profile and the polkit action.
+ * @param outdir (const char*)
+ * @param arch (const char*)
+ * @return (void)
+ */
+static void check_tar(const char* outdir, const char* arch) {
+    char tgz[600];
+    Buf profile = {0}, policy = {0}, beside = {0};
+    snprintf(tgz, sizeof tgz, "%s/" APP_PROGRAM "-" APP_VERSION "-linux-%s.tar.gz", outdir, arch);
+    CHECK(tgz_file(tgz, APP_PROGRAM "-" APP_VERSION "/etc/apparmor.d/" APP_PROGRAM, &profile));
+    check_profile(buf_str(&profile));
+    CHECK(tgz_file(tgz, APP_PROGRAM "-" APP_VERSION "/share/polkit-1/actions/" APP_ID ".policy",
+                   &policy));
+    check_policy(buf_str(&policy));
+    CHECK(tgz_file(tgz, APP_PROGRAM "-" APP_VERSION "/lib/" APP_PROGRAM "/apparmor", &beside));
+    CHECK(has(buf_str(&beside), "/run/cups"));
+    buf_free(&beside);
+    CHECK(tgz_file(tgz, APP_PROGRAM "-" APP_VERSION "/lib/" APP_PROGRAM "/" APP_ID ".policy",
+                   &beside));
+    check_policy(buf_str(&beside));
+    buf_free(&profile);
+    buf_free(&policy);
+    buf_free(&beside);
+}
+
+/**
+ * Check the AppDir for the profile and the polkit action.
+ * @param outdir (const char*)
+ * @return (void)
+ */
+static void check_appdir(const char* outdir) {
+    char path[800];
+    Buf profile = {0}, policy = {0}, beside = {0};
+    snprintf(path, sizeof path, "%s/" APP_NAME ".AppDir/etc/apparmor.d/" APP_PROGRAM, outdir);
+    CHECK(disk_file(path, &profile));
+    check_profile(buf_str(&profile));
+    snprintf(path, sizeof path,
+             "%s/" APP_NAME ".AppDir/usr/share/polkit-1/actions/" APP_ID ".policy", outdir);
+    CHECK(disk_file(path, &policy));
+    check_policy(buf_str(&policy));
+    snprintf(path, sizeof path, "%s/" APP_NAME ".AppDir/usr/lib/" APP_PROGRAM "/apparmor", outdir);
+    CHECK(disk_file(path, &beside));
+    CHECK(has(buf_str(&beside), "/etc/cups"));
+    buf_free(&beside);
+    snprintf(path, sizeof path, "%s/" APP_NAME ".AppDir/usr/lib/" APP_PROGRAM "/" APP_ID ".policy",
+             outdir);
+    CHECK(disk_file(path, &beside));
+    check_policy(buf_str(&beside));
+    buf_free(&profile);
+    buf_free(&policy);
+    buf_free(&beside);
+}
+
+/**
+ * Pack dummy programs and check what each Linux package carries.
  * @param pack (const char*)
  * @param dir (const char*)
  * @return (void)
  */
-static void test_profile(const char* pack, const char* dir) {
-    char bin[600], child[600], jit[600], net[600], deb[600], outdir[600];
-    u8 machine = 62;
+static void test_packages(const char* pack, const char* dir) {
+    char bin[600], child[600], jit[600], net[600], outdir[600];
+    u8 machine       = 62;
+    const char* arch = "x86_64";
     OsChild proc;
-    int code    = -1;
-    Buf profile = {0};
+    int code = -1;
 #if defined(__aarch64__)
     machine = 183;
+    arch    = "aarch64";
 #endif
     snprintf(bin, sizeof bin, "%s/browser", dir);
     snprintf(child, sizeof child, "%s/browser-child", dir);
@@ -144,23 +296,9 @@ static void test_profile(const char* pack, const char* dir) {
         os_spawn((const char*[]){pack, bin, child, jit, net, outdir, NULL}, false, &proc);
     CHECK(spawned);
     CHECK(spawned && os_child_done(&proc, 20000, &code) && code == 0);
-    snprintf(deb, sizeof deb, "%s/" APP_PROGRAM "_" APP_VERSION "_amd64.deb", outdir);
-    if (!os_exists(deb))
-        snprintf(deb, sizeof deb, "%s/" APP_PROGRAM "_" APP_VERSION "_arm64.deb", outdir);
-    CHECK(deb_profile(deb, &profile));
-    CHECK(has(buf_str(&profile), "browser-child"));
-    CHECK(has(buf_str(&profile), "browser-child-jit"));
-    CHECK(has(buf_str(&profile), "browser-child-net"));
-    CHECK(has(buf_str(&profile), "/usr{,/local}/lib/" APP_PROGRAM "/browser-child{,-jit,-net}"));
-    CHECK(has(buf_str(&profile), "userns"));
-    CHECK(has(buf_str(&profile), "abi <abi/4.0>"));
-    CHECK(!has(buf_str(&profile), "flags=(unconfined)"));
-    CHECK(has(buf_str(&profile), "dbus"));
-    CHECK(has(buf_str(&profile), "/dev/snd"));
-    CHECK(has(buf_str(&profile), "/dev/video"));
-    CHECK(has(buf_str(&profile), "/dev/dri"));
-    CHECK(has(buf_str(&profile), "pulse"));
-    buf_free(&profile);
+    check_deb(outdir);
+    check_tar(outdir, arch);
+    check_appdir(outdir);
 }
 
 /**
@@ -176,7 +314,7 @@ int main(int argc, char** argv) {
     CHECK(scratch_new(dir, "packlinux"));
     CHECK(pack_path(argv[0], pack, sizeof pack));
     if (pack[0] && dir[0])
-        test_profile(pack, dir);
+        test_packages(pack, dir);
     CHECK(scratch_free(dir));
     TEST_DONE();
 }

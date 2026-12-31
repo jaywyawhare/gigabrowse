@@ -66,10 +66,10 @@ Script commands include `nav`, `idle`, `rest`, `shot`, `size`, `dark`, `key`, `t
 
 - `BROWSER_DISPLAY=wayland|x11` chooses the server.
 - In tests set `DBUS_SESSION_BUS_ADDRESS` to a private or missing bus.
-- Passwords need GNOME Keyring, KWallet or KeePassXC, else none are kept. Own passkeys and space locks ask polkit for the user's password. The `.deb` installs the action under `/usr/share/polkit-1/actions`. A tar or AppDir run needs that file copied there. Without polkit, a desktop authentication agent, or the action, they stay off.
+- Passwords need GNOME Keyring, KWallet or KeePassXC, else none are kept. Own passkeys and space locks ask polkit for the user's password. The `.deb` installs the action under `/usr/share/polkit-1/actions`. The tar holds `share/polkit-1/actions/` under its prefix; the AppDir holds `usr/share/polkit-1/actions/`. Both also keep a copy in `lib/gigabrowse/` beside the children. Copy the file to `/usr/share/polkit-1/actions`. Without polkit, a desktop authentication agent, or the action, they stay off.
 - Media keys need a session bus and a desktop that speaks MPRIS. Without the bus the browser leaves the keys alone.
 - H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library; the browser uses those libraries when they are present and ships none of them. VP9 needs VA-API. Pages and frames of other sites have processes of their own unless `BROWSER_PROCESSES=0` or `BROWSER_FRAMES=0`; where a renderer cannot be confined they stay in the browser process.
-- `make package` builds `.tar.gz`, `.deb` and AppDir (`tools/pack_linux.c`); build on the oldest C library you support. The `.deb` installs `/etc/apparmor.d/gigabrowse`, a confined profile for the browser and `browser-child`, `-jit` and `-net`.
+- `make package` builds `.tar.gz`, `.deb` and AppDir (`tools/pack_linux.c`); build on the oldest C library you support. The `.deb` installs `/etc/apparmor.d/gigabrowse`, an AppArmor profile for the browser and `browser-child`, `-jit` and `-net` that allows user namespaces and is broad ([SANDBOX.md](SANDBOX.md)). The tar holds `etc/apparmor.d/gigabrowse` under its prefix; the AppDir holds that path at its root. Both also keep a copy in `lib/gigabrowse/apparmor`. Copy the profile to `/etc/apparmor.d` and load it with `sudo apparmor_parser -r /etc/apparmor.d/gigabrowse`. The profile allows Enchant, Hunspell and Aspell dictionaries, and the CUPS sockets.
 
 ## Android
 
