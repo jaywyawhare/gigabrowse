@@ -102,6 +102,10 @@ RtcShut rtc_blocked(struct NetGate* gate) {
 int rtc_lookup(const char* host, int family, RtcAddr* out, int max) {
     if (rtc_else)
         return rtc_else->lookup(host, family, out, max);
+#ifdef __linux__
+    if (str_ends(str_c(host), S(".local")))
+        return names_lookup(host, family, out, max);
+#endif
     const struct addrinfo hints = {.ai_socktype = SOCK_DGRAM,
                                    .ai_family   = family == 4   ? AF_INET
                                                   : family == 6 ? AF_INET6

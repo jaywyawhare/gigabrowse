@@ -1,4 +1,5 @@
 #ifndef __ANDROID__
+#include "encode_linux.h"
 #include "image.h"
 #include "media.h"
 #include "media_nal.h"
@@ -19,7 +20,7 @@ u32 bits_ue(Bits* b);
 i32 bits_se(Bits* b);
 
 enum {
-    VA_OK = 0,
+    VA_OK                = 0,
     VA_PROFILE_H264_MAIN = 6,
     VA_PROFILE_H264_HIGH = 7,
     VA_PROFILE_H264_CB   = 13,
@@ -71,6 +72,7 @@ typedef struct VaPicParamH264 {
     VaPicH264 ReferenceFrames[16];
     u16 picture_width_in_mbs_minus1, picture_height_in_mbs_minus1;
     u8 bit_depth_luma_minus8, bit_depth_chroma_minus8, num_ref_frames;
+
     union {
         struct {
             u32 chroma_format_idc : 2;
@@ -85,12 +87,15 @@ typedef struct VaPicParamH264 {
             u32 log2_max_pic_order_cnt_lsb_minus4 : 4;
             u32 delta_pic_order_always_zero_flag : 1;
         } bits;
+
         u32 value;
     } seq_fields;
+
     u8 num_slice_groups_minus1, slice_group_map_type;
     u16 slice_group_change_rate_minus1;
     i8 pic_init_qp_minus26, pic_init_qs_minus26, chroma_qp_index_offset,
         second_chroma_qp_index_offset;
+
     union {
         struct {
             u32 entropy_coding_mode_flag : 1;
@@ -104,8 +109,10 @@ typedef struct VaPicParamH264 {
             u32 redundant_pic_cnt_present_flag : 1;
             u32 reference_pic_flag : 1;
         } bits;
+
         u32 value;
     } pic_fields;
+
     u16 frame_num;
     u32 va_reserved[8];
 } VaPicParamH264;
@@ -139,6 +146,7 @@ typedef struct VaSliceH264 {
 typedef struct VaPicVp9 {
     u16 frame_width, frame_height;
     VaId reference_frames[8];
+
     union {
         struct {
             u32 subsampling_x : 1;
@@ -164,8 +172,10 @@ typedef struct VaPicVp9 {
             u32 alt_ref_frame_sign_bias : 1;
             u32 lossless_flag : 1;
         } bits;
+
         u32 value;
     } pic_fields;
+
     u8 filter_level, sharpness_level, log2_tile_rows, log2_tile_columns;
     u8 frame_header_length_in_bytes;
     u16 first_partition_size;
@@ -180,8 +190,10 @@ typedef struct VaSegVp9 {
             u16 segment_reference : 2;
             u16 segment_reference_skipped : 1;
         } fields;
+
         u16 value;
     } segment_flags;
+
     u8 filter_level[4][2];
     i16 luma_ac_quant_scale, luma_dc_quant_scale, chroma_ac_quant_scale, chroma_dc_quant_scale;
     u32 va_reserved[4];
@@ -203,6 +215,7 @@ typedef struct VaPicParamHevc {
     VaPicHevc CurrPic;
     VaPicHevc ReferenceFrames[15];
     u16 pic_width_in_luma_samples, pic_height_in_luma_samples;
+
     union {
         struct {
             u32 chroma_format_idc : 2;
@@ -227,8 +240,10 @@ typedef struct VaPicParamHevc {
             u32 NoBiPredFlag : 1;
             u32 ReservedBits : 11;
         } bits;
+
         u32 value;
     } pic_fields;
+
     u8 sps_max_dec_pic_buffering_minus1, bit_depth_luma_minus8, bit_depth_chroma_minus8;
     u8 pcm_sample_bit_depth_luma_minus1, pcm_sample_bit_depth_chroma_minus1;
     u8 log2_min_luma_coding_block_size_minus3, log2_diff_max_min_luma_coding_block_size;
@@ -240,6 +255,7 @@ typedef struct VaPicParamHevc {
     i8 pps_cb_qp_offset, pps_cr_qp_offset;
     u8 log2_parallel_merge_level_minus2, num_tile_columns_minus1, num_tile_rows_minus1;
     u16 column_width_minus1[19], row_height_minus1[21];
+
     union {
         struct {
             u32 lists_modification_present_flag : 1;
@@ -258,8 +274,10 @@ typedef struct VaPicParamHevc {
             u32 IntraPicFlag : 1;
             u32 ReservedBits : 18;
         } bits;
+
         u32 value;
     } slice_parsing_fields;
+
     u8 log2_max_pic_order_cnt_lsb_minus4, num_short_term_ref_pic_sets, num_long_term_ref_pic_sps;
     u8 num_ref_idx_l0_default_active_minus1, num_ref_idx_l1_default_active_minus1;
     i8 pps_beta_offset_div2, pps_tc_offset_div2;
@@ -278,8 +296,10 @@ typedef struct VaSliceHevc {
     u32 slice_data_size, slice_data_offset, slice_data_flag, slice_data_byte_offset;
     u32 slice_segment_address;
     u8 RefPicList[2][15];
+
     union {
         u32 value;
+
         struct {
             u32 LastSliceOfPic : 1;
             u32 dependent_slice_segment_flag : 1;
@@ -296,6 +316,7 @@ typedef struct VaSliceHevc {
             u32 reserved : 18;
         } fields;
     } LongSliceFlags;
+
     u8 collocated_ref_idx, num_ref_idx_l0_active_minus1, num_ref_idx_l1_active_minus1;
     i8 slice_qp_delta, slice_cb_qp_offset, slice_cr_qp_offset, slice_beta_offset_div2,
         slice_tc_offset_div2;
@@ -655,9 +676,9 @@ static bool parse_sps(SoftVideo* v) {
     const u32 poc     = bits_ue(&b);
     u32 log2_poc = 0, always0 = 0;
     read_poc(&b, poc, &log2_poc, &always0);
-    const u32 refs  = bits_ue(&b);
-    const u32 gaps  = bits_get(&b, 1);
-    const u32 mw    = bits_ue(&b) + 1, mh = bits_ue(&b) + 1;
+    const u32 refs = bits_ue(&b);
+    const u32 gaps = bits_get(&b, 1);
+    const u32 mw = bits_ue(&b) + 1, mh = bits_ue(&b) + 1;
     const u32 frame = bits_get(&b, 1);
     u32 mbaff       = 0;
     if (!frame)
@@ -670,11 +691,11 @@ static bool parse_sps(SoftVideo* v) {
     v->w = (int)mw * 16;
     v->h = (int)mh * 16 * (int)(2 - frame);
     memset(&v->hp, 0, sizeof v->hp);
-    v->hp.picture_width_in_mbs_minus1  = (u16)(mw - 1);
-    v->hp.picture_height_in_mbs_minus1 = (u16)(mh * (2 - frame) - 1);
-    v->hp.bit_depth_luma_minus8        = (u8)depth_l;
-    v->hp.bit_depth_chroma_minus8      = (u8)depth_c;
-    v->hp.num_ref_frames               = (u8)MIN(refs, 16);
+    v->hp.picture_width_in_mbs_minus1                          = (u16)(mw - 1);
+    v->hp.picture_height_in_mbs_minus1                         = (u16)(mh * (2 - frame) - 1);
+    v->hp.bit_depth_luma_minus8                                = (u8)depth_l;
+    v->hp.bit_depth_chroma_minus8                              = (u8)depth_c;
+    v->hp.num_ref_frames                                       = (u8)MIN(refs, 16);
     v->hp.seq_fields.bits.chroma_format_idc                    = chroma;
     v->hp.seq_fields.bits.gaps_in_frame_num_value_allowed_flag = gaps;
     v->hp.seq_fields.bits.frame_mbs_only_flag                  = frame;
@@ -713,15 +734,15 @@ static bool parse_pps(SoftVideo* v) {
     }
     bits_ue(&b);
     bits_ue(&b);
-    const u32 wp  = bits_get(&b, 1);
-    const u32 wb  = bits_get(&b, 2);
-    const i32 qp  = bits_se(&b);
+    const u32 wp = bits_get(&b, 1);
+    const u32 wb = bits_get(&b, 2);
+    const i32 qp = bits_se(&b);
     bits_se(&b);
     const i32 cq  = bits_se(&b);
     const u32 dbf = bits_get(&b, 1);
     const u32 cip = bits_get(&b, 1);
     bits_get(&b, 1);
-    u32 t8 = 0;
+    u32 t8  = 0;
     i32 cq2 = cq;
     if (b.at < b.n * 8) {
         t8 = bits_get(&b, 1);
@@ -737,15 +758,15 @@ static bool parse_pps(SoftVideo* v) {
         cq2 = bits_se(&b);
     }
     buf_free(&raw);
-    v->hp.pic_init_qp_minus26                               = (i8)qp;
-    v->hp.chroma_qp_index_offset                            = (i8)cq;
-    v->hp.second_chroma_qp_index_offset                     = (i8)cq2;
-    v->hp.pic_fields.bits.entropy_coding_mode_flag          = cabac;
-    v->hp.pic_fields.bits.weighted_pred_flag                = wp;
-    v->hp.pic_fields.bits.weighted_bipred_idc               = wb;
-    v->hp.pic_fields.bits.transform_8x8_mode_flag           = t8;
-    v->hp.pic_fields.bits.constrained_intra_pred_flag       = cip;
-    v->hp.pic_fields.bits.pic_order_present_flag            = pop;
+    v->hp.pic_init_qp_minus26                                    = (i8)qp;
+    v->hp.chroma_qp_index_offset                                 = (i8)cq;
+    v->hp.second_chroma_qp_index_offset                          = (i8)cq2;
+    v->hp.pic_fields.bits.entropy_coding_mode_flag               = cabac;
+    v->hp.pic_fields.bits.weighted_pred_flag                     = wp;
+    v->hp.pic_fields.bits.weighted_bipred_idc                    = wb;
+    v->hp.pic_fields.bits.transform_8x8_mode_flag                = t8;
+    v->hp.pic_fields.bits.constrained_intra_pred_flag            = cip;
+    v->hp.pic_fields.bits.pic_order_present_flag                 = pop;
     v->hp.pic_fields.bits.deblocking_filter_control_present_flag = dbf;
     return true;
 }
@@ -839,8 +860,8 @@ static bool va_paint(SoftVideo* v, VaId surface, VaId* bufs, int n, bool show, f
         return false;
     if (!show)
         return true;
-    VaImage im = {0};
-    void* map  = NULL;
+    VaImage im   = {0};
+    void* map    = NULL;
     const int d1 = g_va.derive(g_va.dpy, surface, &im);
     const int d2 = d1 ? d1 : g_va.map(g_va.dpy, im.buf, &map);
     bool ok      = d2 == 0;
@@ -848,8 +869,7 @@ static bool va_paint(SoftVideo* v, VaId surface, VaId* bufs, int n, bool show, f
         VaImageFormat fmt = {.fourcc = VA_FOURCC_NV12_, .byte_order = 1, .bits_per_pixel = 12};
         const int g1      = g_va.mk_image(g_va.dpy, &fmt, v->w, v->h, &im);
         const int g2 =
-            g1 ? g1
-               : g_va.get_image(g_va.dpy, surface, 0, 0, (u32)v->w, (u32)v->h, im.image_id);
+            g1 ? g1 : g_va.get_image(g_va.dpy, surface, 0, 0, (u32)v->w, (u32)v->h, im.image_id);
         const int g3 = g2 ? g2 : g_va.map(g_va.dpy, im.buf, &map);
         if (g3)
             return false;
@@ -865,10 +885,9 @@ static bool va_paint(SoftVideo* v, VaId surface, VaId* bufs, int n, bool show, f
                 const int V = uv[(row / 2) * (int)im.pitches[1] + (col & ~1) + 1] - 128;
                 const int C = 298 * Y;
                 int r = (C + 409 * V + 128) >> 8, g = (C - 100 * U - 208 * V + 128) >> 8,
-                    b = (C + 516 * U + 128) >> 8;
-                s->px[row * s->stride + col] =
-                    0xff000000u | (u32)CLAMP(r, 0, 255) << 16 | (u32)CLAMP(g, 0, 255) << 8 |
-                    (u32)CLAMP(b, 0, 255);
+                    b                        = (C + 516 * U + 128) >> 8;
+                s->px[row * s->stride + col] = 0xff000000u | (u32)CLAMP(r, 0, 255) << 16 |
+                                               (u32)CLAMP(g, 0, 255) << 8 | (u32)CLAMP(b, 0, 255);
             }
     }
     g_va.unmap(g_va.dpy, im.buf);
@@ -980,16 +999,16 @@ static bool parse_slice(SoftVideo* v, Str nal, VaSliceH264* sl, bool* idr, bool*
         buf_free(&raw);
         return false;
     }
-    Bits b           = {(const u8*)raw.p, raw.n, 8};
-    const u32 nal_ref = (u8)nal.p[0] >> 5 & 3;
-    const u32 type    = (u8)nal.p[0] & 31;
-    *idr              = type == 5;
-    *ref              = nal_ref != 0;
+    Bits b                = {(const u8*)raw.p, raw.n, 8};
+    const u32 nal_ref     = (u8)nal.p[0] >> 5 & 3;
+    const u32 type        = (u8)nal.p[0] & 31;
+    *idr                  = type == 5;
+    *ref                  = nal_ref != 0;
     sl->first_mb_in_slice = (u16)bits_ue(&b);
     sl->slice_type        = (u8)(bits_ue(&b) % 5);
     bits_ue(&b);
-    const int log2_fn     = (int)v->hp.seq_fields.bits.log2_max_frame_num_minus4 + 4;
-    v->hp.frame_num       = (u16)bits_get(&b, log2_fn);
+    const int log2_fn = (int)v->hp.seq_fields.bits.log2_max_frame_num_minus4 + 4;
+    v->hp.frame_num   = (u16)bits_get(&b, log2_fn);
     if (!v->hp.seq_fields.bits.frame_mbs_only_flag && bits_get(&b, 1))
         bits_get(&b, 1);
     if (*idr)
@@ -1013,7 +1032,7 @@ static bool parse_slice(SoftVideo* v, Str nal, VaSliceH264* sl, bool* idr, bool*
     v->last_poc = poc;
     if (v->hp.pic_fields.bits.redundant_pic_cnt_present_flag)
         bits_ue(&b);
-    sl->direct_spatial_mv_pred_flag = sl->slice_type == 1 ? (u8)bits_get(&b, 1) : 0;
+    sl->direct_spatial_mv_pred_flag  = sl->slice_type == 1 ? (u8)bits_get(&b, 1) : 0;
     sl->num_ref_idx_l0_active_minus1 = 0;
     sl->num_ref_idx_l1_active_minus1 = 0;
     if (sl->slice_type != 2 && sl->slice_type != 4) {
@@ -1026,8 +1045,8 @@ static bool parse_slice(SoftVideo* v, Str nal, VaSliceH264* sl, bool* idr, bool*
     sl->slice_data_bit_offset = (u16)b.at;
     buf_free(&raw);
     v->hp.CurrPic.top_poc = v->hp.CurrPic.bot_poc = poc;
-    v->hp.pic_fields.bits.reference_pic_flag     = *ref;
-    v->hp.pic_fields.bits.field_pic_flag         = 0;
+    v->hp.pic_fields.bits.reference_pic_flag      = *ref;
+    v->hp.pic_fields.bits.field_pic_flag          = 0;
     return true;
 }
 
@@ -1039,7 +1058,7 @@ static bool parse_slice(SoftVideo* v, Str nal, VaSliceH264* sl, bool* idr, bool*
  * @return (bool)
  */
 static bool h264_long(SoftVideo* v, const MediaPacket* p, bool show) {
-    Str data = str_n(p->data, p->n), nal;
+    Str data       = str_n(p->data, p->n), nal;
     VaSliceH264 sl = {0};
     bool idr = false, ref = false, got = false;
     Buf payload = {0};
@@ -1190,7 +1209,7 @@ static void vp9_seg(SoftVideo* v, Bits* b) {
     }
     if (!bits_get(b, 1))
         return;
-    v->seg_abs = bits_get(b, 1);
+    v->seg_abs              = bits_get(b, 1);
     static const int bits[] = {8, 6, 2, 0};
     for (int i = 0; i < 8; i++)
         for (int j = 0; j < 4; j++) {
@@ -1228,11 +1247,11 @@ static void vp9_tail(SoftVideo* v, Bits* b, u32 err) {
     }
     const u32 q  = bits_get(b, 8);
     const i32 dy = vp9_s(b, 4), du = vp9_s(b, 4), dv = vp9_s(b, 4);
-    v->qp                                      = (u8)q;
-    v->qy                                      = vp9_qi((i32)q + dy);
-    v->qu                                      = vp9_qi((i32)q + du);
-    v->qv                                      = vp9_qi((i32)q + dv);
-    v->vp.pic_fields.bits.lossless_flag        = q == 0 && dy == 0 && du == 0 && dv == 0;
+    v->qp                               = (u8)q;
+    v->qy                               = vp9_qi((i32)q + dy);
+    v->qu                               = vp9_qi((i32)q + du);
+    v->qv                               = vp9_qi((i32)q + dv);
+    v->vp.pic_fields.bits.lossless_flag = q == 0 && dy == 0 && du == 0 && dv == 0;
     memset(v->seg_q_on, 0, sizeof v->seg_q_on);
     v->vp.pic_fields.bits.segmentation_enabled = bits_get(b, 1);
     if (v->vp.pic_fields.bits.segmentation_enabled)
@@ -1323,7 +1342,7 @@ static bool parse_vp9(SoftVideo* v, Str data) {
                 bits_get(&b, 16);
             }
             v->vp.pic_fields.bits.allow_high_precision_mv = bits_get(&b, 1);
-            v->vp.pic_fields.bits.mcomp_filter_type = bits_get(&b, 1) ? 4 : bits_get(&b, 2);
+            v->vp.pic_fields.bits.mcomp_filter_type       = bits_get(&b, 1) ? 4 : bits_get(&b, 2);
         }
     }
     if (!err) {
@@ -1359,58 +1378,48 @@ static bool parse_vp9(SoftVideo* v, Str data) {
  * @return (void)
  */
 static void vp9_quant(SoftVideo* v) {
-        static const i16 dc_q[256] = {
-           4,    8,    8,    9,   10,   11,   12,   12,   13,   14,   15,   16,
-          17,   18,   19,   19,   20,   21,   22,   23,   24,   25,   26,   26,
-          27,   28,   29,   30,   31,   32,   32,   33,   34,   35,   36,   37,
-          38,   38,   39,   40,   41,   42,   43,   43,   44,   45,   46,   47,
-          48,   48,   49,   50,   51,   52,   53,   53,   54,   55,   56,   57,
-          57,   58,   59,   60,   61,   62,   62,   63,   64,   65,   66,   66,
-          67,   68,   69,   70,   70,   71,   72,   73,   74,   74,   75,   76,
-          77,   78,   78,   79,   80,   81,   81,   82,   83,   84,   85,   85,
-          87,   88,   90,   92,   93,   95,   96,   98,   99,  101,  102,  104,
-         105,  107,  108,  110,  111,  113,  114,  116,  117,  118,  120,  121,
-         123,  125,  127,  129,  131,  134,  136,  138,  140,  142,  144,  146,
-         148,  150,  152,  154,  156,  158,  161,  164,  166,  169,  172,  174,
-         177,  180,  182,  185,  187,  190,  192,  195,  199,  202,  205,  208,
-         211,  214,  217,  220,  223,  226,  230,  233,  237,  240,  243,  247,
-         250,  253,  257,  261,  265,  269,  272,  276,  280,  284,  288,  292,
-         296,  300,  304,  309,  313,  317,  322,  326,  330,  335,  340,  344,
-         349,  354,  359,  364,  369,  374,  379,  384,  389,  395,  400,  406,
-         411,  417,  423,  429,  435,  441,  447,  454,  461,  467,  475,  482,
-         489,  497,  505,  513,  522,  530,  539,  549,  559,  569,  579,  590,
-         602,  614,  626,  640,  654,  668,  684,  700,  717,  736,  755,  775,
-         796,  819,  843,  869,  896,  925,  955,  988, 1022, 1058, 1098, 1139,
-        1184, 1232, 1282, 1336};
-        static const i16 ac_q[256] = {
-           4,    8,    9,   10,   11,   12,   13,   14,   15,   16,   17,   18,
-          19,   20,   21,   22,   23,   24,   25,   26,   27,   28,   29,   30,
-          31,   32,   33,   34,   35,   36,   37,   38,   39,   40,   41,   42,
-          43,   44,   45,   46,   47,   48,   49,   50,   51,   52,   53,   54,
-          55,   56,   57,   58,   59,   60,   61,   62,   63,   64,   65,   66,
-          67,   68,   69,   70,   71,   72,   73,   74,   75,   76,   77,   78,
-          79,   80,   81,   82,   83,   84,   85,   86,   87,   88,   89,   90,
-          91,   92,   93,   94,   95,   96,   97,   98,   99,  100,  101,  102,
-         104,  106,  108,  110,  112,  114,  116,  118,  120,  122,  124,  126,
-         128,  130,  132,  134,  136,  138,  140,  142,  144,  146,  148,  150,
-         152,  155,  158,  161,  164,  167,  170,  173,  176,  179,  182,  185,
-         188,  191,  194,  197,  200,  203,  207,  211,  215,  219,  223,  227,
-         231,  235,  239,  243,  247,  251,  255,  260,  265,  270,  275,  280,
-         285,  290,  295,  300,  305,  311,  317,  323,  329,  335,  341,  347,
-         353,  359,  366,  373,  380,  387,  394,  401,  408,  416,  424,  432,
-         440,  448,  456,  465,  474,  483,  492,  501,  510,  520,  530,  540,
-         550,  560,  571,  582,  593,  604,  615,  627,  639,  651,  663,  676,
-         689,  702,  715,  729,  743,  757,  771,  786,  801,  816,  832,  848,
-         864,  881,  898,  915,  933,  951,  969,  988, 1007, 1026, 1046, 1066,
-        1087, 1108, 1129, 1151, 1173, 1196, 1219, 1243, 1267, 1292, 1317, 1343,
-        1369, 1396, 1423, 1451, 1479, 1508, 1537, 1567, 1597, 1628, 1660, 1692,
-        1725, 1759, 1793, 1828};
+    static const i16 dc_q[256] = {
+        4,   8,   8,   9,   10,  11,  12,  12,  13,   14,   15,   16,   17,   18,   19,   19,
+        20,  21,  22,  23,  24,  25,  26,  26,  27,   28,   29,   30,   31,   32,   32,   33,
+        34,  35,  36,  37,  38,  38,  39,  40,  41,   42,   43,   43,   44,   45,   46,   47,
+        48,  48,  49,  50,  51,  52,  53,  53,  54,   55,   56,   57,   57,   58,   59,   60,
+        61,  62,  62,  63,  64,  65,  66,  66,  67,   68,   69,   70,   70,   71,   72,   73,
+        74,  74,  75,  76,  77,  78,  78,  79,  80,   81,   81,   82,   83,   84,   85,   85,
+        87,  88,  90,  92,  93,  95,  96,  98,  99,   101,  102,  104,  105,  107,  108,  110,
+        111, 113, 114, 116, 117, 118, 120, 121, 123,  125,  127,  129,  131,  134,  136,  138,
+        140, 142, 144, 146, 148, 150, 152, 154, 156,  158,  161,  164,  166,  169,  172,  174,
+        177, 180, 182, 185, 187, 190, 192, 195, 199,  202,  205,  208,  211,  214,  217,  220,
+        223, 226, 230, 233, 237, 240, 243, 247, 250,  253,  257,  261,  265,  269,  272,  276,
+        280, 284, 288, 292, 296, 300, 304, 309, 313,  317,  322,  326,  330,  335,  340,  344,
+        349, 354, 359, 364, 369, 374, 379, 384, 389,  395,  400,  406,  411,  417,  423,  429,
+        435, 441, 447, 454, 461, 467, 475, 482, 489,  497,  505,  513,  522,  530,  539,  549,
+        559, 569, 579, 590, 602, 614, 626, 640, 654,  668,  684,  700,  717,  736,  755,  775,
+        796, 819, 843, 869, 896, 925, 955, 988, 1022, 1058, 1098, 1139, 1184, 1232, 1282, 1336};
+    static const i16 ac_q[256] = {
+        4,    8,    9,    10,   11,   12,   13,   14,   15,   16,   17,   18,   19,   20,   21,
+        22,   23,   24,   25,   26,   27,   28,   29,   30,   31,   32,   33,   34,   35,   36,
+        37,   38,   39,   40,   41,   42,   43,   44,   45,   46,   47,   48,   49,   50,   51,
+        52,   53,   54,   55,   56,   57,   58,   59,   60,   61,   62,   63,   64,   65,   66,
+        67,   68,   69,   70,   71,   72,   73,   74,   75,   76,   77,   78,   79,   80,   81,
+        82,   83,   84,   85,   86,   87,   88,   89,   90,   91,   92,   93,   94,   95,   96,
+        97,   98,   99,   100,  101,  102,  104,  106,  108,  110,  112,  114,  116,  118,  120,
+        122,  124,  126,  128,  130,  132,  134,  136,  138,  140,  142,  144,  146,  148,  150,
+        152,  155,  158,  161,  164,  167,  170,  173,  176,  179,  182,  185,  188,  191,  194,
+        197,  200,  203,  207,  211,  215,  219,  223,  227,  231,  235,  239,  243,  247,  251,
+        255,  260,  265,  270,  275,  280,  285,  290,  295,  300,  305,  311,  317,  323,  329,
+        335,  341,  347,  353,  359,  366,  373,  380,  387,  394,  401,  408,  416,  424,  432,
+        440,  448,  456,  465,  474,  483,  492,  501,  510,  520,  530,  540,  550,  560,  571,
+        582,  593,  604,  615,  627,  639,  651,  663,  676,  689,  702,  715,  729,  743,  757,
+        771,  786,  801,  816,  832,  848,  864,  881,  898,  915,  933,  951,  969,  988,  1007,
+        1026, 1046, 1066, 1087, 1108, 1129, 1151, 1173, 1196, 1219, 1243, 1267, 1292, 1317, 1343,
+        1369, 1396, 1423, 1451, 1479, 1508, 1537, 1567, 1597, 1628, 1660, 1692, 1725, 1759, 1793,
+        1828};
     memset(&v->vs, 0, sizeof v->vs);
     for (int i = 0; i < 8; i++) {
         i32 q = v->qp;
         if (v->vp.pic_fields.bits.segmentation_enabled && v->seg_q_on[i])
             q = v->seg_abs ? v->seg_q[i] : v->qp + v->seg_q[i];
-        const u8 qi = vp9_qi(q);
+        const u8 qi                              = vp9_qi(q);
         v->vs.seg_param[i].luma_dc_quant_scale   = dc_q[vp9_qi(qi + (v->qy - v->qp))];
         v->vs.seg_param[i].luma_ac_quant_scale   = ac_q[qi];
         v->vs.seg_param[i].chroma_dc_quant_scale = dc_q[vp9_qi(qi + (v->qu - v->qp))];
@@ -1443,8 +1452,8 @@ static bool vp9_one(SoftVideo* v, Str data, const MediaPacket* p, bool show) {
     vp9_quant(v);
     v->vs.slice_data_size = (u32)data.n;
     VaId bufs[3];
-    int n    = 0;
-    bool ok  = true;
+    int n   = 0;
+    bool ok = true;
     if (!v->base) {
         ok = !g_va.mk_buffer(g_va.dpy, v->context, VA_PIC_PARAM, sizeof v->vp, 1, &v->vp,
                              &bufs[n++]) &&
@@ -1482,7 +1491,7 @@ static bool vp9_decode(SoftVideo* v, const MediaPacket* p, bool show) {
     if (data.n < idx || b[data.n - idx] != mark)
         return false;
     size_t left = data.n - idx, off = 0;
-    u32 sizes[8], sum = 0;
+    u32 sizes[8], sum               = 0;
     for (u32 i = 0; i < frames; i++) {
         u32 sz = 0;
         for (u32 k = 0; k < mag; k++)
@@ -1594,9 +1603,9 @@ static bool parse_hevc_sps(SoftVideo* v) {
         bits_ue(&b);
         bits_ue(&b);
     }
-    const u32 min_cb = bits_ue(&b) + 3;
+    const u32 min_cb  = bits_ue(&b) + 3;
     const u32 diff_cb = bits_ue(&b);
-    const u32 min_tb = bits_ue(&b) + 2;
+    const u32 min_tb  = bits_ue(&b) + 2;
     const u32 diff_tb = bits_ue(&b);
     const u32 hier_i = bits_ue(&b), hier_p = bits_ue(&b);
     u32 scaling = 0;
@@ -1617,28 +1626,28 @@ static bool parse_hevc_sps(SoftVideo* v) {
     v->w = (int)w;
     v->h = (int)h;
     memset(&v->ep, 0, sizeof v->ep);
-    v->ep.pic_width_in_luma_samples                         = (u16)w;
-    v->ep.pic_height_in_luma_samples                        = (u16)h;
-    v->ep.pic_fields.bits.chroma_format_idc                 = chroma;
-    v->ep.pic_fields.bits.amp_enabled_flag                  = amp;
-    v->ep.pic_fields.bits.scaling_list_enabled_flag         = scaling;
-    v->ep.pic_fields.bits.pcm_enabled_flag                  = pcm;
+    v->ep.pic_width_in_luma_samples                                     = (u16)w;
+    v->ep.pic_height_in_luma_samples                                    = (u16)h;
+    v->ep.pic_fields.bits.chroma_format_idc                             = chroma;
+    v->ep.pic_fields.bits.amp_enabled_flag                              = amp;
+    v->ep.pic_fields.bits.scaling_list_enabled_flag                     = scaling;
+    v->ep.pic_fields.bits.pcm_enabled_flag                              = pcm;
     v->ep.slice_parsing_fields.bits.sample_adaptive_offset_enabled_flag = sao;
-    v->ep.pic_fields.bits.pcm_loop_filter_disabled_flag     = pcm_lf;
-    v->ep.bit_depth_luma_minus8                             = (u8)depth_l;
-    v->ep.bit_depth_chroma_minus8                           = (u8)depth_c;
-    v->ep.log2_max_pic_order_cnt_lsb_minus4                 = (u8)(log2_poc - 4);
-    v->ep.log2_min_luma_coding_block_size_minus3            = (u8)(min_cb - 3);
-    v->ep.log2_diff_max_min_luma_coding_block_size          = (u8)diff_cb;
-    v->ep.log2_min_transform_block_size_minus2              = (u8)(min_tb - 2);
-    v->ep.log2_diff_max_min_transform_block_size            = (u8)diff_tb;
-    v->ep.max_transform_hierarchy_depth_intra               = (u8)hier_i;
-    v->ep.max_transform_hierarchy_depth_inter               = (u8)hier_p;
-    v->ep.pcm_sample_bit_depth_luma_minus1                  = (u8)pcm_l;
-    v->ep.pcm_sample_bit_depth_chroma_minus1                = (u8)pcm_c;
-    v->ep.log2_min_pcm_luma_coding_block_size_minus3        = (u8)pcm_min;
-    v->ep.log2_diff_max_min_pcm_luma_coding_block_size      = (u8)pcm_diff;
-    v->ep.sps_max_dec_pic_buffering_minus1                  = 5;
+    v->ep.pic_fields.bits.pcm_loop_filter_disabled_flag                 = pcm_lf;
+    v->ep.bit_depth_luma_minus8                                         = (u8)depth_l;
+    v->ep.bit_depth_chroma_minus8                                       = (u8)depth_c;
+    v->ep.log2_max_pic_order_cnt_lsb_minus4                             = (u8)(log2_poc - 4);
+    v->ep.log2_min_luma_coding_block_size_minus3                        = (u8)(min_cb - 3);
+    v->ep.log2_diff_max_min_luma_coding_block_size                      = (u8)diff_cb;
+    v->ep.log2_min_transform_block_size_minus2                          = (u8)(min_tb - 2);
+    v->ep.log2_diff_max_min_transform_block_size                        = (u8)diff_tb;
+    v->ep.max_transform_hierarchy_depth_intra                           = (u8)hier_i;
+    v->ep.max_transform_hierarchy_depth_inter                           = (u8)hier_p;
+    v->ep.pcm_sample_bit_depth_luma_minus1                              = (u8)pcm_l;
+    v->ep.pcm_sample_bit_depth_chroma_minus1                            = (u8)pcm_c;
+    v->ep.log2_min_pcm_luma_coding_block_size_minus3                    = (u8)pcm_min;
+    v->ep.log2_diff_max_min_pcm_luma_coding_block_size                  = (u8)pcm_diff;
+    v->ep.sps_max_dec_pic_buffering_minus1                              = 5;
     memset(&v->eiq, 16, sizeof v->eiq);
     memset(v->eiq.va_reserved, 0, sizeof v->eiq.va_reserved);
     return true;
@@ -1673,8 +1682,8 @@ static bool parse_hevc_pps(SoftVideo* v) {
         v->ep.pic_fields.bits.cu_qp_delta_enabled_flag = 1;
         v->ep.diff_cu_qp_delta_depth                   = (u8)bits_ue(&b);
     }
-    v->ep.pps_cb_qp_offset = (i8)bits_se(&b);
-    v->ep.pps_cr_qp_offset = (i8)bits_se(&b);
+    v->ep.pps_cb_qp_offset                                                   = (i8)bits_se(&b);
+    v->ep.pps_cr_qp_offset                                                   = (i8)bits_se(&b);
     v->ep.slice_parsing_fields.bits.pps_slice_chroma_qp_offsets_present_flag = bits_get(&b, 1);
     v->ep.pic_fields.bits.weighted_pred_flag                                 = bits_get(&b, 1);
     v->ep.pic_fields.bits.weighted_bipred_flag                               = bits_get(&b, 1);
@@ -1725,7 +1734,7 @@ static bool hevc_decode(SoftVideo* v, const MediaPacket* p, bool show) {
         return false;
     if (!v->va && !va_begin(v, VA_PROFILE_HEVC))
         return false;
-    Buf payload = {0};
+    Buf payload   = {0};
     const int nut = gather_hevc(v, p, &payload);
     if (!payload.n) {
         buf_free(&payload);
@@ -1739,17 +1748,16 @@ static bool hevc_decode(SoftVideo* v, const MediaPacket* p, bool show) {
     const bool idr = nut >= 16 && nut <= 21;
     if (idr)
         v->nrefs = 0;
-    v->ep.CurrPic.picture_id                    = v->surfaces[si];
-    v->ep.CurrPic.pic_order_cnt                 = ++v->last_poc;
-    v->ep.slice_parsing_fields.bits.IdrPicFlag  = nut == 19 || nut == 20;
-    v->ep.slice_parsing_fields.bits.RapPicFlag  = idr;
+    v->ep.CurrPic.picture_id                     = v->surfaces[si];
+    v->ep.CurrPic.pic_order_cnt                  = ++v->last_poc;
+    v->ep.slice_parsing_fields.bits.IdrPicFlag   = nut == 19 || nut == 20;
+    v->ep.slice_parsing_fields.bits.RapPicFlag   = idr;
     v->ep.slice_parsing_fields.bits.IntraPicFlag = nut >= 16;
     for (int i = 0; i < 15; i++)
-        v->ep.ReferenceFrames[i] =
-            i < v->nrefs ? (VaPicHevc){.picture_id   = v->refs[i].surface,
-                                       .pic_order_cnt = v->refs[i].poc,
-                                       .flags         = VA_HEVC_RPS}
-                         : (VaPicHevc){.picture_id = VA_INVALID, .flags = 1};
+        v->ep.ReferenceFrames[i] = i < v->nrefs ? (VaPicHevc){.picture_id    = v->refs[i].surface,
+                                                              .pic_order_cnt = v->refs[i].poc,
+                                                              .flags         = VA_HEVC_RPS}
+                                                : (VaPicHevc){.picture_id = VA_INVALID, .flags = 1};
     VaSliceHevc sl = {.slice_data_size = (u32)payload.n, .slice_data_byte_offset = 6};
     sl.LongSliceFlags.fields.LastSliceOfPic = 1;
     sl.LongSliceFlags.fields.slice_type     = nut >= 16 ? 2 : 1;
@@ -1766,8 +1774,7 @@ static bool hevc_decode(SoftVideo* v, const MediaPacket* p, bool show) {
                         &bufs[n++]);
     ok = ok && va_submit(v, v->surfaces[si], bufs, n, show, p);
     if (ok) {
-        v->refs[v->nrefs++] =
-            (Ref){.surface = v->surfaces[si], .poc = v->last_poc, .used = true};
+        v->refs[v->nrefs++] = (Ref){.surface = v->surfaces[si], .poc = v->last_poc, .used = true};
         if (v->nrefs > 8)
             memmove(v->refs, v->refs + 1, (size_t)--v->nrefs * sizeof *v->refs);
     }
@@ -1831,7 +1838,7 @@ static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* 
         const int profile = f->codec == CODEC_H264   ? VA_PROFILE_H264_HIGH
                             : f->codec == CODEC_HEVC ? VA_PROFILE_HEVC
                                                      : VA_PROFILE_VP9;
-        v->base = false;
+        v->base           = false;
         if (f->codec == CODEC_H264) {
             take_avcc(v, buf_str(&f->config));
             parse_sps(v);
@@ -1956,8 +1963,8 @@ static int flac_read(const void* dec, u8* buffer, size_t* bytes, void* ud) {
  * @return (int)
  */
 static int flac_write(const void* dec, const FlacFrame* frame, const i32* const* buffer, void* ud) {
-    Sound* a     = ud;
-    const int n  = (int)frame->header.blocksize, ch = (int)frame->header.channels;
+    Sound* a    = ud;
+    const int n = (int)frame->header.blocksize, ch = (int)frame->header.channels;
     const int bits = (int)frame->header.bits;
     UNUSED(dec);
     if (n < 1 || ch < 1 || bits < 1)
@@ -2029,7 +2036,7 @@ static void* audio_open(const MediaFormat* f) {
     if (f->codec == CODEC_OPUS)
         a->dec = g_snd.opus_new(f->rate > 0 ? f->rate : 48000, f->channels, &err);
     else if (f->codec == CODEC_AAC) {
-        a->dec = g_snd.aac_open(0, 1);
+        a->dec   = g_snd.aac_open(0, 1);
         u8* conf = (u8*)f->config.p;
         u32 n    = (u32)f->config.n;
         if (!a->dec || (n && g_snd.aac_config(a->dec, &conf, &n))) {
@@ -2065,8 +2072,8 @@ static int audio_decode(void* dec, Str packet, f32* out, int cap) {
     if (a->kind == CODEC_OPUS)
         return g_snd.opus_decode(a->dec, (const u8*)packet.p, (i32)packet.n, out, cap, 0);
     if (a->kind == CODEC_AAC) {
-        u8* in  = (u8*)packet.p;
-        u32 n   = (u32)packet.n, left = n;
+        u8* in = (u8*)packet.p;
+        u32 n = (u32)packet.n, left = n;
         i16 pcm[8192];
         if (g_snd.aac_fill(a->dec, &in, &n, &left) ||
             g_snd.aac_decode(a->dec, pcm, (int)ARRAY_LEN(pcm), 0))
@@ -2145,8 +2152,8 @@ static void audio_close(void* dec) {
  * @return (void*)
  */
 static void* sink_run(void* ud) {
-    Sink* s   = ud;
-    f32* buf  = xcalloc((size_t)s->frames * (size_t)s->channels, sizeof(f32));
+    Sink* s            = ud;
+    f32* buf           = xcalloc((size_t)s->frames * (size_t)s->channels, sizeof(f32));
     const size_t bytes = (size_t)s->frames * (size_t)s->channels * sizeof(f32);
     while (!s->dead) {
         s->pull(s->ud, buf, s->frames);
@@ -2240,34 +2247,21 @@ static void* sink_open(int rate, int channels, void (*pull)(void* ud, f32* out, 
  * @return (void)
  */
 static void va_probe(void) {
-    static const char* const va_names[] = {"vaInitialize",
-                                           "vaTerminate",
-                                           "vaMaxNumProfiles",
-                                           "vaQueryConfigProfiles",
-                                           "vaMaxNumEntrypoints",
-                                           "vaQueryConfigEntrypoints",
-                                           "vaGetConfigAttributes",
-                                           "vaCreateConfig",
-                                           "vaDestroyConfig",
-                                           "vaCreateSurfaces",
-                                           "vaDestroySurfaces",
-                                           "vaCreateContext",
-                                           "vaDestroyContext",
-                                           "vaBeginPicture",
-                                           "vaRenderPicture",
-                                           "vaEndPicture",
-                                           "vaCreateBuffer",
-                                           "vaDestroyBuffer",
-                                           "vaSyncSurface",
-                                           "vaDeriveImage",
-                                           "vaMapBuffer",
-                                           "vaUnmapBuffer",
-                                           "vaDestroyImage",
-                                           "vaGetImage",
-                                           "vaCreateImage",
-                                           NULL};
+    static const char* const va_names[]  = {"vaInitialize",          "vaTerminate",
+                                            "vaMaxNumProfiles",      "vaQueryConfigProfiles",
+                                            "vaMaxNumEntrypoints",   "vaQueryConfigEntrypoints",
+                                            "vaGetConfigAttributes", "vaCreateConfig",
+                                            "vaDestroyConfig",       "vaCreateSurfaces",
+                                            "vaDestroySurfaces",     "vaCreateContext",
+                                            "vaDestroyContext",      "vaBeginPicture",
+                                            "vaRenderPicture",       "vaEndPicture",
+                                            "vaCreateBuffer",        "vaDestroyBuffer",
+                                            "vaSyncSurface",         "vaDeriveImage",
+                                            "vaMapBuffer",           "vaUnmapBuffer",
+                                            "vaDestroyImage",        "vaGetImage",
+                                            "vaCreateImage",         NULL};
     static const char* const drm_names[] = {"vaGetDisplayDRM", NULL};
-    g_va.lib = media_dlopen("libva.so.2", (void**)&g_va.init, va_names);
+    g_va.lib                             = media_dlopen("libva.so.2", (void**)&g_va.init, va_names);
     void* drm = media_dlopen("libva-drm.so.2", (void**)&g_va.get_drm, drm_names);
     if (!g_va.lib || !drm)
         return;
@@ -2315,8 +2309,8 @@ static void va_probe(void) {
 static void sound_probe(void) {
     static const char* const simple[] = {"pa_simple_new", "pa_simple_free", "pa_simple_write",
                                          NULL};
-    static const char* const alsa[]   = {"snd_pcm_open", "snd_pcm_set_params", "snd_pcm_writei",
-                                         "snd_pcm_recover", "snd_pcm_close", NULL};
+    static const char* const alsa[]   = {"snd_pcm_open",    "snd_pcm_set_params", "snd_pcm_writei",
+                                         "snd_pcm_recover", "snd_pcm_close",      NULL};
     g_pa.simple = media_dlopen("libpulse-simple.so.0", (void**)&g_pa.simple_new, simple);
     if (!g_pa.simple)
         g_pa.pulse = media_dlopen("libpulse.so.0", (void**)&g_pa.simple_new, simple);
@@ -2330,11 +2324,12 @@ static void sound_probe(void) {
 static void codec_probe(void) {
     static const char* const opus[] = {"opus_decoder_create", "opus_decode_float",
                                        "opus_decoder_destroy", NULL};
-    static const char* const mpg[]  = {"mpg123_init", "mpg123_new", "mpg123_open_feed",
-                                       "mpg123_decode", "mpg123_getformat", "mpg123_format",
-                                       "mpg123_delete", NULL};
-    static const char* const aac[]  = {"aacDecoder_Open", "aacDecoder_ConfigRaw", "aacDecoder_Fill",
-                                       "aacDecoder_DecodeFrame", "aacDecoder_Close", NULL};
+    static const char* const mpg[]  = {
+        "mpg123_init",      "mpg123_new",    "mpg123_open_feed", "mpg123_decode",
+        "mpg123_getformat", "mpg123_format", "mpg123_delete",    NULL};
+    static const char* const aac[]  = {"aacDecoder_Open",  "aacDecoder_ConfigRaw",
+                                       "aacDecoder_Fill",  "aacDecoder_DecodeFrame",
+                                       "aacDecoder_Close", NULL};
     static const char* const flac[] = {"FLAC__stream_decoder_new",
                                        "FLAC__stream_decoder_init_stream",
                                        "FLAC__stream_decoder_process_until_end_of_metadata",
@@ -2342,11 +2337,11 @@ static void codec_probe(void) {
                                        "FLAC__stream_decoder_finish",
                                        "FLAC__stream_decoder_delete",
                                        NULL};
-    g_snd.opus = media_dlopen("libopus.so.0", (void**)&g_snd.opus_new, opus);
-    g_snd.opus_ok = g_snd.opus != NULL;
-    g_snd.mpg     = media_dlopen("libmpg123.so.0", (void**)&g_snd.mpg_init, mpg);
-    g_snd.mp3_ok  = g_snd.mpg && !g_snd.mpg_init();
-    g_snd.aac     = media_dlopen("libfdk-aac.so.2", (void**)&g_snd.aac_open, aac);
+    g_snd.opus                      = media_dlopen("libopus.so.0", (void**)&g_snd.opus_new, opus);
+    g_snd.opus_ok                   = g_snd.opus != NULL;
+    g_snd.mpg                       = media_dlopen("libmpg123.so.0", (void**)&g_snd.mpg_init, mpg);
+    g_snd.mp3_ok                    = g_snd.mpg && !g_snd.mpg_init();
+    g_snd.aac                       = media_dlopen("libfdk-aac.so.2", (void**)&g_snd.aac_open, aac);
     if (!g_snd.aac)
         g_snd.aac = media_dlopen("libfdk-aac.so.1", (void**)&g_snd.aac_open, aac);
     g_snd.aac_ok = g_snd.aac != NULL;
@@ -2375,20 +2370,33 @@ static void hush(void* ud, f32* out, int n) {
  * @return (void)
  */
 void plat_media_init(void) {
-    static const MediaPlatform desk = {.can          = can,
-                                        .video_open   = video_open,
-                                        .video_decode = video_decode,
-                                        .video_size   = video_size,
-                                        .video_wait   = video_wait,
-                                        .video_close  = video_close,
-                                        .audio_open   = audio_open,
-                                        .audio_decode = audio_decode,
-                                        .audio_close  = audio_close,
-                                        .sink_open    = sink_open,
-                                        .sink_close   = sink_close};
+    static MediaPlatform desk = {.can          = can,
+                                 .video_open   = video_open,
+                                 .video_decode = video_decode,
+                                 .video_size   = video_size,
+                                 .video_wait   = video_wait,
+                                 .video_close  = video_close,
+                                 .audio_open   = audio_open,
+                                 .audio_decode = audio_decode,
+                                 .audio_close  = audio_close,
+                                 .sink_open    = sink_open,
+                                 .sink_close   = sink_close};
     sound_probe();
     codec_probe();
     va_probe();
+    encode_linux_load();
+    if (linux_encode_ready(CODEC_H264)) {
+        desk.picture_encoder       = linux_picture_encoder;
+        desk.picture_encode        = linux_picture_encode;
+        desk.picture_encoder_bits  = linux_picture_encoder_bits;
+        desk.picture_encoder_close = linux_picture_encoder_close;
+    }
+    if (linux_encode_ready(CODEC_OPUS) || linux_encode_ready(CODEC_AAC)) {
+        desk.sound_encoder        = linux_sound_encoder;
+        desk.sound_encoder_format = linux_sound_encoder_format;
+        desk.sound_encode         = linux_sound_encode;
+        desk.sound_encoder_close  = linux_sound_encoder_close;
+    }
     f64 latency    = 20;
     void* sink     = sink_open(48000, 2, hush, NULL, &latency);
     const bool snd = sink != NULL;

@@ -1,26 +1,11 @@
 #include "../../src/shell/shell.h"
+#include "../rtc_ends.h"
 #include "../test.h"
 #include "livemedia.h"
 #include "rtc.h"
 #include <math.h>
 #include <pthread.h>
 #include <unistd.h>
-
-typedef struct End {
-    RtcLink* k;
-    struct End* other;
-    int candidates, hosts, gathered, open, messages, made, over, arriving, channels;
-    size_t bytes, sent;
-    bool address_told;
-    char last[64];
-} End;
-
-/**
- * RtcLink's news: the test looks by itself.
- * @param ud (void*)
- * @return (void)
- */
-static void nothing(void* ud) { UNUSED(ud); }
 
 /**
  * Do what a page would do with the news of an end.
@@ -74,35 +59,6 @@ static void pump(End* e) {
         }
         buf_free(&n.text);
     }
-}
-
-/**
- * Let both ends work until something is so, or it takes too long.
- * @param e (End[2])
- * @param now (bool (*)(End* e)) what is waited for, NULL: only the time
- * @param ms (int)
- * @return (bool)
- */
-static bool until(End e[2], bool (*now)(End* e), int ms) {
-    const f64 end = now_ms() + ms;
-    while (now_ms() < end) {
-        pump(&e[0]);
-        pump(&e[1]);
-        if (now && now(e))
-            return true;
-        usleep(2000);
-    }
-    return !now;
-}
-
-/**
- * Tell whether both are connected.
- * @param e (End*)
- * @return (bool)
- */
-static bool connected(End* e) {
-    return rtc_dtls_state(e[0].k) == RTC_DTLS_CONNECTED &&
-           rtc_dtls_state(e[1].k) == RTC_DTLS_CONNECTED;
 }
 
 /**

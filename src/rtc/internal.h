@@ -375,6 +375,7 @@ RtcNames* names_new(const RtcAddr* a, Str name, void (*done)(void* ud, Str name,
 int names_fd(const RtcNames* n);
 bool names_run(RtcNames* n);
 void names_free(RtcNames* n);
+int names_lookup(const char* host, int family, RtcAddr* out, int max);
 
 typedef struct RateLog {
     f64 sent;

@@ -19,6 +19,19 @@ Third-party work (full credits and terms in src/shell/credits.c):
 - RFC 6386 and RFC 7932: BSD 3-Clause License
 - tz database: Terms of the tz database
 
+Linux builds and libraries of the system, none of them shipped here:
+
+- A build made where x264.h is installed is compiled against it and takes on the
+  licence of x264: GNU General Public License, version 2 or later.
+- A build made where fdk-aac/aacenc_lib.h is installed is compiled against it and
+  takes on the licence of the Fraunhofer FDK AAC codec library. That licence is
+  not compatible with the GPL: do not pass on a build made with both headers.
+- Loaded at run time when present: libEGL, libGLESv2, libX11, libXcursor, libXext,
+  libXfixes, libXi, libxkbcommon, libdbus-1, libasound, libpulse, libpulse-simple,
+  libpipewire-0.3, libva, libva-drm, libopus, libx264, libfdk-aac, libmpg123,
+  libFLAC, libcups, libenchant-2, libhunspell, libaspell, libnuspell, libhspell
+  and libvoikko.
+
 Artwork in assets/brand
   Moon in the logo: LRO WAC Nearside Mosaic, NASA/GSFC/Arizona State University (public domain)
   Typeface: Schibsted Grotesk (SIL Open Font License), converted to outlines

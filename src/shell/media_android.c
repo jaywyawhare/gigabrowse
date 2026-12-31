@@ -1,3 +1,4 @@
+#include "encode_android.h"
 #include "image.h"
 #include "media.h"
 #include "media_nal.h"
@@ -82,7 +83,7 @@ typedef struct SlObject_ {
     SlResult (*RegisterCallback)(void*, void*, void*);
     void (*AbortAsyncOperation)(void*);
     void (*Destroy)(void*);
-} * SlObject;
+}* SlObject;
 
 typedef struct SlEngine_ {
     void* led;
@@ -93,18 +94,18 @@ typedef struct SlEngine_ {
     void* listener;
     void* group;
     SlResult (*CreateOutputMix)(void*, SlObject*, u32, const SlId*, const u32*);
-} * SlEngine;
+}* SlEngine;
 
 typedef struct SlPlay_ {
     SlResult (*SetPlayState)(void*, u32);
-} * SlPlay;
+}* SlPlay;
 
 typedef struct SlQueue_ {
     SlResult (*Enqueue)(void*, const void*, u32);
     SlResult (*Clear)(void*);
     SlResult (*GetState)(void*, void*);
     SlResult (*RegisterCallback)(void*, void (*)(void*, void*), void*);
-} * SlQueue;
+}* SlQueue;
 
 typedef struct SlPcm {
     u32 format, channels, rate, bits, container, mask, endian;
@@ -387,7 +388,7 @@ static Surface* yuv_planes(const u8* y, const u8* u, const u8* v, int w, int h, 
             const int V = v[(row / 2) * vs + (col / 2) * vp] - 128;
             const int C = 298 * Y;
             int r = (C + 409 * V + 128) >> 8, g = (C - 100 * U - 208 * V + 128) >> 8,
-                b = (C + 516 * U + 128) >> 8;
+                b                        = (C + 516 * U + 128) >> 8;
             s->px[row * s->stride + col] = 0xff000000u | (u32)CLAMP(r, 0, 255) << 16 |
                                            (u32)CLAMP(g, 0, 255) << 8 | (u32)CLAMP(b, 0, 255);
         }
@@ -677,7 +678,7 @@ static bool video_decode(void* dec, const MediaPacket* p, bool show) {
     }
     memcpy(buf, annex.p, annex.n);
     const uint64_t ts = (uint64_t)(p->pts * 1e6);
-    bool ok = !g_mc.queue(v->codec, (size_t)ix, 0, annex.n, ts, p->key ? 1 : 0);
+    bool ok           = !g_mc.queue(v->codec, (size_t)ix, 0, annex.n, ts, p->key ? 1 : 0);
     for (int i = 0; ok && i < 8; i++)
         ok = take_picture(v, show, p->pts, p->dur);
     buf_free(&annex);
@@ -795,8 +796,8 @@ static int audio_decode(void* dec, Str packet, f32* out, int cap) {
     uint8_t* pcm = g_mc.out_buf(a->codec, (size_t)ox, &got);
     int frames   = 0;
     if (pcm && info.size > 0 && a->channels > 0) {
-        frames          = MIN(cap, info.size / (int)(sizeof(i16) * (size_t)a->channels));
-        const i16* in   = (const i16*)(pcm + info.offset);
+        frames        = MIN(cap, info.size / (int)(sizeof(i16) * (size_t)a->channels));
+        const i16* in = (const i16*)(pcm + info.offset);
         for (int i = 0; i < frames * a->channels; i++)
             out[i] = (f32)in[i] / 32768.f;
     }
@@ -879,21 +880,14 @@ static void on_queue(void* q, void* ud) {
 static bool open_sl(Sink* s, int rate) {
     if (!g_sl.lib || !g_sl.engine_id || !g_sl.play_id || !g_sl.queue_id)
         return false;
-    if (g_sl.create(&s->engine, 0, NULL, 0, NULL, NULL) ||
-        s->engine->Realize(s->engine, 0) ||
+    if (g_sl.create(&s->engine, 0, NULL, 0, NULL, NULL) || s->engine->Realize(s->engine, 0) ||
         s->engine->GetInterface(s->engine, *g_sl.engine_id, &s->eng))
         return false;
     if (s->eng->CreateOutputMix(s->eng, &s->mix, 0, NULL, NULL) || s->mix->Realize(s->mix, 0))
         return false;
     SlQueueLoc qloc = {2, 2};
     SlLocator oloc  = {4, 3};
-    SlPcm pcm       = {2,
-                       (u32)s->channels,
-                       (u32)rate * 1000,
-                       16,
-                       16,
-                       s->channels == 1 ? 4 : 3,
-                       2};
+    SlPcm pcm       = {2, (u32)s->channels, (u32)rate * 1000, 16, 16, s->channels == 1 ? 4 : 3, 2};
     SlSource src    = {&qloc, &pcm};
     SlSinkOut snk   = {&oloc, NULL};
     const SlId ids[2] = {*g_sl.play_id, *g_sl.queue_id};
@@ -994,9 +988,9 @@ static void load_android(void) {
                                      "AMediaFormat_setString",
                                      "AMediaFormat_setBuffer",
                                      NULL};
-    g_aa.lib   = media_dlopen("libaaudio.so", (void**)&g_aa.create, aa);
-    g_mc.lib   = media_dlopen("libmediandk.so", (void**)&g_mc.by_type, mc);
-    g_mc.ready = g_mc.lib != NULL;
+    g_aa.lib                      = media_dlopen("libaaudio.so", (void**)&g_aa.create, aa);
+    g_mc.lib                      = media_dlopen("libmediandk.so", (void**)&g_mc.by_type, mc);
+    g_mc.ready                    = g_mc.lib != NULL;
     if (g_mc.lib) {
         g_im.make       = dlsym(g_mc.lib, "AImageReader_new");
         g_im.drop       = dlsym(g_mc.lib, "AImageReader_delete");
@@ -1011,7 +1005,7 @@ static void load_android(void) {
         g_im.ready = g_im.make && g_im.drop && g_im.window && g_im.next && g_im.image_drop &&
                      g_im.width && g_im.height && g_im.pix_stride && g_im.row_stride && g_im.plane;
     }
-    g_sl.lib   = dlopen("libOpenSLES.so", RTLD_NOW | RTLD_LOCAL);
+    g_sl.lib = dlopen("libOpenSLES.so", RTLD_NOW | RTLD_LOCAL);
     if (g_sl.lib) {
         g_sl.create    = dlsym(g_sl.lib, "slCreateEngine");
         g_sl.engine_id = dlsym(g_sl.lib, "SL_IID_ENGINE");
@@ -1039,18 +1033,31 @@ static void hush(void* ud, f32* out, int n) {
  * @return (void)
  */
 void plat_media_init(void) {
-    static const MediaPlatform phone = {.can          = can,
-                                        .video_open   = video_open,
-                                        .video_decode = video_decode,
-                                        .video_size   = video_size,
-                                        .video_wait   = video_wait,
-                                        .video_close  = video_close,
-                                        .audio_open   = audio_open,
-                                        .audio_decode = audio_decode,
-                                        .audio_close  = audio_close,
-                                        .sink_open    = sink_open,
-                                        .sink_close   = sink_close};
+    static MediaPlatform phone = {.can          = can,
+                                  .video_open   = video_open,
+                                  .video_decode = video_decode,
+                                  .video_size   = video_size,
+                                  .video_wait   = video_wait,
+                                  .video_close  = video_close,
+                                  .audio_open   = audio_open,
+                                  .audio_decode = audio_decode,
+                                  .audio_close  = audio_close,
+                                  .sink_open    = sink_open,
+                                  .sink_close   = sink_close};
     load_android();
+    encode_android_load();
+    if (android_encode_ready(CODEC_H264)) {
+        phone.picture_encoder       = android_picture_encoder;
+        phone.picture_encode        = android_picture_encode;
+        phone.picture_encoder_bits  = android_picture_encoder_bits;
+        phone.picture_encoder_close = android_picture_encoder_close;
+    }
+    if (android_encode_ready(CODEC_OPUS) || android_encode_ready(CODEC_AAC)) {
+        phone.sound_encoder        = android_sound_encoder;
+        phone.sound_encoder_format = android_sound_encoder_format;
+        phone.sound_encode         = android_sound_encode;
+        phone.sound_encoder_close  = android_sound_encoder_close;
+    }
     f64 latency    = 20;
     void* sink     = sink_open(48000, 2, hush, NULL, &latency);
     const bool snd = sink != NULL;

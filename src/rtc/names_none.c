@@ -42,3 +42,19 @@ void names_free(RtcNames* n) {
     if (rtc_else)
         rtc_else->name_free(n);
 }
+
+/**
+ * Look a name of mDNS up: none here.
+ * @param host (const char*)
+ * @param family (int)
+ * @param out (RtcAddr*)
+ * @param max (int)
+ * @return (int) 0
+ */
+int names_lookup(const char* host, int family, RtcAddr* out, int max) {
+    UNUSED(host);
+    UNUSED(family);
+    UNUSED(out);
+    UNUSED(max);
+    return 0;
+}

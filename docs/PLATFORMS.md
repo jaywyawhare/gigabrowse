@@ -60,7 +60,7 @@ Script commands include `nav`, `idle`, `rest`, `shot`, `size`, `dark`, `key`, `t
 | `linux_ax.c` | AT-SPI for screen readers, including menus and dialogs |
 | `linux_secret.c` | passwords in the Secret Service |
 | `linux_quick.c`, `linux_open.c`, `release_linux.c` | quick window key (X11 and the Wayland portal), second start, default browser and crash places |
-| `media_linux.c`, `services_linux.c` | video and sound; notifications, camera, microphone, and location when GeoClue2 is there |
+| `media_linux.c`, `encode_linux.c`, `services_linux.c` | video and sound; coding of pictures and sound when libx264 and libopus are there; notifications, camera, microphone, and location when GeoClue2 is there |
 | `nowplaying_linux.c` | media keys and the desktop player, as MPRIS on the session bus |
 | `spell_linux.c`, `printer_linux.c` | spelling with Enchant or Hunspell; printers through CUPS, when those libraries are present |
 
@@ -81,7 +81,7 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 | `java_android.c` | clipboard, sharing, keyboard, system bars, file chooser, opening a download |
 | `fingers.c`, `softtext.c` | gestures; on-screen keyboard text |
 | `phone.c`, `src/engine/touch.c` | narrow windows, touch actions, selection handles |
-| `media_android.c`, `services_android.c`, `ax_android.c` | video and sound; camera, microphone, location, notifications; TalkBack. Built, untested on a phone |
+| `media_android.c`, `encode_android.c`, `services_android.c`, `ax_android.c` | video and sound; coding when MediaCodec can; camera, microphone, location, notifications; TalkBack. Built, untested on a phone |
 | `pip_android.c`, `nowplaying_android.c` | picture-in-picture; media session, lock-screen seek and headset keys. Built, untested on a phone |
 | `spell_linux.c`, `printer_linux.c` | spelling with the system checker when JNI can reach one; printers refused without CUPS |
 | `tools/pack_apk.c` | package and signature, no SDK tool |
@@ -123,7 +123,7 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 | Camera, microphone, location, notifications | Linux: V4L2, Pulse or ALSA, GeoClue2, desktop notifications. Windows: refused | `services_linux.c`, `services.c` |
 | Spelling, printers | Linux: Enchant or Hunspell, and CUPS, when those libraries are present. Windows: none (PDF saving works) | `spell_linux.c`, `printer_linux.c`, `printer_none.c` |
 | Media keys | Linux: MPRIS on the session bus. Android: media session callback, lock-screen seek and headset keys, untested on a phone. Windows: none | `nowplaying_linux.c`, `nowplaying_android.c`, `nowplaying_none.c` |
-| Calls, recording | not offered (macOS only) | `names_none.c`, `sock_none.c` |
+| Calls, recording | Linux: UDP and names of mDNS; pictures with libx264, sound with libopus, camera and microphone as for a page. Android: the same sockets and names; MediaCodec when it can code; untested on a phone. Windows: none | `sock_posix.c`, `names_linux.c`, `encode_linux.c`, `encode_android.c`, `names_none.c`, `sock_none.c` |
 | Security keys (USB) | Linux: `hidraw`, untried with a real key. Windows: none | `hid_linux.c`, `hid_none.c` |
 | Own passkeys, space locks | Windows: sealed file, Windows Hello. Linux: polkit, when the action and an authentication agent are there | `secret_proves()` |
 | Script compiler | Linux and Android on arm64 compile; x86_64 and Windows interpret | `os_code_reserve` |

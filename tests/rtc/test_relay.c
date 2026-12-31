@@ -1,4 +1,5 @@
 #include "../../src/rtc/relay.h"
+#include "../rtc_ends.h"
 #include "../net/http_server.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -311,21 +312,6 @@ static void* relay(void* ud) {
             drop(&S.client[i]);
     return NULL;
 }
-
-typedef struct End {
-    RtcLink* k;
-    struct End* other;
-    int relayed, others, messages, open;
-    size_t bytes;
-    char last[8];
-} End;
-
-/**
- * RtcLink's news: the test looks by itself.
- * @param ud (void*)
- * @return (void)
- */
-static void nothing(void* ud) { UNUSED(ud); }
 
 /**
  * Do what a page would do with the news of an end.
