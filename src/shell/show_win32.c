@@ -11,7 +11,7 @@ static bool no_gpu;
  * @param name (const char*)
  * @return (FARPROC) or NULL
  */
-static FARPROC load(const WCHAR* dll, const char* name) {
+FARPROC w32_load(const WCHAR* dll, const char* name) {
     HMODULE m = LoadLibraryExW(dll, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     return m ? GetProcAddress(m, name) : NULL;
 }
@@ -24,7 +24,7 @@ static bool device_start(void) {
     if (device || no_gpu)
         return device != NULL;
     PFN_D3D11_CREATE_DEVICE make = NULL;
-    FARPROC f = getenv("GIGA_GDI") ? NULL : load(L"d3d11.dll", "D3D11CreateDevice");
+    FARPROC f = getenv("GIGA_GDI") ? NULL : w32_load(L"d3d11.dll", "D3D11CreateDevice");
     memcpy(&make, &f, sizeof make);
     no_gpu = !make || FAILED(make(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL,
                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT |

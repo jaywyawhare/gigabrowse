@@ -94,6 +94,7 @@ void w32_wait_end(void);
 void w32_round(void);
 void w32_ring(void);
 HWND w32_owner(void);
+FARPROC w32_load(const WCHAR* dll, const char* name);
 WCHAR* w32_wide(Str s);
 void w32_utf8(const WCHAR* s, int n, Buf* out);
 void w32_view_size(PWin* p, int w, int h);
