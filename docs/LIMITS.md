@@ -30,7 +30,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Calls use H.264, Opus and G.711 only. No simulcast. Shared screens have no sound.
 - Web Audio: two channels at 48 kHz, no output choice.
 - `hyphens: auto` covers 18 languages, not among them Swedish, Czech, Hungarian, Russian or Turkish.
-- Pointer Lock and controllers: macOS only, no rumble, tried only with made-up input.
+- Pointer Lock: on Linux, X11 grabs the pointer and hides it with XFixes when that library is there; Wayland needs the compositor to offer pointer constraints and relative pointer, else the page is refused. Escape releases. Controllers: macOS only, no rumble, tried only with made-up input.
 
 ## Interface
 

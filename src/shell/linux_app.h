@@ -67,6 +67,7 @@ typedef struct Screen {
     bool (*visitor)(const char* url, Buf* name);
     void (*downloads)(void);
     bool (*lend)(PWin* p, Str text, bool uris);
+    bool (*hold)(PWin* p, bool on);
 } Screen;
 
 #define SECRET_MARK "x-kde-passwordManagerHint"

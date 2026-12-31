@@ -23,6 +23,7 @@ enum {
 };
 enum { ShiftMask = 1, LockMask = 2, ControlMask = 4, Mod1Mask = 8, Mod4Mask = 64 };
 enum { Button1Mask = 1 << 8 };
+enum { GrabModeAsync = 1, GrabSuccess = 0 };
 enum { CWBackPixel = 2, CWBorderPixel = 8, CWBitGravity = 16, CWEventMask = 2048, CWColormap = 8192 };
 enum { XA_ATOM = 4, XA_CARDINAL = 6, XA_STRING = 31, XA_WM_CLASS = 67, XA_PRIMARY = 1 };
 enum {
@@ -342,6 +343,7 @@ typedef struct XIMDraw {
     F(int, XGrabPointer,                                                                           \
       (XDisplay*, Window, int, unsigned, int, int, Window, unsigned long, Time))                   \
     F(int, XUngrabPointer, (XDisplay*, Time))                                                      \
+    F(int, XWarpPointer, (XDisplay*, Window, Window, int, int, unsigned, unsigned, int, int))      \
     F(int, XQueryTree, (XDisplay*, Window, Window*, Window*, Window**, unsigned*))                 \
     F(int, XQueryExtension, (XDisplay*, const char*, int*, int*, int*))                            \
     F(int, XGetEventData, (XDisplay*, XGenericEventCookie*))                                       \
@@ -388,6 +390,10 @@ typedef struct XIMDraw {
 
 #define XCURSOR_FUNCTIONS(F) F(XID, XcursorLibraryLoadCursor, (XDisplay*, const char*))
 
+#define XFIXES_FUNCTIONS(F)                                                                        \
+    F(void, XFixesHideCursor, (XDisplay*, Window))                                                 \
+    F(void, XFixesShowCursor, (XDisplay*, Window))
+
 #define X_MEMBER(result, name, parameters) result(*name) parameters;
 
 typedef struct Xlib {
@@ -395,6 +401,7 @@ typedef struct Xlib {
     XEXT_FUNCTIONS(X_MEMBER)
     XI_FUNCTIONS(X_MEMBER)
     XCURSOR_FUNCTIONS(X_MEMBER)
+    XFIXES_FUNCTIONS(X_MEMBER)
     XDisplay* d;
     Window root;
     int screen;

@@ -735,12 +735,18 @@ void plat_fullscreen(Win* w) {
 }
 
 /**
- * Hold the pointer for a hidden run; a visible window cannot keep it yet.
+ * Hide the pointer and keep its motion, or let it go; a hidden run needs no display.
  * @param w (Win*)
  * @param on (bool)
- * @return (bool) false when a visible window would have to keep it
+ * @return (bool) false when the display cannot keep it
  */
-bool plat_hold_pointer(Win* w, bool on) { return drive_asks() || !g_screen; }
+bool plat_hold_pointer(Win* w, bool on) {
+    if (drive_asks() || !g_screen)
+        return true;
+    if (!g_screen->hold)
+        return !on;
+    return g_screen->hold(w && w->plat ? w->plat : NULL, on);
+}
 
 /**
  * Read the game controllers: there are none here.

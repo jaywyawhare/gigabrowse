@@ -51,7 +51,15 @@ static struct {
     f32 tx, ty, sx, sy;
     bool panning;
     f32 swiped;
+    u32 locked, relative;
+    PWin* hold;
+    int lock_state;
 } wl = {.held = NO_REPEAT, .rate = 25, .delay = 400, .shown = -1, .finger = -1};
+
+static bool hold_pointer(PWin* p, bool on);
+static void locked_event(WireMsg* m);
+static void relative_event(WireMsg* m);
+static bool pump(void);
 
 /**
  * Find the window of a surface.
@@ -195,6 +203,8 @@ static void close_window(PWin* p) {
         }
     if (wl.over == q->surface)
         wl.over = 0;
+    if (wl.hold == p)
+        hold_pointer(p, false);
     if (wl.focus == q->surface) {
         wl.focus = 0;
         wl.held  = NO_REPEAT;
@@ -391,7 +401,11 @@ static void set_state(PWin* p, WinState s, bool on) {
 static void set_cursor(int css) {
     CursorPic pic;
     const PWin* p = wl_window(wl.over);
-    if (!wl.pointer || !p || css == wl.shown)
+    if (!wl.pointer || !p)
+        return;
+    if (wl.hold)
+        css = CUR_NONE;
+    if (css == wl.shown)
         return;
     wl.shown = css;
     if (css == CUR_NONE) {
@@ -542,6 +556,8 @@ static void pointer_event(WireMsg* m) {
         wl.time = wire_u(m);
         wl.x    = wire_f(m);
         wl.y    = wire_f(m);
+        if (wl.hold)
+            return;
         if (pip_wl_over(wl.over))
             pip_wl_pointer(PIP_DRAG, wl.x, wl.y, false);
         else
@@ -872,6 +888,8 @@ static void registry_event(WireMsg* m) {
         {"xdg_activation_v1", &g_wl.activation, 1, NULL, WL_OTHER},
         {"zxdg_exporter_v2", &g_wl.exporter, 1, NULL, WL_OTHER},
         {"zwlr_layer_shell_v1", &g_wl.layer_shell, 1, NULL, WL_OTHER},
+        {"zwp_pointer_constraints_v1", &g_wl.constraints, 1, NULL, WL_OTHER},
+        {"zwp_relative_pointer_manager_v1", &g_wl.relative, 1, NULL, WL_OTHER},
     };
 
     u32 name = wire_u(m);
@@ -987,6 +1005,106 @@ static void plain_event(WireMsg* m, WlKind kind) {
 }
 
 /**
+ * Drop the lock and the relative pointer, and show the cursor again.
+ * @return (void)
+ */
+static void drop_hold(void) {
+    PWin* p = wl.hold;
+    if (wl.locked) {
+        wire_send(wl.locked, 0, "");
+        wire_forget(wl.locked);
+        wl.locked = 0;
+    }
+    if (wl.relative) {
+        wire_send(wl.relative, 0, "");
+        wire_forget(wl.relative);
+        wl.relative = 0;
+    }
+    wl.hold       = NULL;
+    wl.lock_state = 0;
+    if (p && wl.over) {
+        wl.shown = -1;
+        set_cursor(MAX(p->w->cursor, CUR_DEFAULT));
+    }
+    wire_flush();
+}
+
+/**
+ * Note that the compositor has taken or given back the lock.
+ * @param m (WireMsg*)
+ * @return (void)
+ */
+static void locked_event(WireMsg* m) {
+    if (m->op == 0)
+        wl.lock_state = 2;
+    else if (m->op == 1) {
+        PWin* p       = wl.hold;
+        wl.lock_state = 3;
+        drop_hold();
+        if (p && p->w && p->w->lock)
+            pointer_back(p->w);
+    }
+}
+
+/**
+ * Move by the relative pointer while a window holds it.
+ * @param m (WireMsg*)
+ * @return (void)
+ */
+static void relative_event(WireMsg* m) {
+    if (m->op != 0 || !wl.hold)
+        return;
+    wire_u(m);
+    wire_u(m);
+    wl.x += wire_f(m);
+    wl.y += wire_f(m);
+    wire_f(m);
+    wire_f(m);
+    push_pointer((InEvent){.kind = IN_MOVE});
+}
+
+/**
+ * Lock the pointer to a window with the constraints of the compositor, or refuse.
+ * @param p (PWin*)
+ * @param on (bool)
+ * @return (bool) false when the compositor cannot keep it
+ */
+static bool hold_pointer(PWin* p, bool on) {
+    if (!on) {
+        drop_hold();
+        return true;
+    }
+    if (wl.hold == p)
+        return wl.lock_state != 3;
+    if (wl.hold)
+        drop_hold();
+    if (!p || !p->on || !wl.pointer || !g_wl.constraints || !g_wl.relative)
+        return false;
+    WlWin* q    = p->on;
+    wl.locked   = wire_make(WL_LOCKED, p);
+    wl.relative = wire_make(WL_RELATIVE, p);
+    wire_send(g_wl.constraints, 1, "nooou", wl.locked, q->surface, wl.pointer, 0u, 2u);
+    wire_send(g_wl.relative, 1, "no", wl.relative, wl.pointer);
+    wl.hold       = p;
+    wl.lock_state = 1;
+    wl.shown      = -1;
+    set_cursor(CUR_NONE);
+    wire_flush();
+    for (f64 end = now_ms() + 200; wl.lock_state == 1 && now_ms() < end;) {
+        struct pollfd f = {wire_fd(), POLLIN, 0};
+        if (!pump())
+            break;
+        if (wl.lock_state == 1)
+            poll(&f, 1, 10);
+    }
+    if (!wl.hold || wl.lost || wl.lock_state == 3) {
+        drop_hold();
+        return false;
+    }
+    return true;
+}
+
+/**
  * Hand an event to what handles its object.
  * @param m (WireMsg*)
  * @return (void)
@@ -1014,6 +1132,12 @@ static void dispatch(WireMsg* m) {
     case WL_PINCH:
     case WL_SWIPE:
         gesture_event(m, kind == WL_PINCH);
+        break;
+    case WL_LOCKED:
+        locked_event(m);
+        break;
+    case WL_RELATIVE:
+        relative_event(m);
         break;
     case WL_SURFACE:
     case WL_XDG_SURFACE:
@@ -1067,6 +1191,8 @@ static bool round_trip(void) {
  * @return (void)
  */
 static void stop(void) {
+    if (wl.hold)
+        hold_pointer(wl.hold, false);
     wl_give_back(&wl.cursor_mem);
     wldata_free();
     vec_free(&wl.outputs);
@@ -1140,4 +1266,5 @@ const Screen screen_wayland = {.name        = "wayland",
                                .beep        = beep,
                                .parent      = parent_name,
                                .grab        = portal_quick_grab,
-                               .lend        = wldata_lend};
+                               .lend        = wldata_lend,
+                               .hold        = hold_pointer};

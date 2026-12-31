@@ -27,6 +27,8 @@ typedef enum {
     WL_SWIPE,
     WL_ACTIVATION_TOKEN,
     WL_EXPORTED,
+    WL_LOCKED,
+    WL_RELATIVE,
     WL_DATA_DEVICE,
     WL_DATA_OFFER,
     WL_DATA_SOURCE,
@@ -38,7 +40,8 @@ typedef enum {
 
 typedef struct WlGlobals {
     u32 compositor, subcompositor, shm, seat, wm_base, decoration, scale, viewporter, data, primary,
-        text_input, cursor_shape, gestures, bell, activation, exporter, layer_shell;
+        text_input, cursor_shape, gestures, bell, activation, exporter, layer_shell, constraints,
+        relative;
     int compositor_v, seat_v, data_v, out_w, out_h;
 } WlGlobals;
 

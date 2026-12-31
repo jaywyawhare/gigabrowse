@@ -40,6 +40,12 @@ static int shm_done, xi_opcode;
 static VEC(Wheel) wheels;
 static long last_key;
 
+static struct {
+    PWin* p;
+    f32 lock_x, lock_y, see_x, see_y, dev_x, dev_y;
+    bool warp, hidden;
+} held;
+
 /**
  * Return an atom of the server; each is asked for once.
  * @param name (const char*) a literal
@@ -335,7 +341,7 @@ static void select_input(Window w) {
     static const int want[] = {XI_DeviceChanged, XI_ButtonPress, XI_ButtonRelease,
                                XI_Motion,        XI_Enter,       XI_Leave};
     long core               = KeyPressMask | KeyReleaseMask | ExposureMask | StructureNotifyMask |
-                FocusChangeMask | PropertyChangeMask;
+                              FocusChangeMask | PropertyChangeMask;
     if (!xi_opcode)
         core |= ButtonPressMask | ButtonReleaseMask | PointerMotionMask | EnterWindowMask |
                 LeaveWindowMask;
@@ -389,6 +395,79 @@ static void open_window(PWin* p, const Rect* frame) {
         g_x.XSetInputFocus(g_x.d, g_x.root, 2, 0);
 }
 
+static XID load_cursor(int css);
+static void set_cursor(PWin* p, int css);
+
+/**
+ * Hide or show the cursor of a window that holds the pointer.
+ * @param p (PWin*)
+ * @param on (bool)
+ * @return (void)
+ */
+static void hide_hold(PWin* p, bool on) {
+    XWin* q = p->on;
+    if (!q)
+        return;
+    if (g_x.XFixesHideCursor) {
+        if (on)
+            g_x.XFixesHideCursor(g_x.d, q->id);
+        else
+            g_x.XFixesShowCursor(g_x.d, q->id);
+        held.hidden = on;
+        return;
+    }
+    q->css = -1;
+    if (on) {
+        if (!cursors[CUR_NONE])
+            cursors[CUR_NONE] = load_cursor(CUR_NONE);
+        g_x.XDefineCursor(g_x.d, q->id, cursors[CUR_NONE]);
+    } else
+        set_cursor(p, p->w->cursor);
+}
+
+/**
+ * Grab the pointer of a window, hide it and keep relative motion, or let it go.
+ * @param p (PWin*)
+ * @param on (bool)
+ * @return (bool) false when the grab fails
+ */
+static bool hold_pointer(PWin* p, bool on) {
+    if (!on) {
+        PWin* had = held.p;
+        if (!had)
+            return true;
+        held.p = NULL;
+        hide_hold(had, false);
+        g_x.XUngrabPointer(g_x.d, 0);
+        held.warp = held.hidden = false;
+        g_x.XFlush(g_x.d);
+        return true;
+    }
+    if (held.p == p)
+        return true;
+    if (held.p)
+        hold_pointer(held.p, false);
+    if (!p || !p->on)
+        return false;
+    XWin* q = p->on;
+    unsigned mask =
+        ButtonPressMask | ButtonReleaseMask | PointerMotionMask | EnterWindowMask | LeaveWindowMask;
+    if (g_x.XGrabPointer(g_x.d, q->id, 1, mask, GrabModeAsync, GrabModeAsync, q->id, 0, 0) !=
+        GrabSuccess)
+        return false;
+    held.p      = p;
+    held.lock_x = p->w->w > 0 ? p->w->w / 2 : q->x;
+    held.lock_y = p->w->h > 0 ? p->w->h / 2 : q->y;
+    held.see_x = held.dev_x = q->x;
+    held.see_y = held.dev_y = q->y;
+    hide_hold(p, true);
+    held.warp = true;
+    g_x.XWarpPointer(g_x.d, 0, q->id, 0, 0, 0, 0, (int)lroundf(held.lock_x * p->w->dpr),
+                     (int)lroundf(held.lock_y * p->w->dpr));
+    g_x.XFlush(g_x.d);
+    return true;
+}
+
 /**
  * Destroy a window.
  * @param p (PWin*)
@@ -398,6 +477,8 @@ static void close_window(PWin* p) {
     XWin* q = p->on;
     if (!q)
         return;
+    if (held.p == p)
+        hold_pointer(p, false);
     for (int i = 0; i < FRAMES; i++)
         drop_picture(&p->frames[i]);
     xim_close(q->ic);
@@ -459,7 +540,7 @@ static XID load_cursor(int css) {
 static void set_cursor(PWin* p, int css) {
     XWin* q = p->on;
     int i   = css > CUR_AUTO && css <= CUR_ZOOM_OUT ? css : CUR_DEFAULT;
-    if (q->css == i)
+    if (held.p == p || q->css == i)
         return;
     q->css = i;
     if (!cursors[i])
@@ -591,6 +672,23 @@ static void push_pointer(PWin* p, InEvent e, f64 x, f64 y, unsigned state) {
     e.y     = q->y;
     e.m     = mods_of(state);
     e.t     = (f64)g_x.now;
+    if (held.p == p && e.kind == IN_MOVE) {
+        if (held.warp && fabsf(q->x - held.lock_x) < 1.5f && fabsf(q->y - held.lock_y) < 1.5f) {
+            held.warp  = false;
+            held.dev_x = q->x;
+            held.dev_y = q->y;
+            return;
+        }
+        held.see_x += q->x - held.dev_x;
+        held.see_y += q->y - held.dev_y;
+        held.dev_x = held.lock_x;
+        held.dev_y = held.lock_y;
+        e.x = q->x = held.see_x;
+        e.y = q->y = held.see_y;
+        held.warp  = true;
+        g_x.XWarpPointer(g_x.d, 0, q->id, 0, 0, 0, 0, (int)lroundf(held.lock_x * p->w->dpr),
+                         (int)lroundf(held.lock_y * p->w->dpr));
+    }
     in_push(e);
 }
 
@@ -705,7 +803,7 @@ static void xi_event(XGenericEventCookie* c) {
             if (!(e->flags & XIPointerEmulated))
                 press(p, e->detail, c->evtype == XI_ButtonPress, e->event_x, e->event_y,
                       (unsigned)e->mods.effective);
-        } else if (p && c->evtype == XI_Leave)
+        } else if (p && c->evtype == XI_Leave && held.p != p)
             in_push((InEvent){.kind = IN_LEAVE, .win = p->id});
         else if (c->evtype == XI_Enter)
             find_wheels();
@@ -804,7 +902,8 @@ static void window_event(PWin* p, XEvent* e) {
         push_pointer(p, (InEvent){.kind = IN_MOVE}, e->place.x, e->place.y, e->place.state);
         break;
     case LeaveNotify:
-        in_push((InEvent){.kind = IN_LEAVE, .win = p->id});
+        if (held.p != p)
+            in_push((InEvent){.kind = IN_LEAVE, .win = p->id});
         break;
     case FocusIn:
     case FocusOut:
@@ -900,11 +999,14 @@ static bool load_all(void) {
     static const char* const ext[]    = {XEXT_FUNCTIONS(X_NAME) NULL};
     static const char* const xi[]     = {XI_FUNCTIONS(X_NAME) NULL};
     static const char* const cursor[] = {XCURSOR_FUNCTIONS(X_NAME) NULL};
+    static const char* const fixes[]  = {XFIXES_FUNCTIONS(X_NAME) NULL};
     if (!load("libX11.so.6", (void**)&g_x.XOpenDisplay, x11))
         return false;
     load("libXext.so.6", (void**)&g_x.XShmQueryExtension, ext);
     load("libXi.so.6", (void**)&g_x.XIQueryVersion, xi);
     load("libXcursor.so.1", (void**)&g_x.XcursorLibraryLoadCursor, cursor);
+    if (!load("libXfixes.so.3", (void**)&g_x.XFixesHideCursor, fixes))
+        load("libXfixes.so", (void**)&g_x.XFixesHideCursor, fixes);
     return true;
 }
 
@@ -980,6 +1082,8 @@ static bool start(void) {
  * @return (void)
  */
 static void stop(void) {
+    if (held.p)
+        hold_pointer(held.p, false);
     xim_stop();
     xclip_free();
     vec_free(&wheels);
@@ -1070,4 +1174,5 @@ const Screen screen_x11 = {.name        = "x11",
                            .dark        = is_dark,
                            .parent      = parent_name,
                            .grab        = xquick_grab,
-                           .lend        = xclip_lend};
+                           .lend        = xclip_lend,
+                           .hold        = hold_pointer};
