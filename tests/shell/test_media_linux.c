@@ -3,7 +3,10 @@
 #include "../image/vp8_samples.h"
 #include "../media/make.h"
 #include "../test.h"
+#include "audio.h"
 #include "media.h"
+#include <math.h>
+#include <stdatomic.h>
 
 /**
  * Append the pictures of an IVF file of VP8 as WebM, 40 ms each.
@@ -144,6 +147,142 @@ static void test_sink(void) {
         m->sink_close(sink);
 }
 
+typedef struct Heard {
+    AudioGraph* g;
+    f32 rest[2][AUDIO_BLOCK];
+    int left;
+    atomic_int over;
+} Heard;
+
+static const MediaPlatform* g_desk;
+static MediaPlatform g_tap;
+static void (*g_pull)(void* ud, f32* out, int n);
+static void* g_pull_ud;
+static f32 g_peak;
+static int g_opens;
+
+/**
+ * Pass a block to the sink and keep its loudest sample.
+ * @param ud (void*)
+ * @param out (f32*)
+ * @param n (int)
+ * @return (void)
+ */
+static void tap_pull(void* ud, f32* out, int n) {
+    UNUSED(ud);
+    g_pull(g_pull_ud, out, n);
+    for (int i = 0; i < n * 2; i++)
+        g_peak = MAX(g_peak, fabsf(out[i]));
+}
+
+/**
+ * MediaPlatform.sink_open: the system's sink, with what it pulls kept.
+ * @param rate (int)
+ * @param channels (int)
+ * @param pull (void (*)(void* ud, f32* out, int n))
+ * @param ud (void*)
+ * @param latency (f64*)
+ * @return (void*)
+ */
+static void* tap_open(int rate, int channels, void (*pull)(void* ud, f32* out, int n), void* ud,
+                      f64* latency) {
+    g_pull    = pull;
+    g_pull_ud = ud;
+    g_opens++;
+    return g_desk->sink_open(rate, channels, tap_pull, ud, latency);
+}
+
+/**
+ * MediaPlatform.sink_close.
+ * @param sink (void*)
+ * @return (void)
+ */
+static void tap_close(void* sink) { g_desk->sink_close(sink); }
+
+/**
+ * MediaMixer.render: blocks of the graph, cut to what the sink asks for.
+ * @param ud (void*) Heard
+ * @param out (f32*)
+ * @param n (int)
+ * @return (void)
+ */
+static void mix_render(void* ud, f32* out, int n) {
+    Heard* h             = ud;
+    f32* const planar[2] = {h->rest[0], h->rest[1]};
+    for (int i = 0; i < n;) {
+        if (!h->left) {
+            audio_graph_render(h->g, planar);
+            h->left = AUDIO_BLOCK;
+        }
+        const int part = MIN(n - i, h->left), from = AUDIO_BLOCK - h->left;
+        for (int k = 0; k < 2 * part; k++)
+            out[2 * i + k] = h->rest[k & 1][from + k / 2];
+        h->left -= part;
+        i += part;
+    }
+}
+
+/**
+ * MediaMixer.idle.
+ * @param ud (void*) Heard
+ * @return (bool)
+ */
+static bool mix_idle(void* ud) { return audio_graph_idle(((Heard*)ud)->g); }
+
+/**
+ * MediaMixer.state.
+ * @param ud (void*)
+ * @param on (bool)
+ * @return (void)
+ */
+static void mix_state(void* ud, bool on) {
+    UNUSED(ud);
+    UNUSED(on);
+}
+
+/**
+ * MediaMixer.over.
+ * @param ud (void*) Heard
+ * @return (void)
+ */
+static void mix_over(void* ud) { atomic_store(&((Heard*)ud)->over, 1); }
+
+/**
+ * An oscillator of the graph is pulled by the sink of this system.
+ * @return (void)
+ */
+static void test_graph(void) {
+    Heard h      = {0};
+    AudioNode* o = NULL;
+    MediaOut* out;
+    h.g = audio_graph_new(48000, 2, (AudioOwner){0});
+    o   = audio_node_new(h.g, &(AudioSpec){.kind = AUDIO_OSCILLATOR, .outputs = 1, .channels = 2});
+    audio_connect(o, 0, audio_graph_out(h.g), 0);
+    audio_start(o, 0, 0, -1);
+    g_desk           = media_platform();
+    g_tap            = *g_desk;
+    g_tap.sink_open  = tap_open;
+    g_tap.sink_close = tap_close;
+    g_peak           = 0;
+    g_opens          = 0;
+    media_set_platform(&g_tap);
+    media_set_silent(false);
+    out = media_out_new(&(MediaMixer){&h, 48000, 2, mix_render, mix_idle, mix_state, mix_over}, 20);
+    CHECK(out);
+    if (out) {
+        media_out_run(out, true);
+        for (int i = 0; i < 100 && g_peak < 0.1f; i++)
+            os_sleep(10);
+        media_out_free(out);
+        for (int i = 0; i < 200 && !atomic_load(&h.over); i++)
+            os_sleep(10);
+    }
+    media_set_platform(g_desk);
+    media_set_silent(true);
+    CHECK(g_opens > 0 && g_peak > 0.1f);
+    audio_graph_unref(h.g);
+}
+
 /**
  * Play a file to its end.
  * @param path (const char*)
@@ -177,6 +316,7 @@ int main(int argc, char** argv) {
     test_vp8();
     test_vp9();
     test_sink();
+    test_graph();
     for (int i = 1; i < argc; i++)
         play_file(argv[i]);
     TEST_DONE();
