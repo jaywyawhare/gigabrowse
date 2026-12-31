@@ -88,4 +88,9 @@ bool wldata_lend(PWin* p, Str text, bool uris);
 void wldata_caret(PWin* p, Rect r, bool reset);
 void wldata_free(void);
 PWin* wl_window(u32 surface);
+
+bool pip_wl_owns(u32 object);
+void pip_wl_event(WireMsg* m);
+bool pip_wl_over(u32 surface);
+void pip_wl_pointer(PipMouse what, f32 x, f32 y, bool down);
 #endif

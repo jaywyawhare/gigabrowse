@@ -697,7 +697,9 @@ static void xi_event(XGenericEventCookie* c) {
     else {
         PWin* p = window_of(e->event);
         g_x.now = e->time;
-        if (p && c->evtype == XI_Motion)
+        if (!p && pip_x11_ours(e->event))
+            pip_x11_xi(e->event, c->evtype, e->event_x, e->event_y, e->detail);
+        else if (p && c->evtype == XI_Motion)
             moved(p, e);
         else if (p && (c->evtype == XI_ButtonPress || c->evtype == XI_ButtonRelease)) {
             if (!(e->flags & XIPointerEmulated))
@@ -856,6 +858,8 @@ static bool pump(void) {
             in_push((InEvent){.kind = IN_QUICK});
             continue;
         }
+        if (pip_x11_event(&e))
+            continue;
         PWin* p = xclip_event(&e) ? NULL : window_of(e.any.window);
         if (p)
             window_event(p, &e);

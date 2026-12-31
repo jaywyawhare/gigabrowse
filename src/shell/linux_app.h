@@ -180,6 +180,9 @@ void ask_ax_box(Rect* out);
 
 bool desktop_program(Str scheme, Buf* name);
 
+f64 pip_due(void);
+void pip_tick(void);
+
 void open_start(const char* dir);
 void open_stop(void);
 int open_fd(void);

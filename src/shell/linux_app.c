@@ -369,6 +369,8 @@ static void turn(f64 most) {
         g_screen->pump();
         next = MIN(next, g_screen->due());
     }
+    pip_tick();
+    next = MIN(next, pip_due());
     next = MIN(next, secret_pump());
     if (steps && !stepping)
         next = MIN(next, step_at);

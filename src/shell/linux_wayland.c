@@ -525,17 +525,27 @@ static void pointer_event(WireMsg* m) {
         wl.y            = wire_f(m);
         wl.shown        = -1;
         PWin* p         = wl_window(wl.over);
-        if (p)
-            set_cursor(MAX(p->w->cursor, CUR_DEFAULT));
-        push_pointer((InEvent){.kind = IN_MOVE});
+        if (pip_wl_over(wl.over))
+            pip_wl_pointer(PIP_MOVE, wl.x, wl.y, false);
+        else {
+            if (p)
+                set_cursor(MAX(p->w->cursor, CUR_DEFAULT));
+            push_pointer((InEvent){.kind = IN_MOVE});
+        }
     } else if (m->op == 1) {
-        push_pointer((InEvent){.kind = IN_LEAVE});
+        if (pip_wl_over(wl.over))
+            pip_wl_pointer(PIP_LEAVE, wl.x, wl.y, false);
+        else
+            push_pointer((InEvent){.kind = IN_LEAVE});
         wl.over = 0;
     } else if (m->op == 2) {
         wl.time = wire_u(m);
         wl.x    = wire_f(m);
         wl.y    = wire_f(m);
-        push_pointer((InEvent){.kind = IN_MOVE});
+        if (pip_wl_over(wl.over))
+            pip_wl_pointer(PIP_DRAG, wl.x, wl.y, false);
+        else
+            push_pointer((InEvent){.kind = IN_MOVE});
     } else if (m->op == 3) {
         u32 serial = wire_u(m);
         wl.time    = wire_u(m);
@@ -543,7 +553,11 @@ static void pointer_event(WireMsg* m) {
         bool down  = wire_u(m);
         if (down)
             g_wl_serial = serial;
-        push_pointer((InEvent){.kind = IN_BUTTON, .code = button_of(code), .down = down});
+        if (pip_wl_over(wl.over)) {
+            if (button_of(code) == 0)
+                pip_wl_pointer(down ? PIP_DOWN : PIP_UP, wl.x, wl.y, down);
+        } else
+            push_pointer((InEvent){.kind = IN_BUTTON, .code = button_of(code), .down = down});
     } else
         axis_event(m);
 }
@@ -639,8 +653,13 @@ static void touch_event(WireMsg* m) {
     if (m->op == 2) {
         wl.panning |= hypotf(x - wl.sx, y - wl.sy) > 8;
         if (wl.panning && !wl.taken)
-            in_push((InEvent){.kind = IN_PAN, .win = p->id, .t = time, .x = wl.sx, .y = wl.sy,
-                              .dx = wl.tx - x, .dy = wl.ty - y});
+            in_push((InEvent){.kind = IN_PAN,
+                              .win  = p->id,
+                              .t    = time,
+                              .x    = wl.sx,
+                              .y    = wl.sy,
+                              .dx   = wl.tx - x,
+                              .dy   = wl.ty - y});
         if (wl.panning) {
             wl.tx = x;
             wl.ty = y;
@@ -927,6 +946,10 @@ static void plain_event(WireMsg* m, WlKind kind) {
  * @return (void)
  */
 static void dispatch(WireMsg* m) {
+    if (pip_wl_owns(m->object)) {
+        pip_wl_event(m);
+        return;
+    }
     WlKind kind = (WlKind)wire_kind(m->object);
     switch (kind) {
     case WL_NONE:

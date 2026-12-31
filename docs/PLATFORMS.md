@@ -110,7 +110,7 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 | | Linux and Windows | Where |
 |---|---|---|
 | Video and sound | Linux: PulseAudio or ALSA, software VP8 and AV1, VA-API for H.264 and HEVC, when those system libraries are present. Windows: none | `media_linux.c`, `media_none.c` |
-| Video small window | none | `pip_none.c` |
+| Video small window | Linux: X11 or Wayland, when a desktop window is there. Windows: none | `pip_linux.c`, `pip_none.c` |
 | Camera, microphone, location, notifications | Linux: V4L2, Pulse or ALSA, GeoClue2, desktop notifications. Windows: refused | `services_linux.c`, `services.c` |
 | Spelling, printers | none (PDF saving works) | `printer_none.c` |
 | Media keys | none | `nowplaying_none.c` |

@@ -428,4 +428,8 @@ void xim_focus(void* ic, bool on);
 void xim_caret(void* ic, Rect r, bool reset);
 void xim_type(void* ic, XPlaceEvent* e, Buf* text, char plain[16]);
 void xim_stop(void);
+
+bool pip_x11_ours(Window id);
+bool pip_x11_event(const XEvent* e);
+void pip_x11_xi(Window id, int evtype, f64 x, f64 y, int detail);
 #endif
