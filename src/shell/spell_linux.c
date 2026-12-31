@@ -4,53 +4,17 @@
 #include "unicode.h"
 #include <dlfcn.h>
 #include <stdio.h>
+#include <string.h>
+#ifdef __ANDROID__
+#include "java_android.h"
+#include "permit.h"
+#include <pthread.h>
+#endif
 
-#ifndef __ANDROID__
 #define WORD_MAX 200
 #define BAD_MAX 2000
 
-enum { SPELL_NONE, SPELL_ENCHANT, SPELL_HUNSPELL };
-
-static struct {
-    int kind;
-    void* lib;
-    void* broker;
-    void* dict;
-    void* hun;
-    void* (*broker_init)(void);
-    void* (*request_dict)(void*, const char*);
-    int (*dict_check)(void*, const char*, ptrdiff_t);
-    char** (*dict_suggest)(void*, const char*, ptrdiff_t, size_t*);
-    void (*dict_add)(void*, const char*, ptrdiff_t);
-    void (*dict_session)(void*, const char*, ptrdiff_t);
-    void (*free_suggest)(void*, char**);
-    void* (*hun_create)(const char*, const char*);
-    int (*hun_spell)(void*, const char*);
-    int (*hun_suggest)(void*, char***, const char*);
-    void (*hun_free_list)(void*, char***, int);
-    int (*hun_add)(void*, const char*);
-} spell;
-
 static VEC(char*) kept;
-
-/**
- * Load symbols of a library.
- * @param name (const char*)
- * @param to (void**)
- * @param names (const char* const*) ends with NULL
- * @return (void*) the library, or NULL
- */
-static void* load_lib(const char* name, void** to, const char* const* names) {
-    void* lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
-    if (!lib)
-        return NULL;
-    for (size_t i = 0; names[i]; i++)
-        if (!(to[i] = dlsym(lib, names[i]))) {
-            dlclose(lib);
-            return NULL;
-        }
-    return lib;
-}
 
 /**
  * Tell whether a kept word is this one.
@@ -73,6 +37,48 @@ static void kept_add(Str word) {
     if (!word.n || word.n >= SPELL_WORD || kept_has(word))
         return;
     vec_push(&kept, str_dupz(word));
+}
+
+#ifndef __ANDROID__
+enum { SPELL_NONE, SPELL_ENCHANT, SPELL_HUNSPELL };
+
+static struct {
+    int kind;
+    void* lib;
+    void* broker;
+    void* dict;
+    void* hun;
+    void* (*broker_init)(void);
+    void* (*request_dict)(void*, const char*);
+    int (*dict_check)(void*, const char*, ptrdiff_t);
+    char** (*dict_suggest)(void*, const char*, ptrdiff_t, size_t*);
+    void (*dict_add)(void*, const char*, ptrdiff_t);
+    void (*dict_session)(void*, const char*, ptrdiff_t);
+    void (*free_suggest)(void*, char**);
+    void* (*hun_create)(const char*, const char*);
+    int (*hun_spell)(void*, const char*);
+    int (*hun_suggest)(void*, char***, const char*);
+    void (*hun_free_list)(void*, char***, int);
+    int (*hun_add)(void*, const char*);
+} spell;
+
+/**
+ * Load symbols of a library.
+ * @param name (const char*)
+ * @param to (void**)
+ * @param names (const char* const*) ends with NULL
+ * @return (void*) the library, or NULL
+ */
+static void* load_lib(const char* name, void** to, const char* const* names) {
+    void* lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    if (!lib)
+        return NULL;
+    for (size_t i = 0; names[i]; i++)
+        if (!(to[i] = dlsym(lib, names[i]))) {
+            dlclose(lib);
+            return NULL;
+        }
+    return lib;
 }
 
 /**
@@ -423,17 +429,358 @@ static void ignore(Str word) {
 }
 
 static const SpellSource spell_linux = {check, guess, learn, ignore};
+
+/**
+ * Do nothing: Linux answers spelling on this thread.
+ * @return (void)
+ */
+void spell_android_pump(void) {}
+#else
+enum { ATTR_IN_DICT = 1, ATTR_TYPO = 2, JOBS_MAX = 8, CACHE_MAX = 32 };
+
+typedef struct Job {
+    u32 ticket;
+    Str text;
+} Job;
+
+typedef struct SpellDone {
+    u32 ticket;
+    SpellSpan* bad;
+    size_t n;
+} SpellDone;
+
+typedef struct Guessed {
+    char word[SPELL_WORD];
+    char sug[SPELL_GUESSES][SPELL_WORD];
+    int n;
+} Guessed;
+
+static struct {
+    bool ready;
+    jobject session, listener;
+    pthread_mutex_t lock;
+    VEC(Job) jobs;
+    VEC(SpellDone) answers;
+    VEC(Guessed) guessed;
+} spell = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+/**
+ * Copy suggestions of one word into the cache.
+ * @param e (JNIEnv*)
+ * @param info (jobject)
+ * @param word (Str)
+ * @return (void)
+ */
+static void cache_guesses(JNIEnv* e, jobject info, Str word) {
+    Guessed g   = {0};
+    const int n = info ? java_ask_int(e, info, "getSuggestionsCount", "()I") : 0;
+    if (!word.n || word.n >= SPELL_WORD)
+        return;
+    memcpy(g.word, word.p, word.n);
+    for (int i = 0; i < n && g.n < SPELL_GUESSES; i++) {
+        Buf b       = {0};
+        jobject sug = java_ask(e, info, "getSuggestionAt", "(I)Ljava/lang/String;", i);
+        if (java_from_text(e, sug, &b) && b.n && b.n < SPELL_WORD)
+            memcpy(g.sug[g.n++], buf_str(&b).p, b.n + 1);
+        buf_free(&b);
+    }
+    pthread_mutex_lock(&spell.lock);
+    for (size_t i = 0; i < spell.guessed.n; i++)
+        if (!strcmp(spell.guessed.p[i].word, g.word)) {
+            spell.guessed.p[i] = g;
+            pthread_mutex_unlock(&spell.lock);
+            return;
+        }
+    if (spell.guessed.n >= CACHE_MAX)
+        vec_remove(&spell.guessed, 0);
+    vec_push(&spell.guessed, g);
+    pthread_mutex_unlock(&spell.lock);
+}
+
+/**
+ * Take one sentence result into an answer for the job with that ticket.
+ * @param e (JNIEnv*)
+ * @param sentence (jobject)
+ * @param job (Job*)
+ * @param bad (SpellSpan*)
+ * @param n (size_t*)
+ * @return (void)
+ */
+static void take_sentence(JNIEnv* e, jobject sentence, Job* job, SpellSpan* bad, size_t* n) {
+    const int many = sentence ? java_ask_int(e, sentence, "getSuggestionsCount", "()I") : 0;
+    for (int i = 0; i < many && *n < BAD_MAX; i++) {
+        jobject info   = java_ask(e, sentence, "getSuggestionsInfoAt",
+                                  "(I)Landroid/view/textservice/SuggestionsInfo;", i);
+        const int off  = java_ask_int(e, sentence, "getOffsetAt", "(I)I", i);
+        const int len  = java_ask_int(e, sentence, "getLengthAt", "(I)I", i);
+        const int attr = info ? java_ask_int(e, info, "getSuggestionsAttributes", "()I") : 0;
+        size_t a, b;
+        Str word;
+        if (off < 0 || len <= 0)
+            continue;
+        a    = utf16_to_bytes(job->text, (u32)off);
+        b    = utf16_to_bytes(job->text, (u32)(off + len));
+        word = str_sub(job->text, a, b);
+        cache_guesses(e, info, word);
+        if ((attr & ATTR_TYPO) && !(attr & ATTR_IN_DICT) && !kept_has(word))
+            bad[(*n)++] = (SpellSpan){(u32)a, (u32)b};
+    }
+}
+
+/**
+ * Find a job by ticket, or the oldest when the checker gave none.
+ * @param ticket (u32)
+ * @return (int) index, or -1
+ */
+static int job_at(u32 ticket) {
+    for (size_t i = 0; i < spell.jobs.n; i++)
+        if (spell.jobs.p[i].ticket == ticket)
+            return (int)i;
+    return spell.jobs.n ? 0 : -1;
+}
+
+/**
+ * Queue an answer and drop its job.
+ * @param at (int)
+ * @param bad (SpellSpan*)
+ * @param n (size_t)
+ * @return (void)
+ */
+static void finish_job(int at, SpellSpan* bad, size_t n) {
+    Job job;
+    SpellSpan* copy;
+    if (at < 0)
+        return;
+    copy = xcalloc(n + 1, sizeof *copy);
+    if (n)
+        memcpy(copy, bad, n * sizeof *copy);
+    pthread_mutex_lock(&spell.lock);
+    if ((size_t)at >= spell.jobs.n) {
+        pthread_mutex_unlock(&spell.lock);
+        free(copy);
+        return;
+    }
+    job = spell.jobs.p[at];
+    vec_remove(&spell.jobs, (size_t)at);
+    vec_push(&spell.answers, (SpellDone){job.ticket, copy, n});
+    pthread_mutex_unlock(&spell.lock);
+    free((char*)job.text.p);
+    plat_wake();
+}
+
+/**
+ * SpellCheckerSessionListener: take sentence suggestions of a text.
+ * @param e (JNIEnv*)
+ * @param args (jobjectArray)
+ * @return (void)
+ */
+static void on_sentence(JNIEnv* e, jobjectArray args) {
+    jobjectArray all;
+    SpellSpan* bad = xcalloc(BAD_MAX, sizeof *bad);
+    size_t n       = 0;
+    u32 ticket     = 0;
+    int at;
+    Job job = {0};
+    if (!args || (*e)->GetArrayLength(e, args) < 1) {
+        free(bad);
+        return;
+    }
+    all = (*e)->GetObjectArrayElement(e, args, 0);
+    if (all && (*e)->GetArrayLength(e, all) > 0) {
+        jobject first = (*e)->GetObjectArrayElement(e, all, 0);
+        jobject info  = first ? java_ask(e, first, "getSuggestionsInfoAt",
+                                         "(I)Landroid/view/textservice/SuggestionsInfo;", 0)
+                              : NULL;
+        ticket        = info ? (u32)java_ask_int(e, info, "getSequence", "()I") : 0;
+    }
+    pthread_mutex_lock(&spell.lock);
+    at = job_at(ticket);
+    if (at >= 0)
+        job = spell.jobs.p[at];
+    pthread_mutex_unlock(&spell.lock);
+    if (at >= 0 && all)
+        for (jsize i = 0, k = (*e)->GetArrayLength(e, all); i < k; i++)
+            take_sentence(e, (*e)->GetObjectArrayElement(e, all, i), &job, bad, &n);
+    finish_job(at, bad, n);
+    free(bad);
+}
+
+/**
+ * SpellCheckerSessionListener: take suggestions of one word.
+ * @param e (JNIEnv*)
+ * @param args (jobjectArray)
+ * @return (void)
+ */
+static void on_words(JNIEnv* e, jobjectArray args) {
+    UNUSED(e);
+    UNUSED(args);
+}
+
+/**
+ * Job: open the system spell checker when the phone has one.
+ * @param e (JNIEnv*)
+ * @param activity (jobject)
+ * @param ud (void*) bool*
+ * @return (void)
+ */
+static void do_start(JNIEnv* e, jobject activity, void* ud) {
+    jobject mgr, listener, session;
+    bool* ok = ud;
+    *ok      = false;
+    if (!java_dex(e, activity))
+        return;
+    mgr = java_service(e, activity, "textservices");
+    if (!mgr || !java_ask_int(e, mgr, "isSpellCheckerEnabled", "()Z"))
+        return;
+    java_hear("onGetSentenceSuggestions", on_sentence);
+    java_hear("onGetSuggestions", on_words);
+    listener = java_proxy(
+        e, activity, "android/view/textservice/SpellCheckerSession$SpellCheckerSessionListener");
+    session = listener ? java_ask(e, mgr, "newSpellCheckerSession",
+                                  "(Landroid/os/Bundle;Ljava/util/Locale;Landroid/view/textservice/"
+                                  "SpellCheckerSession$SpellCheckerSessionListener;Z)"
+                                  "Landroid/view/textservice/SpellCheckerSession;",
+                                  NULL, NULL, listener, JNI_TRUE)
+                       : NULL;
+    if (!session)
+        return;
+    spell.listener = (*e)->NewGlobalRef(e, listener);
+    spell.session  = (*e)->NewGlobalRef(e, session);
+    spell.ready = *ok = spell.session != NULL;
+}
+
+/**
+ * Job: ask the session to check one text.
+ * @param e (JNIEnv*)
+ * @param activity (jobject)
+ * @param ud (void*) Job
+ * @return (void)
+ */
+static void do_ask(JNIEnv* e, jobject activity, void* ud) {
+    Job* j = ud;
+    jobject info, arr;
+    jclass k;
+    UNUSED(activity);
+    if (!spell.session)
+        return;
+    info = java_make(e, "android/view/textservice/TextInfo", "(Ljava/lang/String;I)V",
+                     java_text(e, j->text), (jint)j->ticket);
+    k    = (*e)->FindClass(e, "android/view/textservice/TextInfo");
+    arr  = info && k ? (*e)->NewObjectArray(e, 1, k, info) : NULL;
+    if (!arr || !java_tell(e, spell.session, "getSentenceSuggestions",
+                           "([Landroid/view/textservice/TextInfo;I)V", arr, SPELL_GUESSES)) {
+        int at;
+        pthread_mutex_lock(&spell.lock);
+        at = job_at(j->ticket);
+        pthread_mutex_unlock(&spell.lock);
+        finish_job(at, NULL, 0);
+    }
+}
+
+/**
+ * SpellSource.check: ask the system checker, and answer later.
+ * @param ticket (u32)
+ * @param text (Str)
+ * @return (bool)
+ */
+static bool check(u32 ticket, Str text) {
+    Job job;
+    if (!spell.ready)
+        return false;
+    pthread_mutex_lock(&spell.lock);
+    if (spell.jobs.n >= JOBS_MAX) {
+        Job old = spell.jobs.p[0];
+        vec_remove(&spell.jobs, 0);
+        pthread_mutex_unlock(&spell.lock);
+        spell_answer(old.ticket, NULL, 0);
+        free((char*)old.text.p);
+        pthread_mutex_lock(&spell.lock);
+    }
+    job = (Job){ticket, {str_dupz(text), text.n}};
+    vec_push(&spell.jobs, job);
+    pthread_mutex_unlock(&spell.lock);
+    java_ui(do_ask, &job);
+    return true;
+}
+
+/**
+ * SpellSource.guess: the last suggestions the checker gave for this word.
+ * @param word (Str)
+ * @param out (char[][SPELL_WORD])
+ * @param max (int)
+ * @return (int)
+ */
+static int guess(Str word, char out[][SPELL_WORD], int max) {
+    int n = 0;
+    if (!word.n || word.n >= SPELL_WORD)
+        return 0;
+    pthread_mutex_lock(&spell.lock);
+    for (size_t i = 0; i < spell.guessed.n; i++)
+        if (str_eq(str_c(spell.guessed.p[i].word), word)) {
+            n = MIN(spell.guessed.p[i].n, max);
+            for (int k = 0; k < n; k++)
+                memcpy(out[k], spell.guessed.p[i].sug[k], SPELL_WORD);
+            break;
+        }
+    pthread_mutex_unlock(&spell.lock);
+    return n;
+}
+
+/**
+ * SpellSource.learn.
+ * @param word (Str)
+ * @return (void)
+ */
+static void learn(Str word) { kept_add(word); }
+
+/**
+ * SpellSource.ignore.
+ * @param word (Str)
+ * @return (void)
+ */
+static void ignore(Str word) { kept_add(word); }
+
+static const SpellSource spell_android = {check, guess, learn, ignore};
+
+/**
+ * Hand finished spell answers to the pages, on the browser thread.
+ * @return (void)
+ */
+void spell_android_pump(void) {
+    for (;;) {
+        SpellDone a;
+        pthread_mutex_lock(&spell.lock);
+        if (!spell.answers.n) {
+            pthread_mutex_unlock(&spell.lock);
+            return;
+        }
+        a = spell.answers.p[0];
+        vec_remove(&spell.answers, 0);
+        pthread_mutex_unlock(&spell.lock);
+        spell_answer(a.ticket, a.bad, a.n);
+        free(a.bad);
+    }
+}
 #endif
 
 /**
- * Use Enchant or Hunspell when one of them and a dictionary are there.
+ * Use Enchant or Hunspell, or the Android spell checker, when one is there.
  * @return (void)
  */
 void spell_linux_start(void) {
+    if (spell_source)
+        return;
 #ifndef __ANDROID__
-    if (spell.kind || spell_source)
+    if (spell.kind)
         return;
     if (load_enchant() || load_hunspell())
         spell_source = &spell_linux;
+#else
+    bool ok = false;
+    if (spell.ready)
+        return;
+    java_ui(do_start, &ok);
+    if (ok)
+        spell_source = &spell_android;
 #endif
 }

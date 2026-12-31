@@ -108,7 +108,7 @@ static void do_leave(JNIEnv* e, jobject activity, void* ud) {
  * Tell whether the activity is showing picture-in-picture.
  * @return (bool)
  */
-bool pip_android_on(void) { return pip.on; }
+bool pip_android_on(void) { return pip.on || pip.asked; }
 
 /**
  * Watch for the user leaving picture-in-picture, and keep the page told of the size.
@@ -143,7 +143,7 @@ void plat_pip_open(Rect r, bool at_place) {
         return;
     java_ui(do_enter, &a);
     pip.asked = a.ok;
-    pip.on    = a.on;
+    pip.on    = a.on || a.ok;
     if (!a.ok && !a.on)
         pip.want = false;
 }

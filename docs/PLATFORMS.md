@@ -83,6 +83,7 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 | `phone.c`, `src/engine/touch.c` | narrow windows, touch actions, selection handles |
 | `media_android.c`, `services_android.c`, `ax_android.c` | video and sound; camera, microphone, location, notifications; TalkBack. Built, untested on a phone |
 | `pip_android.c`, `nowplaying_android.c` | picture-in-picture; media session, lock-screen seek and headset keys. Built, untested on a phone |
+| `spell_linux.c`, `printer_linux.c` | spelling with the system checker when JNI can reach one; printers refused without CUPS |
 | `tools/pack_apk.c` | package and signature, no SDK tool |
 
 - VP9 uses MediaCodec (`video/x-vnd.on2.vp9`). If that decoder cannot start, the system
@@ -93,7 +94,7 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 - Without the SDK license, an NDK can be built from AOSP sources (`DL/port-ndk/android-ndk-aosp`: sysroot headers of bionic, frameworks/native, libnativehelper, liblog; system image libraries; clang, lld).
 - The package holds `libbrowser_child.so`, `libbrowser_child-jit.so` and `libbrowser_child-net.so`. Pages of each site and frames of other sites run in a renderer unless `BROWSER_PROCESSES=0` or `BROWSER_FRAMES=0`. Where a renderer cannot start, they stay with the page. The network process starts when Landlock can hold it; `BROWSER_NETWORK_PROCESS=0` keeps connections in the browser.
 - Built as an APK; not tried on a real phone. Earlier container runs had no SELinux, no syscall filter, no graphics chip.
-- Spelling and printers stay refused: the phone has neither a system checker nor CUPS.
+- Spelling uses the system spell checker when TextServicesManager has one; otherwise it stays refused. Printers stay refused: the phone has no CUPS.
 
 ## Windows
 

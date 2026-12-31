@@ -731,9 +731,12 @@ static void show(PWin* p, Frame* f, Rect damage) {
         pthread_mutex_lock(&g.lock);
         ANativeWindow_Buffer b;
         const int ww = g.content.right - g.content.left, hh = g.content.bottom - g.content.top;
-        const Rect small = pip_size();
-        const f32 dpr    = small.w > 0 ? (f32)ww / small.w : g.dpr;
+        const f32 scale = g.dpr;
         pthread_mutex_unlock(&g.lock);
+        if (ww > 0 && hh > 0)
+            pip_placed((Rect){0, 0, (f32)ww / scale, (f32)hh / scale});
+        const Rect small = pip_size();
+        const f32 dpr    = small.w > 0 ? (f32)ww / small.w : scale;
         if (ww > 0 && hh > 0)
             s = surface_new(ww, hh);
         if (s)
@@ -1270,8 +1273,6 @@ static void take_note(Note* n) {
         on_change(n);
         return;
     }
-    if (!p)
-        return;
     pthread_mutex_lock(&g.lock);
     const f32 x = (n->x - (f32)g.content.left) / g.dpr, y = (n->y - (f32)g.content.top) / g.dpr;
     pthread_mutex_unlock(&g.lock);
@@ -1279,6 +1280,8 @@ static void take_note(Note* n) {
         pip_note(n, x, y);
         return;
     }
+    if (!p)
+        return;
     if (n->kind == NOTE_FINGER)
         finger_note(p, n, x, y);
     else if (n->kind == NOTE_MOUSE)
@@ -1320,6 +1323,7 @@ static bool pump(void) {
     services_android_pump();
     ax_android_pump();
     pip_android_pump();
+    spell_android_pump();
     return true;
 }
 

@@ -3,6 +3,7 @@
 #include "os.h"
 #include <limits.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/types.h>
 #include <sys/ucontext.h>
 #ifdef __APPLE__
@@ -99,7 +100,10 @@ static bool symbols_command(char* cmd, size_t cap, const void* base, const char*
     return true;
 }
 #else
+#include <pthread.h>
+#ifndef __ANDROID__
 #include <execinfo.h>
+#endif
 
 /**
  * Do nothing: any program may fork here.
@@ -113,13 +117,14 @@ static void allow_forks(char** argv) {}
  * @return (void)
  */
 static void crash_stack_setup(void) {
+#ifndef __ANDROID__
     void* one[1];
     backtrace(one, 1);
+#endif
 }
 
 /**
- * Collect the stack of a signal, from its handler. backtrace() sees the interrupted stack here, and
- * there are no frame pointers to follow.
+ * Collect the stack of a signal, from its handler.
  * @param uc (void*)
  * @param v (u64*)
  * @param cap (size_t)
@@ -132,6 +137,39 @@ static size_t crash_stack(void* uc, u64* v, size_t cap) {
 #else
     u64 pc = (u64)u->uc_mcontext.gregs[REG_RIP];
 #endif
+#ifdef __ANDROID__
+#if defined(__aarch64__)
+    u64 lr = u->uc_mcontext.regs[30], fp = u->uc_mcontext.regs[29];
+#else
+    u64 lr = 0, fp = (u64)u->uc_mcontext.gregs[REG_RBP];
+#endif
+    pthread_attr_t attr;
+    void* addr  = NULL;
+    size_t size = 0, n = 0;
+    u64 lo = 0, hi = 0, first = 0;
+    if (!pthread_getattr_np(pthread_self(), &attr)) {
+        pthread_attr_getstack(&attr, &addr, &size);
+        pthread_attr_destroy(&attr);
+        lo = (u64)(uintptr_t)addr;
+        hi = lo + size;
+    }
+    v[n++] = pc;
+    if (fp >= lo && fp + 16 <= hi && !(fp & 7))
+        memcpy(&first, (void*)(uintptr_t)(fp + 8), 8);
+    if (lr && lr != first && n < cap)
+        v[n++] = lr;
+    while (n < cap && fp >= lo && fp + 16 <= hi && !(fp & 7)) {
+        u64 f[2];
+        memcpy(f, (void*)(uintptr_t)fp, 16);
+        if (!f[1])
+            break;
+        v[n++] = f[1];
+        if (f[0] <= fp)
+            break;
+        fp = f[0];
+    }
+    return n;
+#else
     void* p[64];
     int n = backtrace(p, ARRAY_LEN(p)), i = 0;
     while (i < n && (u64)(uintptr_t)p[i] != pc)
@@ -141,6 +179,7 @@ static size_t crash_stack(void* uc, u64* v, size_t cap) {
     for (i++; i < n && k < cap; i++)
         v[k++] = (u64)(uintptr_t)p[i];
     return k;
+#endif
 }
 
 /**
