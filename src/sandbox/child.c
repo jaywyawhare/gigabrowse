@@ -24,6 +24,7 @@ int sandbox_child_main(int argc, char** argv, const SbWork* works, int nworks) {
             work = &works[i];
     if (!work)
         return 3;
+    sb_sys_before((SbKind)e->kind);
     if (work->before)
         work->before();
     SbEntered done = {0};

@@ -77,6 +77,7 @@ void os_mem_use(void* p, size_t n);
 void* os_mem_reserve(size_t n);
 bool os_mem_commit(void* p, size_t n);
 void os_mem_trim(void);
+size_t os_code_unit(void);
 void* os_code_reserve(size_t n);
 void os_code_put(void* at, const void* code, size_t n);
 bool os_code_faults(u64 (*f)(u64 pc, const u64* regs, u64 at));

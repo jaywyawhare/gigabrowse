@@ -25,6 +25,7 @@
 #include <sys/sendfile.h>
 #include <sys/syscall.h>
 #include <sys/vfs.h>
+#include <ucontext.h>
 #include <unistd.h>
 #ifdef __ANDROID__
 #include <sys/system_properties.h>
@@ -250,8 +251,48 @@ void os_mem_trim(void) {
 #endif
 }
 
+#ifdef __aarch64__
 /**
- * Return NULL: machine code is made on macOS only so far.
+ * Give the pages that hold at and n bytes the rights in prot.
+ * @param at (void*)
+ * @param n (size_t)
+ * @param prot (int)
+ * @return (bool)
+ */
+static bool code_protect(void* at, size_t n, int prot) {
+    const size_t page  = (size_t)sysconf(_SC_PAGESIZE);
+    const uintptr_t lo = (uintptr_t)at & ~(page - 1);
+    const uintptr_t hi = ((uintptr_t)at + n + page - 1) & ~(page - 1);
+    return mprotect((void*)lo, hi - lo, prot) == 0;
+}
+
+/**
+ * Reserve memory for machine code; NULL when the system does not allow it.
+ * @param n (size_t)
+ * @return (void*)
+ */
+void* os_code_reserve(size_t n) {
+    void* p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+}
+
+/**
+ * Put machine code in that memory and have all processors see it.
+ * @param at (void*)
+ * @param code (const void*)
+ * @param n (size_t)
+ * @return (void)
+ */
+void os_code_put(void* at, const void* code, size_t n) {
+    if (!n || !code_protect(at, n, PROT_READ | PROT_WRITE))
+        return;
+    memcpy(at, code, n);
+    code_protect(at, n, PROT_READ | PROT_EXEC);
+    __builtin___clear_cache(at, (char*)at + n);
+}
+#else
+/**
+ * Return NULL: there is no compiler for this processor.
  * @param n (size_t)
  * @return (void*)
  */
@@ -265,13 +306,7 @@ void* os_code_reserve(size_t n) { return NULL; }
  * @return (void)
  */
 void os_code_put(void* at, const void* code, size_t n) {}
-
-/**
- * Refuse: there is no such memory.
- * @param f (u64 (*)(u64 pc, const u64* regs, u64 at))
- * @return (bool)
- */
-bool os_code_faults(u64 (*f)(u64 pc, const u64* regs, u64 at)) { return false; }
+#endif
 
 typedef struct Pressure {
     int fd;

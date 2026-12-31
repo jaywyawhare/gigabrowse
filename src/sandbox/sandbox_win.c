@@ -419,6 +419,13 @@ static u32 layers_in_force(void) {
 }
 
 /**
+ * Nothing: this system has no compiler.
+ * @param kind (SbKind)
+ * @return (void)
+ */
+void sb_sys_before(SbKind kind) { UNUSED(kind); }
+
+/**
  * Take the last rights away and see what holds.
  * @param e (const SbEnter*)
  * @param layers (u32*)

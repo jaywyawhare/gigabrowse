@@ -26,6 +26,9 @@
 #ifdef __APPLE__
 #include <mach/vm_page_size.h>
 #define st_mtim st_mtimespec
+#include <sys/ucontext.h>
+#else
+#include <ucontext.h>
 #endif
 #ifndef MAP_NORESERVE
 #define MAP_NORESERVE 0
@@ -445,6 +448,18 @@ static size_t page_size(void) {
     return vm_page_size;
 #else
     return (size_t)sysconf(_SC_PAGESIZE);
+#endif
+}
+
+/**
+ * Tell what machine code is rounded to: pages that one thread writes while others run their own.
+ * @return (size_t)
+ */
+size_t os_code_unit(void) {
+#ifdef __APPLE__
+    return 64;
+#else
+    return page_size();
 #endif
 }
 
@@ -1153,3 +1168,61 @@ void os_death_watch(OsDeath f) {
         else
             signal(deadly[i], SIG_DFL);
 }
+
+#ifdef __aarch64__
+static u64 (*on_fault)(u64 pc, const u64* regs, u64 at);
+static struct sigaction before[2];
+
+/**
+ * A signal: it is for on_fault, or goes to whoever was there before.
+ * @param sig (int)
+ * @param info (siginfo_t*)
+ * @param context (void*)
+ * @return (void)
+ */
+static void on_bad_access(int sig, siginfo_t* info, void* context) {
+#ifdef __APPLE__
+    __typeof__(((ucontext_t*)context)->uc_mcontext->__ss)* s =
+        &((ucontext_t*)context)->uc_mcontext->__ss;
+    u64 to = on_fault(s->__pc, s->__x, (u64)(uintptr_t)info->si_addr);
+    if (to) {
+        s->__pc = to;
+        return;
+    }
+#else
+    ucontext_t* u = context;
+    u64 to =
+        on_fault(u->uc_mcontext.pc, (const u64*)u->uc_mcontext.regs, (u64)(uintptr_t)info->si_addr);
+    if (to) {
+        u->uc_mcontext.pc = to;
+        return;
+    }
+#endif
+    const struct sigaction* old = &before[sig == SIGBUS];
+    if (old->sa_flags & SA_SIGINFO)
+        old->sa_sigaction(sig, info, context);
+    else if (old->sa_handler != SIG_DFL && old->sa_handler != SIG_IGN)
+        old->sa_handler(sig);
+    else
+        signal(sig, SIG_DFL);
+}
+
+/**
+ * Have bad accesses of machine code that was made at run time.
+ * @param f (u64 (*)(u64 pc, const u64* regs, u64 at))
+ * @return (bool)
+ */
+bool os_code_faults(u64 (*f)(u64 pc, const u64* regs, u64 at)) {
+    struct sigaction a = {.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER};
+    a.sa_sigaction     = on_bad_access;
+    on_fault           = f;
+    return !sigaction(SIGSEGV, &a, &before[0]) && !sigaction(SIGBUS, &a, &before[1]);
+}
+#else
+/**
+ * Refuse: there is no compiler for this processor.
+ * @param f (u64 (*)(u64 pc, const u64* regs, u64 at))
+ * @return (bool)
+ */
+bool os_code_faults(u64 (*f)(u64 pc, const u64* regs, u64 at)) { return false; }
+#endif

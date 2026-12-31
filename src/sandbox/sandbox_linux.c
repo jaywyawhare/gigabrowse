@@ -873,6 +873,16 @@ static bool does_without(SbKind kind) {
 }
 
 /**
+ * Keep the compiler off in a child that may not make executable memory.
+ * @param kind (SbKind)
+ * @return (void)
+ */
+void sb_sys_before(SbKind kind) {
+    if (kind != SB_RENDERER_JIT)
+        setenv("JS_JIT", "0", 1);
+}
+
+/**
  * Enter the sandbox.
  * @param e (const SbEnter*)
  * @param layers (u32*)

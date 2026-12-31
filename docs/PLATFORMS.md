@@ -126,7 +126,7 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 | Calls, recording | not offered (macOS only) | `names_none.c`, `sock_none.c` |
 | Security keys (USB) | Linux: `hidraw`, untried with a real key. Windows: none | `hid_linux.c`, `hid_none.c` |
 | Own passkeys, space locks | Windows: sealed file, Windows Hello. Linux: polkit, when the action and an authentication agent are there | `secret_proves()` |
-| Script compiler | interpreted | `os_code_reserve` |
+| Script compiler | Linux and Android on arm64 compile; x86_64 and Windows interpret | `os_code_reserve` |
 | Updates | none | `update_stage_none.c` |
 
 ## Add a system

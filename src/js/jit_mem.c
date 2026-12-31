@@ -5,7 +5,6 @@
 
 #define SCRIPT_SIZE ((u32)64 << 20)
 #define POOL_SIZE ((u32)768 << 20)
-#define POOL_UNIT 64u
 #define PAGE ((u32)16 << 10)
 #define IDLE_SIZE ((u32)1 << 20)
 
@@ -16,6 +15,7 @@ typedef struct FreeRange {
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static u8* g_pool;
 static _Atomic u32 g_used;
+static u32 g_unit;
 
 typedef VEC(FreeRange) FreeList;
 
@@ -28,6 +28,7 @@ static FreeList g_free[2];
 bool jit_mem_init(void) {
     pthread_mutex_lock(&g_lock);
     if (!g_pool) {
+        g_unit = (u32)os_code_unit();
         g_pool = os_code_reserve(POOL_SIZE);
         if (g_pool) {
             vec_push(&g_free[0], ((FreeRange){0, SCRIPT_SIZE}));
@@ -46,7 +47,7 @@ bool jit_mem_init(void) {
  * @return (u8*)
  */
 static u8* copy_code(FreeList* free_list, const u32* code, u32 nwords) {
-    u32 size = (nwords * 4 + POOL_UNIT - 1) & ~(POOL_UNIT - 1);
+    u32 size = (nwords * 4 + g_unit - 1) & ~(g_unit - 1);
     u8* p    = NULL;
     pthread_mutex_lock(&g_lock);
     for (size_t i = 0; i < free_list->n && !p; i++) {
@@ -102,7 +103,7 @@ bool jit_mem_is_wasm(u64 pc) {
  * @return (void)
  */
 void jit_mem_free(u8* p, u32 size) {
-    size        = (size + POOL_UNIT - 1) & ~(POOL_UNIT - 1);
+    size        = (size + g_unit - 1) & ~(g_unit - 1);
     u32 at      = (u32)(p - g_pool);
     FreeList* l = &g_free[at >= SCRIPT_SIZE];
     if (size >= IDLE_SIZE) {
@@ -142,11 +143,7 @@ void jit_mem_free(u8* p, u32 size) {
  * @param v (u64)
  * @return (void)
  */
-void jit_mem_write(u64* p, u64 v) {
-    pthread_jit_write_protect_np(0);
-    *p = v;
-    pthread_jit_write_protect_np(1);
-}
+void jit_mem_write(u64* p, u64 v) { os_code_put(p, &v, sizeof v); }
 
 /**
  * How many bytes of machine code there are in the process.

@@ -1115,6 +1115,12 @@ bool os_mem_commit(void* p, size_t n) {
 void os_mem_trim(void) { _heapmin(); }
 
 /**
+ * There is no memory for machine code to round to.
+ * @return (size_t)
+ */
+size_t os_code_unit(void) { return 64; }
+
+/**
  * Return NULL: machine code is made on macOS only so far.
  * @param n (size_t)
  * @return (void*)

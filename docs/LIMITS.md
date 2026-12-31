@@ -7,7 +7,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Not reviewed by an outside party. Use a scratch profile, not for banking or mail.
 - On macOS, Linux and Android, frames of other sites have processes of their own (`BROWSER_FRAMES=0` joins them to their page's); no outside review.
 - `BROWSER_PROCESSES=0` turns page processes off, `BROWSER_NETWORK_PROCESS=0` the network process.
-- The script compiler needs executable memory. `JS_JIT=0` turns it off, `JS_WASM=0` for WebAssembly; `make JIT=0` never maps such memory.
+- The script compiler needs executable memory. `JS_JIT=0` turns it off, `JS_WASM=0` for WebAssembly; `make JIT=0` never maps such memory. On Linux and Android each compiled function takes whole pages, so the 64 MB for scripts holds at most 16384 of them (4096 with 16 KB pages); the rest stay interpreted.
 - A space lock that shares sign-ins with an unlocked space only hides. The lock does not protect against a program acting as this one. Downloads, bookmarks, favorites and earlier history stay visible.
 - "Connect a Phone" with the KDE Connect app can be attacked by somebody in the same network while pairing. Pair only where you trust everybody. It was never tried with real phones.
 - The question before a page reaches your local network does not cover opening such an address in a tab (a link, a form, a redirect), nor the addresses a call is given: connection checks go to them without asking.
@@ -26,7 +26,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Encrypted DNS has no exceptions: private company or VPN names and hotel sign-in pages fail while it is on.
 - WebGL: macOS only; no ETC or ASTC textures. WebGPU is off (`BROWSER_WEBGPU=1`), macOS only, without video textures, ASTC or subgroups.
 - WebGL and WebGPU: 2^27 vertices or invocations in one draw or dispatch, 2^29 in one command buffer; more loses the context, and an indirect draw or dispatch over it does nothing. What each pixel or invocation costs is not counted. A WebGPU submission over 2 seconds loses the device; a single pass cannot be stopped, only given up: the chip ends it when the system's watchdog does. WebGL has no time limit.
-- Without the compiler (Intel, other systems) WebAssembly and scripts are interpreted and much slower. No 64-bit or multiple memories, no WasmGC.
+- Without the compiler (x86_64, Windows) WebAssembly and scripts are interpreted and much slower. No 64-bit or multiple memories, no WasmGC.
 - Calls use H.264, Opus and G.711 only. No simulcast. Shared screens have no sound.
 - Web Audio: two channels at 48 kHz, no output choice.
 - `hyphens: auto` covers 18 languages, not among them Swedish, Czech, Hungarian, Russian or Turkish.

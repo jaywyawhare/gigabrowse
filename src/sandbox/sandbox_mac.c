@@ -336,6 +336,13 @@ static bool set_limits(SbKind kind, bool writes) {
 }
 
 /**
+ * Nothing: the system already refuses executable memory without the entitlement.
+ * @param kind (SbKind)
+ * @return (void)
+ */
+void sb_sys_before(SbKind kind) { UNUSED(kind); }
+
+/**
  * Enter the sandbox.
  * @param e (const SbEnter*)
  * @param layers (u32*)

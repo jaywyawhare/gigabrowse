@@ -114,8 +114,8 @@ CFLAGS  += -fprofile-generate=$(PROFILED) -mllvm -pgo-temporal-instrumentation
 LDFLAGS += -fprofile-generate=$(PROFILED)
 endif
 # JIT=0 never maps executable memory: JavaScript is interpreted. Use an output tree of its own.
-# Only macOS has os_code_reserve.
-CFLAGS += $(if $(or $(filter 0,$(JIT)),$(filter-out mac,$(OS))),-DNO_JIT)
+# The compiler is AArch64: macOS, and Linux or Android when ARCH is arm64.
+CFLAGS += $(if $(or $(filter 0,$(JIT)),$(if $(filter mac,$(OS)),,$(if $(filter arm64,$(ARCH)),$(if $(filter linux android,$(OS)),,no),no))),-DNO_JIT)
 # Recipe-time $(CFLAGS) would pick up a hot object's -O3 and rewrite this stamp.
 FLAGSTAMP := $(CC) $(CFLAGS)$(if $(HOT_MODULES), -O3 $(HOT_MODULES))
 ifneq ($(BUILD),build)
