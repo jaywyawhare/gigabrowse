@@ -104,12 +104,15 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 | `show_win32.c` | Direct3D 11 frames, GDI as fallback (`GIGA_GDI=1`) |
 | `input_win32.c`, `ask_win32.c`, `drop_win32.c` | input, dialogs and menus, drag and drop |
 | `look_win32.c`, `uia_win32.c`, `drive_win32.c` | colors, assistive technology, scripts |
+| `media_win.c`, `pip_win.c` | video and sound through Media Foundation and WASAPI; the small window. Tried under Wine only |
 
 - Passwords are in the profile, encrypted with DPAPI: any program running as you can decrypt them. Showing one asks Windows Hello or the account password.
 - The default browser is registered only when you press the button.
 - DLLs load from the system folder only.
 - `make OS=windows ARCH=x86_64 package` makes an unsigned `.zip`; there is no installer.
-- Mostly tried under Wine. On a real Windows PC images do not load, and there is no video or sound.
+- Mostly tried under Wine. On a real Windows PC images do not load; video, sound and the small window have not been tried there.
+- Without a display, Wine makes windows for tests when `HKCU\Software\Wine\Drivers` has `Graphics` set to `null`.
+- H.264, HEVC, VP9, AAC, Opus and FLAC need a decoder of Windows; which of them play depends on what the PC has. VP8 and AV1 are decoded by our own. Calls and recording are refused.
 - Buttons and many texts stay English, even in right-to-left languages; the dialogs are still mirrored.
 
 ## Missing outside macOS
@@ -118,8 +121,8 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 
 | | Linux and Windows | Where |
 |---|---|---|
-| Video and sound | Linux: PulseAudio or ALSA, software VP8 and AV1, VA-API for H.264, HEVC and VP9, when those system libraries are present. Android: MediaCodec, including VP9. Windows: none | `media_linux.c`, `media_android.c`, `media_none.c` |
-| Video small window | Linux: X11 or Wayland, when a desktop window is there. Android: activity picture-in-picture, untested on a phone. Windows: none | `pip_linux.c`, `pip_android.c`, `pip_none.c` |
+| Video and sound | Linux: PulseAudio or ALSA, software VP8 and AV1, VA-API for H.264, HEVC and VP9, when those system libraries are present. Android: MediaCodec, including VP9. Windows: Media Foundation and WASAPI, software VP8 and AV1, tried under Wine only | `media_linux.c`, `media_android.c`, `media_win.c` |
+| Video small window | Linux: X11 or Wayland, when a desktop window is there. Android: activity picture-in-picture, untested on a phone. Windows: a topmost window, tried under Wine without a display only | `pip_linux.c`, `pip_android.c`, `pip_win.c` |
 | Camera, microphone, location, notifications | Linux: V4L2, Pulse or ALSA, GeoClue2, desktop notifications. Windows: refused | `services_linux.c`, `services.c` |
 | Spelling, printers | Linux: Enchant or Hunspell, and CUPS, when those libraries are present. Windows: none (PDF saving works) | `spell_linux.c`, `printer_linux.c`, `printer_none.c` |
 | Media keys | Linux: MPRIS on the session bus. Android: media session callback, lock-screen seek and headset keys, untested on a phone. Windows: none | `nowplaying_linux.c`, `nowplaying_android.c`, `nowplaying_none.c` |
