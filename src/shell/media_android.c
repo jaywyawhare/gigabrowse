@@ -187,10 +187,6 @@ static void as_annexb(SoftVideo* v, const MediaPacket* p, Buf* out) {
         buf_puts(out, data);
         return;
     }
-    if (media_is_annexb(data)) {
-        buf_puts(out, data);
-        return;
-    }
     for (size_t at = 0; media_next_nal(data, &at, v->nal_len, &nal);)
         media_put_annexb(out, nal);
 }

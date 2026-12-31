@@ -63,15 +63,16 @@ bool media_is_annexb(Str s) {
 }
 
 /**
- * Walk the next NAL of a packet.
+ * Walk the next NAL of a packet; the caller says the framing, as a length can look like a start
+ * code.
  * @param s (Str)
  * @param at (size_t*)
- * @param nal_len (int)
+ * @param nal_len (int) bytes of the length before each NAL, 0: Annex B
  * @param out (Str*)
  * @return (bool)
  */
 bool media_next_nal(Str s, size_t* at, int nal_len, Str* out) {
-    if (media_is_annexb(s)) {
+    if (!nal_len) {
         size_t i = *at;
         while (i + 3 <= s.n && !(s.p[i] == 0 && s.p[i + 1] == 0 && (u8)s.p[i + 2] == 1) &&
                !(i + 4 <= s.n && !s.p[i] && !s.p[i + 1] && !s.p[i + 2] && (u8)s.p[i + 3] == 1))
@@ -79,9 +80,9 @@ bool media_next_nal(Str s, size_t* at, int nal_len, Str* out) {
         if (i + 3 > s.n)
             return false;
         size_t from = i + ((u8)s.p[i + 2] == 1 ? 3 : 4), to = from;
-        while (to + 3 <= s.n && !(s.p[to] == 0 && s.p[to + 1] == 0 &&
-                                  ((u8)s.p[to + 2] == 1 ||
-                                   (to + 4 <= s.n && !s.p[to + 2] && (u8)s.p[to + 3] == 1))))
+        while (to + 3 <= s.n &&
+               !(s.p[to] == 0 && s.p[to + 1] == 0 &&
+                 ((u8)s.p[to + 2] == 1 || (to + 4 <= s.n && !s.p[to + 2] && (u8)s.p[to + 3] == 1))))
             to++;
         if (to + 3 > s.n)
             to = s.n;
@@ -138,7 +139,7 @@ bool media_soft_decode(SbVideo* soft, MediaFormat* fmt, void (*out)(void* ud, Me
     buf_free(&both);
     if (!show || !im)
         return ok && !show;
-    Surface* s = im->frames[0].s;
+    Surface* s      = im->frames[0].s;
     im->frames[0].s = NULL;
     MediaFrame* f   = media_frame_make(s, im->w, im->h, p->pts, p->dur);
     image_free(im);

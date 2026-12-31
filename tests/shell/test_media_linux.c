@@ -1,4 +1,5 @@
 #include "../../src/image/imgutil.h"
+#include "../../src/shell/media_nal.h"
 #include "../../src/shell/shell.h"
 #include "../image/vp8_samples.h"
 #include "../media/make.h"
@@ -132,6 +133,21 @@ static void test_vp9(void) {
     if (d)
         m->video_close(d);
     media_format_unref(f);
+}
+
+/**
+ * A NAL of 256 to 511 bytes has a length that looks like a start code, and is read as a length.
+ * @return (void)
+ */
+static void test_nal_length(void) {
+    Buf b = {0};
+    buf_put(&b, "\0\0\1\x2c", 4);
+    for (int i = 0; i < 300; i++)
+        buf_putc(&b, 'e');
+    size_t at = 0;
+    Str nal;
+    CHECK(media_next_nal(buf_str(&b), &at, 4, &nal) && nal.n == 300 && at == b.n);
+    buf_free(&b);
 }
 
 /**
@@ -314,6 +330,7 @@ int main(int argc, char** argv) {
     media_set_silent(true);
     CHECK(!media_absent);
     test_vp8();
+    test_nal_length();
     test_vp9();
     test_sink();
     test_graph();

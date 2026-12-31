@@ -139,7 +139,7 @@ static void as_avc(Str in, Buf* out) {
         buf_puts(out, in);
         return;
     }
-    while (media_next_nal(in, &at, 4, &nal)) {
+    while (media_next_nal(in, &at, 0, &nal)) {
         const int type = nal.n ? nal.p[0] & 31 : 0;
         if (!nal.n || type == 7 || type == 8 || type == 9)
             continue;
