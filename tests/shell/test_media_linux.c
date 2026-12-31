@@ -2,6 +2,7 @@
 #include "../../src/shell/media_nal.h"
 #include "../../src/shell/shell.h"
 #include "../image/vp8_samples.h"
+#include "../media/hevc_samples.h"
 #include "../media/make.h"
 #include "../test.h"
 #include "audio.h"
@@ -52,16 +53,13 @@ static void vp8_webm(Buf* out, Str ivf) {
  * @return (MediaPlayer*)
  */
 static MediaPlayer* open_bytes(Buf* b) {
-    MediaFile* f = media_file_new(NULL, NULL);
-    media_file_size(f, b->n, true);
-    media_file_put(f, 0, buf_str(b));
-    MediaDemuxer* d = media_demux_new(media_file_reader(f));
+    MediaFile* f;
+    MediaDemuxer* d = demux_bytes(buf_str(b), &f);
     MediaPlayer* p  = NULL;
-    if (media_demux_header(d) == MEDIA_OK) {
+    if (d) {
         p = media_player_new(media_file_feed(f, d), NULL, NULL);
         media_player_length(p, media_demux_duration(d));
-    } else
-        media_demux_free(d);
+    }
     media_file_unref(f);
     return p;
 }
@@ -133,6 +131,67 @@ static void test_vp9(void) {
     if (d)
         m->video_close(d);
     media_format_unref(f);
+}
+
+typedef struct Seen {
+    const u32* sums;
+    int n, got, wrong;
+} Seen;
+
+/**
+ * Compare a decoded picture with the one ffmpeg's decoder gave for its time.
+ * @param ud (void*) Seen
+ * @param f (MediaFrame*)
+ * @return (void)
+ */
+static void compare(void* ud, MediaFrame* f) {
+    Seen* seen  = ud;
+    const int i = f ? (int)lround(f->pts * 30) : -1;
+    u32 sum     = 2166136261u;
+    for (int y = 0; f && y < f->s->h; y++)
+        for (int x = 0; x < f->s->w; x++)
+            sum = (sum ^ f->s->px[y * f->s->stride + x]) * 16777619u;
+    seen->got++;
+    seen->wrong += i < 0 || i >= seen->n || f->s->w != 98 || f->s->h != 66 || sum != seen->sums[i];
+    media_frame_unref(f);
+}
+
+/**
+ * HEVC pictures are those of the reference decoder, from the start and after a seek.
+ * @param bytes (Str)
+ * @param sums (const u32*) of the pictures in the order they are shown
+ * @param n (int)
+ * @return (void)
+ */
+static void test_hevc(Str bytes, const u32* sums, int n) {
+    if (!media_can(CODEC_HEVC))
+        return;
+    const MediaPlatform* m = media_platform();
+    Seen seen              = {sums, n, 0, 0};
+    void* dec              = NULL;
+    for (int key = 0; key < 2; key++) {
+        MediaFile* f;
+        MediaDemuxer* d = demux_bytes(bytes, &f);
+        CHECK(d);
+        if (d && !dec)
+            dec = m->video_open(media_demux_track(d, 0), compare, &seen);
+        CHECK(dec);
+        int failed    = 0;
+        MediaPacket p = {0};
+        for (int keys = 0; d && dec && media_demux_next(d, &p) == MEDIA_OK; media_packet_free(&p)) {
+            keys += p.key;
+            if (keys > key)
+                failed += !m->video_decode(dec, &p, true);
+        }
+        CHECK(key ? failed <= 3 : !failed && seen.got == n);
+        if (dec)
+            m->video_wait(dec);
+        media_demux_free(d);
+        media_file_unref(f);
+    }
+    CHECK(seen.got >= n && !seen.wrong);
+    if (dec)
+        m->video_close(dec);
 }
 
 /**
@@ -332,6 +391,9 @@ int main(int argc, char** argv) {
     test_vp8();
     test_nal_length();
     test_vp9();
+    test_hevc(str_n((const char*)hevc8_data, sizeof hevc8_data), hevc8_sums, ARRAY_LEN(hevc8_sums));
+    test_hevc(str_n((const char*)hevc10_data, sizeof hevc10_data), hevc10_sums,
+              ARRAY_LEN(hevc10_sums));
     test_sink();
     test_graph();
     for (int i = 1; i < argc; i++)

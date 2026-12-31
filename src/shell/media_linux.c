@@ -1,5 +1,6 @@
 #ifndef __ANDROID__
 #include "../media/h264.h"
+#include "../media/hevc.h"
 #include "encode_linux.h"
 #include "image.h"
 #include "media.h"
@@ -17,9 +18,11 @@ enum {
     VA_PROFILE_H264_HIGH = 7,
     VA_PROFILE_H264_CB   = 13,
     VA_PROFILE_HEVC      = 17,
+    VA_PROFILE_HEVC_10   = 18,
     VA_PROFILE_VP9       = 19,
     VA_VLD               = 1,
     VA_RT_YUV420         = 1,
+    VA_RT_YUV420_10      = 0x100,
     VA_PROGRESSIVE_FLAG  = 1,
     VA_SLICE_NORMAL      = 1,
     VA_CFG_RT            = 0,
@@ -29,11 +32,10 @@ enum {
     VA_SLICE_PARAM       = 4,
     VA_SLICE_DATA        = 5,
     VA_FOURCC_NV12_      = 0x3231564e,
+    VA_FOURCC_P010_      = 0x30313050,
     VA_INVALID           = 0xffffffff,
     VA_H264_SHORT        = 0x8,
     VA_H264_LONG         = 0x10,
-    VA_HEVC_RPS          = 0x10,
-    VA_HEVC_LONG         = 0x20,
     PA_FLOAT32LE         = 5,
     PA_STREAM_PLAY       = 1,
     ALSA_PLAY            = 0,
@@ -428,10 +430,11 @@ static struct {
     bool opus_ok, flac_ok, mp3_ok, aac_ok;
 } g_snd;
 
-typedef struct Ref {
-    VaId surface;
-    int poc;
-} Ref;
+typedef struct Hevc {
+    HevcSets sets;
+    HevcDpb dpb;
+    HevcSlice slice, head;
+} Hevc;
 
 typedef struct SoftVideo {
     MediaFormat* fmt;
@@ -441,9 +444,9 @@ typedef struct SoftVideo {
     int max_w, max_h;
     VaId config, context, surfaces[SURFACES];
     int nsurf, w, h, used;
-    bool va;
-    Ref refs[16];
-    int nrefs;
+    int crop_x, crop_y, out_w, out_h;
+    bool va, deep;
+    Hevc* hevc;
     H264Sps seq;
     H264Pps pic;
     H264Dpb dpb;
@@ -454,18 +457,16 @@ typedef struct SoftVideo {
     u32 refresh;
     VaPicParamH264 hp;
     VaIqH264 hiq;
-    VaPicParamHevc ep;
-    VaIqHevc eiq;
     VaPicVp9 vp;
     VaSliceVp9 vs;
     VaId vp_ref[8];
-    int last_poc, vp9_show;
+    int vp9_show;
     u8 qp, qy, qu, qv;
     i16 seg_q[8];
     bool seg_abs, seg_q_on[8];
 } SoftVideo;
 
-typedef VEC(Str) H264Slices;
+typedef VEC(Str) Slices;
 typedef VEC(VaId) VaBufs;
 
 typedef struct FlacHead {
@@ -543,6 +544,50 @@ static bool take_avcc(SoftVideo* v, Str conf) {
 }
 
 /**
+ * Turn the visible window of an NV12 or P010 picture into BGRA; of 10 bits the top 8 are shown.
+ * @param v (const SoftVideo*)
+ * @param im (const VaImage*)
+ * @param map (const void*)
+ * @param s (Surface*)
+ * @return (void)
+ */
+static void paint_yuv(const SoftVideo* v, const VaImage* im, const void* map, Surface* s) {
+    const int step = im->format.fourcc == VA_FOURCC_P010_ ? 2 : 1;
+    const u8* y    = (const u8*)map + im->offsets[0] + step - 1;
+    const u8* uv   = (const u8*)map + im->offsets[1] + step - 1;
+    for (int row = 0; row < s->h; row++)
+        for (int col = 0; col < s->w; col++) {
+            const int at = v->crop_x + col, line = v->crop_y + row;
+            const u8* c = uv + (line / 2) * (int)im->pitches[1] + (at & ~1) * step;
+            const int Y = y[line * (int)im->pitches[0] + at * step] - 16;
+            const int U = c[0] - 128;
+            const int V = c[step] - 128;
+            const int C = 298 * Y;
+            int r = (C + 409 * V + 128) >> 8, g = (C - 100 * U - 208 * V + 128) >> 8,
+                b                        = (C + 516 * U + 128) >> 8;
+            s->px[row * s->stride + col] = 0xff000000u | (u32)CLAMP(r, 0, 255) << 16 |
+                                           (u32)CLAMP(g, 0, 255) << 8 | (u32)CLAMP(b, 0, 255);
+        }
+}
+
+/**
+ * Copy a surface into an image of our own, where the driver gives no view of it.
+ * @param v (const SoftVideo*)
+ * @param surface (VaId)
+ * @param im (VaImage*)
+ * @param map (void**)
+ * @return (bool)
+ */
+static bool va_copy(const SoftVideo* v, VaId surface, VaImage* im, void** map) {
+    VaImageFormat fmt = {.fourcc         = v->deep ? VA_FOURCC_P010_ : VA_FOURCC_NV12_,
+                         .byte_order     = 1,
+                         .bits_per_pixel = v->deep ? 24 : 12};
+    return !g_va.mk_image(g_va.dpy, &fmt, v->w, v->h, im) &&
+           !g_va.get_image(g_va.dpy, surface, 0, 0, (u32)v->w, (u32)v->h, im->image_id) &&
+           !g_va.map(g_va.dpy, im->buf, map);
+}
+
+/**
  * Decode one picture with VA-API and turn the surface into BGRA.
  * @param v (SoftVideo*)
  * @param surface (VaId)
@@ -567,31 +612,11 @@ static bool va_paint(SoftVideo* v, VaId surface, VaId* bufs, int n, bool show, f
     const int d1 = g_va.derive(g_va.dpy, surface, &im);
     const int d2 = d1 ? d1 : g_va.map(g_va.dpy, im.buf, &map);
     bool ok      = d2 == 0;
-    if (!ok) {
-        VaImageFormat fmt = {.fourcc = VA_FOURCC_NV12_, .byte_order = 1, .bits_per_pixel = 12};
-        const int g1      = g_va.mk_image(g_va.dpy, &fmt, v->w, v->h, &im);
-        const int g2 =
-            g1 ? g1 : g_va.get_image(g_va.dpy, surface, 0, 0, (u32)v->w, (u32)v->h, im.image_id);
-        const int g3 = g2 ? g2 : g_va.map(g_va.dpy, im.buf, &map);
-        if (g3)
-            return false;
-    }
-    Surface* s = surface_new(v->w, v->h);
-    if (s && map && im.format.fourcc == VA_FOURCC_NV12_) {
-        const u8* y  = (const u8*)map + im.offsets[0];
-        const u8* uv = (const u8*)map + im.offsets[1];
-        for (int row = 0; row < v->h; row++)
-            for (int col = 0; col < v->w; col++) {
-                const int Y = y[row * (int)im.pitches[0] + col] - 16;
-                const int U = uv[(row / 2) * (int)im.pitches[1] + (col & ~1)] - 128;
-                const int V = uv[(row / 2) * (int)im.pitches[1] + (col & ~1) + 1] - 128;
-                const int C = 298 * Y;
-                int r = (C + 409 * V + 128) >> 8, g = (C - 100 * U - 208 * V + 128) >> 8,
-                    b                        = (C + 516 * U + 128) >> 8;
-                s->px[row * s->stride + col] = 0xff000000u | (u32)CLAMP(r, 0, 255) << 16 |
-                                               (u32)CLAMP(g, 0, 255) << 8 | (u32)CLAMP(b, 0, 255);
-            }
-    }
+    if (!ok && !va_copy(v, surface, &im, &map))
+        return false;
+    Surface* s = surface_new(v->out_w ? v->out_w : v->w, v->out_h ? v->out_h : v->h);
+    if (s && map && (im.format.fourcc == VA_FOURCC_NV12_ || im.format.fourcc == VA_FOURCC_P010_))
+        paint_yuv(v, &im, map, s);
     g_va.unmap(g_va.dpy, im.buf);
     g_va.rm_image(g_va.dpy, im.image_id);
     const int fw  = v->fmt->w > 0 ? v->fmt->w : v->w;
@@ -616,6 +641,45 @@ static bool va_submit(SoftVideo* v, VaId surface, VaId* bufs, int n, bool show,
     const bool ok = va_paint(v, surface, bufs, n, show, p->pts, p->dur);
     for (int i = 0; i < n; i++)
         g_va.rm_buffer(g_va.dpy, bufs[i]);
+    return ok;
+}
+
+/**
+ * Make one VA buffer and put it on a list.
+ * @param v (SoftVideo*)
+ * @param type (int)
+ * @param data (const void*)
+ * @param n (size_t)
+ * @param bufs (VaBufs*)
+ * @return (bool)
+ */
+static bool va_add(SoftVideo* v, int type, const void* data, size_t n, VaBufs* bufs) {
+    VaId id;
+    if (g_va.mk_buffer(g_va.dpy, v->context, type, (u32)n, 1, (void*)data, &id))
+        return false;
+    vec_push(bufs, id);
+    return true;
+}
+
+/**
+ * Submit the buffers of a picture, or only free them when not all were made.
+ * @param v (SoftVideo*)
+ * @param surface (VaId)
+ * @param made (bool)
+ * @param bufs (VaBufs*) emptied
+ * @param show (bool)
+ * @param p (const MediaPacket*)
+ * @return (bool)
+ */
+static bool va_finish(SoftVideo* v, VaId surface, bool made, VaBufs* bufs, bool show,
+                      const MediaPacket* p) {
+    bool ok = false;
+    if (made)
+        ok = va_submit(v, surface, bufs->p, (int)bufs->n, show, p);
+    else
+        for (size_t i = 0; i < bufs->n; i++)
+            g_va.rm_buffer(g_va.dpy, bufs->p[i]);
+    vec_free(bufs);
     return ok;
 }
 
@@ -778,8 +842,8 @@ static int take_surface(SoftVideo* v) {
     for (int i = 0; i < v->nsurf; i++)
         if (!(v->used & 1 << i)) {
             bool held = false;
-            for (int k = 0; k < v->nrefs; k++)
-                held |= v->refs[k].surface == v->surfaces[i];
+            for (int k = 0; v->hevc && k < v->hevc->dpb.n; k++)
+                held |= v->hevc->dpb.pic[k].surface == v->surfaces[i];
             for (int k = 0; k < v->dpb.n; k++)
                 held |= v->dpb.ref[k].surface == v->surfaces[i];
             for (int k = 0; k < 8; k++)
@@ -817,12 +881,12 @@ static void va_end(SoftVideo* v) {
  * @return (bool)
  */
 static bool va_begin(SoftVideo* v, int profile) {
-    VaAttr attr[2] = {{VA_CFG_RT, VA_RT_YUV420}, {VA_CFG_SLICE, VA_SLICE_NORMAL}};
+    const u32 rt   = v->deep ? VA_RT_YUV420_10 : VA_RT_YUV420;
+    VaAttr attr[2] = {{VA_CFG_RT, rt}, {VA_CFG_SLICE, VA_SLICE_NORMAL}};
     if (g_va.mk_config(g_va.dpy, profile, VA_VLD, attr, 2, &v->config))
         return false;
     v->nsurf = SURFACES;
-    if (g_va.mk_surfaces(g_va.dpy, VA_RT_YUV420, (u32)v->w, (u32)v->h, v->surfaces, (u32)v->nsurf,
-                         NULL, 0) ||
+    if (g_va.mk_surfaces(g_va.dpy, rt, (u32)v->w, (u32)v->h, v->surfaces, (u32)v->nsurf, NULL, 0) ||
         g_va.mk_context(g_va.dpy, v->config, v->w, v->h, VA_PROGRESSIVE_FLAG, v->surfaces, v->nsurf,
                         &v->context))
         return false;
@@ -831,13 +895,13 @@ static bool va_begin(SoftVideo* v, int profile) {
 }
 
 /**
- * Keep the parameter sets a packet brings and gather where its slices are.
+ * Keep a packet's parameter sets and gather its slices.
  * @param v (SoftVideo*)
  * @param p (const MediaPacket*)
- * @param slices (H264Slices*)
+ * @param slices (Slices*)
  * @return (void)
  */
-static void h264_gather(SoftVideo* v, const MediaPacket* p, H264Slices* slices) {
+static void h264_gather(SoftVideo* v, const MediaPacket* p, Slices* slices) {
     Str data     = str_n(p->data, p->n), nal;
     bool changed = false;
     for (size_t at = 0; media_next_nal(data, &at, v->nal_len, &nal);) {
@@ -862,17 +926,16 @@ static void h264_gather(SoftVideo* v, const MediaPacket* p, H264Slices* slices) 
 }
 
 /**
- * Make the VA buffers of a picture: its parameters, its matrices and two for each slice.
+ * Make the VA buffers of a picture and of its slices.
  * @param v (SoftVideo*)
- * @param slices (const H264Slices*)
+ * @param slices (const Slices*)
  * @param current (H264Ref*) with its surface
  * @param bufs (VaBufs*)
  * @return (bool)
  */
-static bool h264_buffers(SoftVideo* v, const H264Slices* slices, H264Ref* current, VaBufs* bufs) {
+static bool h264_buffers(SoftVideo* v, const Slices* slices, H264Ref* current, VaBufs* bufs) {
     for (size_t i = 0; i < slices->n; i++) {
         const Str nal = slices->p[i];
-        VaId id[2];
         if (!h264_slice(nal, &v->seq, &v->pic, &v->slice))
             return false;
         if (!i) {
@@ -883,22 +946,15 @@ static bool h264_buffers(SoftVideo* v, const H264Slices* slices, H264Ref* curren
             v->hp.frame_num                          = (u16)v->head.frame_num;
             v->hp.pic_fields.bits.reference_pic_flag = v->head.ref != 0;
             va_refs(v, NULL, H264_REFS, v->hp.ReferenceFrames);
-            if (g_va.mk_buffer(g_va.dpy, v->context, VA_PIC_PARAM, sizeof v->hp, 1, &v->hp, id))
+            if (!va_add(v, VA_PIC_PARAM, &v->hp, sizeof v->hp, bufs) ||
+                !va_add(v, VA_IQ_MATRIX, &v->hiq, sizeof v->hiq, bufs))
                 return false;
-            vec_push(bufs, id[0]);
-            if (g_va.mk_buffer(g_va.dpy, v->context, VA_IQ_MATRIX, sizeof v->hiq, 1, &v->hiq, id))
-                return false;
-            vec_push(bufs, id[0]);
         }
         VaSliceH264 sl;
         va_slice(v, current, (u32)nal.n, &sl);
-        if (g_va.mk_buffer(g_va.dpy, v->context, VA_SLICE_PARAM, sizeof sl, 1, &sl, &id[0]))
+        if (!va_add(v, VA_SLICE_PARAM, &sl, sizeof sl, bufs) ||
+            !va_add(v, VA_SLICE_DATA, nal.p, nal.n, bufs))
             return false;
-        vec_push(bufs, id[0]);
-        if (g_va.mk_buffer(g_va.dpy, v->context, VA_SLICE_DATA, (u32)nal.n, 1, (void*)nal.p,
-                           &id[1]))
-            return false;
-        vec_push(bufs, id[1]);
     }
     return true;
 }
@@ -911,26 +967,20 @@ static bool h264_buffers(SoftVideo* v, const H264Slices* slices, H264Ref* curren
  * @return (bool)
  */
 static bool h264_decode(SoftVideo* v, const MediaPacket* p, bool show) {
-    H264Slices slices = {0};
-    VaBufs bufs       = {0};
+    Slices slices = {0};
+    VaBufs bufs   = {0};
     h264_gather(v, p, &slices);
     const int si = slices.n && v->va ? take_surface(v) : -1;
     bool ok      = si >= 0;
     if (ok) {
         H264Ref current = {.surface = v->surfaces[si]};
-        if (h264_buffers(v, &slices, &current, &bufs)) {
-            ok = va_submit(v, v->surfaces[si], bufs.p, (int)bufs.n, show, p);
-            if (ok)
-                h264_mark(&v->dpb, &v->seq, &v->head, &current);
-        } else {
-            for (size_t i = 0; i < bufs.n; i++)
-                g_va.rm_buffer(g_va.dpy, bufs.p[i]);
-            ok = false;
-        }
+        const bool made = h264_buffers(v, &slices, &current, &bufs);
+        ok              = va_finish(v, v->surfaces[si], made, &bufs, show, p);
+        if (ok)
+            h264_mark(&v->dpb, &v->seq, &v->head, &current);
         v->used &= ~(1 << si);
     }
     vec_free(&slices);
-    vec_free(&bufs);
     return ok;
 }
 
@@ -1316,276 +1366,324 @@ static bool vp9_decode(SoftVideo* v, const MediaPacket* p, bool show) {
 }
 
 /**
- * Pull VPS, SPS and PPS out of an hvcC record.
+ * Keep the parameter sets of an hvcC record.
  * @param v (SoftVideo*)
  * @param conf (Str)
- * @return (bool)
+ * @return (void)
  */
-static bool take_hvcc(SoftVideo* v, Str conf) {
+static void take_hvcc(SoftVideo* v, Str conf) {
     if (conf.n < 23)
-        return false;
-    v->nal_len   = ((u8)conf.p[21] & 3) + 1;
-    const int na = (u8)conf.p[22];
-    size_t at    = 23;
-    for (int i = 0; i < na && at + 3 <= conf.n; i++) {
-        const int type = (u8)conf.p[at] & 63;
-        int nn         = (u8)conf.p[at + 1] << 8 | (u8)conf.p[at + 2];
+        return;
+    v->nal_len = ((u8)conf.p[21] & 3) + 1;
+    size_t at  = 23;
+    for (int i = 0; i < (u8)conf.p[22] && at + 3 <= conf.n; i++) {
+        const int count = (u8)conf.p[at + 1] << 8 | (u8)conf.p[at + 2];
         at += 3;
-        for (int k = 0; k < nn && at + 2 <= conf.n; k++) {
-            size_t n = (u8)conf.p[at] << 8 | (u8)conf.p[at + 1];
+        for (int k = 0; k < count && at + 2 <= conf.n; k++) {
+            const size_t n = (u8)conf.p[at] << 8 | (u8)conf.p[at + 1];
             at += 2;
             if (n > conf.n - at)
-                return false;
-            if (type == 33 && !v->sps_n && n <= sizeof v->sps) {
-                memcpy(v->sps, conf.p + at, n);
-                v->sps_n = n;
-            } else if (type == 34 && !v->pps_n && n <= sizeof v->pps) {
-                memcpy(v->pps, conf.p + at, n);
-                v->pps_n = n;
-            }
+                return;
+            hevc_params(&v->hevc->sets, str_n(conf.p + at, n));
             at += n;
         }
     }
-    return v->sps_n && v->pps_n;
 }
 
 /**
- * Skip an HEVC profile_tier_level.
- * @param b (Bits*)
- * @param max_sub (int)
+ * Fill the sizes of the tiles, in coding tree blocks.
+ * @param sps (const HevcSps*)
+ * @param pps (const HevcPps*)
+ * @param e (VaPicParamHevc*)
  * @return (void)
  */
-static void skip_ptl(Bits* b, int max_sub) {
-    bits_get(b, 96);
-    u8 profile[8] = {0}, level[8] = {0};
-    for (int i = 0; i < max_sub; i++) {
-        profile[i] = (u8)bits_get(b, 1);
-        level[i]   = (u8)bits_get(b, 1);
-    }
-    if (max_sub)
-        for (int i = max_sub; i < 8; i++)
-            bits_get(b, 2);
-    for (int i = 0; i < max_sub; i++) {
-        if (profile[i])
-            bits_get(b, 88);
-        if (level[i])
-            bits_get(b, 8);
-    }
+static void hevc_tiles(const HevcSps* sps, const HevcPps* pps, VaPicParamHevc* e) {
+    const u32 side = 1u << (sps->log2_min_cb + sps->diff_cb);
+    const u32 wide = (sps->w + side - 1) / side, high = (sps->h + side - 1) / side;
+    e->num_tile_columns_minus1 = (u8)(pps->cols - 1);
+    e->num_tile_rows_minus1    = (u8)(pps->rows - 1);
+    for (u32 i = 0; i + 1 < pps->cols && i < 19; i++)
+        e->column_width_minus1[i] =
+            (u16)((pps->uniform ? (i + 1) * wide / pps->cols - i * wide / pps->cols
+                                : pps->col_w[i]) -
+                  1);
+    for (u32 i = 0; i + 1 < pps->rows && i < 21; i++)
+        e->row_height_minus1[i] =
+            (u16)((pps->uniform ? (i + 1) * high / pps->rows - i * high / pps->rows
+                                : pps->row_h[i]) -
+                  1);
 }
 
 /**
- * Read an HEVC sequence parameter set.
+ * Fill what the VA picture parameters take from the sequence.
+ * @param s (const HevcSps*)
+ * @param e (VaPicParamHevc*)
+ * @return (void)
+ */
+static void hevc_sequence(const HevcSps* s, VaPicParamHevc* e) {
+    e->pic_width_in_luma_samples                                 = (u16)s->w;
+    e->pic_height_in_luma_samples                                = (u16)s->h;
+    e->pic_fields.bits.chroma_format_idc                         = 1;
+    e->pic_fields.bits.pcm_enabled_flag                          = s->pcm;
+    e->pic_fields.bits.scaling_list_enabled_flag                 = s->scaled;
+    e->pic_fields.bits.amp_enabled_flag                          = s->amp;
+    e->pic_fields.bits.strong_intra_smoothing_enabled_flag       = s->smoothing;
+    e->pic_fields.bits.pcm_loop_filter_disabled_flag             = s->pcm_unfiltered;
+    e->sps_max_dec_pic_buffering_minus1                          = s->dpb;
+    e->bit_depth_luma_minus8                                     = s->depth;
+    e->bit_depth_chroma_minus8                                   = s->depth;
+    e->pcm_sample_bit_depth_luma_minus1                          = s->pcm_luma;
+    e->pcm_sample_bit_depth_chroma_minus1                        = s->pcm_chroma;
+    e->log2_min_luma_coding_block_size_minus3                    = (u8)(s->log2_min_cb - 3);
+    e->log2_diff_max_min_luma_coding_block_size                  = s->diff_cb;
+    e->log2_min_transform_block_size_minus2                      = (u8)(s->log2_min_tb - 2);
+    e->log2_diff_max_min_transform_block_size                    = s->diff_tb;
+    e->log2_min_pcm_luma_coding_block_size_minus3                = s->pcm ? s->log2_min_pcm - 3 : 0;
+    e->log2_diff_max_min_pcm_luma_coding_block_size              = s->diff_pcm;
+    e->max_transform_hierarchy_depth_intra                       = s->hier_intra;
+    e->max_transform_hierarchy_depth_inter                       = s->hier_inter;
+    e->slice_parsing_fields.bits.long_term_ref_pics_present_flag = s->long_present;
+    e->slice_parsing_fields.bits.sps_temporal_mvp_enabled_flag   = s->tmvp;
+    e->slice_parsing_fields.bits.sample_adaptive_offset_enabled_flag = s->sao;
+    e->log2_max_pic_order_cnt_lsb_minus4                             = (u8)(s->log2_poc - 4);
+    e->num_short_term_ref_pic_sets                                   = s->nsets;
+    e->num_long_term_ref_pic_sps                                     = s->nlong;
+}
+
+/**
+ * Fill what the VA picture parameters take from the picture parameter set.
+ * @param p (const HevcPps*)
+ * @param e (VaPicParamHevc*)
+ * @return (void)
+ */
+static void hevc_picture(const HevcPps* p, VaPicParamHevc* e) {
+    e->pic_fields.bits.transform_skip_enabled_flag                           = p->transform_skip;
+    e->pic_fields.bits.sign_data_hiding_enabled_flag                         = p->sign_hiding;
+    e->pic_fields.bits.constrained_intra_pred_flag                           = p->constrained;
+    e->pic_fields.bits.cu_qp_delta_enabled_flag                              = p->cu_qp;
+    e->pic_fields.bits.weighted_pred_flag                                    = p->weighted;
+    e->pic_fields.bits.weighted_bipred_flag                                  = p->bipred;
+    e->pic_fields.bits.transquant_bypass_enabled_flag                        = p->bypass;
+    e->pic_fields.bits.tiles_enabled_flag                                    = p->tiles;
+    e->pic_fields.bits.entropy_coding_sync_enabled_flag                      = p->entropy;
+    e->pic_fields.bits.pps_loop_filter_across_slices_enabled_flag            = p->slices_filtered;
+    e->pic_fields.bits.loop_filter_across_tiles_enabled_flag                 = p->tiles_filtered;
+    e->init_qp_minus26                                                       = p->qp;
+    e->diff_cu_qp_delta_depth                                                = p->cu_qp_depth;
+    e->pps_cb_qp_offset                                                      = p->cb;
+    e->pps_cr_qp_offset                                                      = p->cr;
+    e->log2_parallel_merge_level_minus2                                      = p->merge_level;
+    e->slice_parsing_fields.bits.lists_modification_present_flag             = p->list_mods;
+    e->slice_parsing_fields.bits.cabac_init_present_flag                     = p->cabac_init;
+    e->slice_parsing_fields.bits.output_flag_present_flag                    = p->output_flag;
+    e->slice_parsing_fields.bits.dependent_slice_segments_enabled_flag       = p->dependent;
+    e->slice_parsing_fields.bits.pps_slice_chroma_qp_offsets_present_flag    = p->chroma_offsets;
+    e->slice_parsing_fields.bits.deblocking_filter_override_enabled_flag     = p->deblock_override;
+    e->slice_parsing_fields.bits.pps_disable_deblocking_filter_flag          = p->deblock_off;
+    e->slice_parsing_fields.bits.slice_segment_header_extension_present_flag = p->extension;
+    e->num_ref_idx_l0_default_active_minus1                                  = (u8)(p->refs[0] - 1);
+    e->num_ref_idx_l1_default_active_minus1                                  = (u8)(p->refs[1] - 1);
+    e->pps_beta_offset_div2                                                  = p->beta;
+    e->pps_tc_offset_div2                                                    = p->tc;
+    e->num_extra_slice_header_bits                                           = p->extra_bits;
+}
+
+/**
+ * Fill the VA picture parameters of the picture that begins.
+ * @param v (const SoftVideo*)
+ * @param current (const HevcPic*)
+ * @param e (VaPicParamHevc*)
+ * @return (void)
+ */
+static void hevc_fill(const SoftVideo* v, const HevcPic* current, VaPicParamHevc* e) {
+    const Hevc* h      = v->hevc;
+    const HevcPps* pps = &h->sets.pps[h->head.pps_id];
+    const HevcSps* sps = &h->sets.sps[pps->sps_id];
+    const u8 nut       = h->head.nut;
+    memset(e, 0, sizeof *e);
+    hevc_sequence(sps, e);
+    hevc_picture(pps, e);
+    hevc_tiles(sps, pps, e);
+    e->CurrPic = (VaPicHevc){.picture_id = current->surface, .pic_order_cnt = current->poc};
+    for (int i = 0; i < 15; i++)
+        e->ReferenceFrames[i] = i < h->dpb.n ? (VaPicHevc){.picture_id    = h->dpb.pic[i].surface,
+                                                           .pic_order_cnt = h->dpb.pic[i].poc,
+                                                           .flags         = h->dpb.pic[i].flags}
+                                             : (VaPicHevc){.picture_id = VA_INVALID, .flags = 1};
+    e->slice_parsing_fields.bits.RapPicFlag   = nut >= 16 && nut <= 23;
+    e->slice_parsing_fields.bits.IdrPicFlag   = nut == 19 || nut == 20;
+    e->slice_parsing_fields.bits.IntraPicFlag = nut >= 16 && nut <= 23;
+    e->st_rps_bits                            = h->head.set_bits;
+}
+
+/**
+ * Describe one slice segment to VA-API.
+ * @param v (const SoftVideo*)
+ * @param size (u32) bytes of the NAL unit
+ * @param last (bool) of its picture
+ * @param sl (VaSliceHevc*)
+ * @return (void)
+ */
+static void hevc_va_slice(const SoftVideo* v, u32 size, bool last, VaSliceHevc* sl) {
+    const HevcSlice* s = &v->hevc->slice;
+    *sl                = (VaSliceHevc){.slice_data_size                = size,
+                                       .slice_data_byte_offset         = s->header_bytes,
+                                       .slice_segment_address          = s->address,
+                                       .collocated_ref_idx             = s->collocated,
+                                       .num_ref_idx_l0_active_minus1   = (u8)(s->active[0] - 1),
+                                       .num_ref_idx_l1_active_minus1   = (u8)(s->active[1] - 1),
+                                       .slice_qp_delta                 = s->qp_delta,
+                                       .slice_cb_qp_offset             = s->cb,
+                                       .slice_cr_qp_offset             = s->cr,
+                                       .slice_beta_offset_div2         = s->beta,
+                                       .slice_tc_offset_div2           = s->tc,
+                                       .luma_log2_weight_denom         = s->luma_denom,
+                                       .delta_chroma_log2_weight_denom = s->chroma_denom,
+                                       .five_minus_max_num_merge_cand  = s->merge_left};
+    hevc_ref_lists(&v->hevc->dpb, s, sl->RefPicList);
+    sl->LongSliceFlags.fields.LastSliceOfPic                               = last;
+    sl->LongSliceFlags.fields.dependent_slice_segment_flag                 = s->dependent;
+    sl->LongSliceFlags.fields.slice_type                                   = s->type;
+    sl->LongSliceFlags.fields.color_plane_id                               = s->color;
+    sl->LongSliceFlags.fields.slice_sao_luma_flag                          = s->sao_luma;
+    sl->LongSliceFlags.fields.slice_sao_chroma_flag                        = s->sao_chroma;
+    sl->LongSliceFlags.fields.mvd_l1_zero_flag                             = s->mvd_l1_zero;
+    sl->LongSliceFlags.fields.cabac_init_flag                              = s->cabac_init;
+    sl->LongSliceFlags.fields.slice_temporal_mvp_enabled_flag              = s->tmvp;
+    sl->LongSliceFlags.fields.slice_deblocking_filter_disabled_flag        = s->deblock_off;
+    sl->LongSliceFlags.fields.collocated_from_l0_flag                      = s->collocated_l0;
+    sl->LongSliceFlags.fields.slice_loop_filter_across_slices_enabled_flag = s->filtered;
+    memcpy(sl->delta_luma_weight_l0, s->weights[0].luma, sizeof s->weights[0].luma);
+    memcpy(sl->luma_offset_l0, s->weights[0].luma_offset, sizeof s->weights[0].luma_offset);
+    memcpy(sl->delta_chroma_weight_l0, s->weights[0].chroma, sizeof s->weights[0].chroma);
+    memcpy(sl->ChromaOffsetL0, s->weights[0].chroma_offset, sizeof s->weights[0].chroma_offset);
+    memcpy(sl->delta_luma_weight_l1, s->weights[1].luma, sizeof s->weights[1].luma);
+    memcpy(sl->luma_offset_l1, s->weights[1].luma_offset, sizeof s->weights[1].luma_offset);
+    memcpy(sl->delta_chroma_weight_l1, s->weights[1].chroma, sizeof s->weights[1].chroma);
+    memcpy(sl->ChromaOffsetL1, s->weights[1].chroma_offset, sizeof s->weights[1].chroma_offset);
+}
+
+/**
+ * Make the VA buffers of a picture and of its slices.
  * @param v (SoftVideo*)
+ * @param slices (const Slices*)
+ * @param current (const HevcPic*)
+ * @param bufs (VaBufs*)
  * @return (bool)
  */
-static bool parse_hevc_sps(SoftVideo* v) {
-    Buf raw = {0};
-    h264_unescape(str_n((char*)v->sps + 2, v->sps_n > 2 ? v->sps_n - 2 : 0), &raw);
-    if (raw.n < 8) {
-        buf_free(&raw);
+static bool hevc_buffers(SoftVideo* v, const Slices* slices, const HevcPic* current, VaBufs* bufs) {
+    Hevc* h            = v->hevc;
+    const HevcPps* pps = &h->sets.pps[h->head.pps_id];
+    VaPicParamHevc e;
+    VaIqHevc iq = {0};
+    hevc_fill(v, current, &e);
+    memcpy(&iq, pps->scaled ? &pps->lists : &h->sets.sps[pps->sps_id].lists, sizeof(HevcLists));
+    if (!va_add(v, VA_PIC_PARAM, &e, sizeof e, bufs) ||
+        !va_add(v, VA_IQ_MATRIX, &iq, sizeof iq, bufs))
         return false;
+    for (size_t i = 0; i < slices->n; i++) {
+        const Str nal = slices->p[i];
+        VaSliceHevc sl;
+        if (!hevc_slice(nal, &h->sets, &h->slice) || h->slice.pps_id != h->head.pps_id)
+            return false;
+        hevc_va_slice(v, (u32)nal.n, i + 1 == slices->n, &sl);
+        if (!va_add(v, VA_SLICE_PARAM, &sl, sizeof sl, bufs) ||
+            !va_add(v, VA_SLICE_DATA, nal.p, nal.n, bufs))
+            return false;
     }
-    Bits b = {(const u8*)raw.p, raw.n, 0};
-    bits_get(&b, 4);
-    const int max_sub = (int)bits_get(&b, 3);
-    bits_get(&b, 1);
-    skip_ptl(&b, max_sub);
-    bits_ue(&b);
-    const u32 chroma = bits_ue(&b);
-    if (chroma == 3)
-        bits_get(&b, 1);
-    const u32 w = bits_ue(&b), h = bits_ue(&b);
-    if (bits_get(&b, 1)) {
-        bits_ue(&b);
-        bits_ue(&b);
-        bits_ue(&b);
-        bits_ue(&b);
-    }
-    const u32 depth_l = bits_ue(&b), depth_c = bits_ue(&b);
-    const u32 log2_poc = bits_ue(&b) + 4;
-    const u32 sub      = bits_get(&b, 1);
-    for (u32 i = sub ? 0 : (u32)max_sub; i <= (u32)max_sub; i++) {
-        bits_ue(&b);
-        bits_ue(&b);
-        bits_ue(&b);
-    }
-    const u32 min_cb  = bits_ue(&b) + 3;
-    const u32 diff_cb = bits_ue(&b);
-    const u32 min_tb  = bits_ue(&b) + 2;
-    const u32 diff_tb = bits_ue(&b);
-    const u32 hier_i = bits_ue(&b), hier_p = bits_ue(&b);
-    u32 scaling = 0;
-    if (bits_get(&b, 1) && bits_get(&b, 1))
-        scaling = 1;
-    const u32 amp = bits_get(&b, 1), sao = bits_get(&b, 1);
-    u32 pcm = bits_get(&b, 1), pcm_l = 0, pcm_c = 0, pcm_min = 0, pcm_diff = 0, pcm_lf = 0;
-    if (pcm) {
-        pcm_l    = bits_get(&b, 4);
-        pcm_c    = bits_get(&b, 4);
-        pcm_min  = bits_ue(&b);
-        pcm_diff = bits_ue(&b);
-        pcm_lf   = bits_get(&b, 1);
-    }
-    buf_free(&raw);
-    if (w < 16 || h < 16 || w > 8192 || h > 8192)
-        return false;
-    v->w = (int)w;
-    v->h = (int)h;
-    memset(&v->ep, 0, sizeof v->ep);
-    v->ep.pic_width_in_luma_samples                                     = (u16)w;
-    v->ep.pic_height_in_luma_samples                                    = (u16)h;
-    v->ep.pic_fields.bits.chroma_format_idc                             = chroma;
-    v->ep.pic_fields.bits.amp_enabled_flag                              = amp;
-    v->ep.pic_fields.bits.scaling_list_enabled_flag                     = scaling;
-    v->ep.pic_fields.bits.pcm_enabled_flag                              = pcm;
-    v->ep.slice_parsing_fields.bits.sample_adaptive_offset_enabled_flag = sao;
-    v->ep.pic_fields.bits.pcm_loop_filter_disabled_flag                 = pcm_lf;
-    v->ep.bit_depth_luma_minus8                                         = (u8)depth_l;
-    v->ep.bit_depth_chroma_minus8                                       = (u8)depth_c;
-    v->ep.log2_max_pic_order_cnt_lsb_minus4                             = (u8)(log2_poc - 4);
-    v->ep.log2_min_luma_coding_block_size_minus3                        = (u8)(min_cb - 3);
-    v->ep.log2_diff_max_min_luma_coding_block_size                      = (u8)diff_cb;
-    v->ep.log2_min_transform_block_size_minus2                          = (u8)(min_tb - 2);
-    v->ep.log2_diff_max_min_transform_block_size                        = (u8)diff_tb;
-    v->ep.max_transform_hierarchy_depth_intra                           = (u8)hier_i;
-    v->ep.max_transform_hierarchy_depth_inter                           = (u8)hier_p;
-    v->ep.pcm_sample_bit_depth_luma_minus1                              = (u8)pcm_l;
-    v->ep.pcm_sample_bit_depth_chroma_minus1                            = (u8)pcm_c;
-    v->ep.log2_min_pcm_luma_coding_block_size_minus3                    = (u8)pcm_min;
-    v->ep.log2_diff_max_min_pcm_luma_coding_block_size                  = (u8)pcm_diff;
-    v->ep.sps_max_dec_pic_buffering_minus1                              = 5;
-    memset(&v->eiq, 16, sizeof v->eiq);
-    memset(v->eiq.va_reserved, 0, sizeof v->eiq.va_reserved);
     return true;
 }
 
 /**
- * Read an HEVC picture parameter set.
- * @param v (SoftVideo*)
- * @return (bool)
- */
-static bool parse_hevc_pps(SoftVideo* v) {
-    Buf raw = {0};
-    h264_unescape(str_n((char*)v->pps + 2, v->pps_n > 2 ? v->pps_n - 2 : 0), &raw);
-    if (raw.n < 2) {
-        buf_free(&raw);
-        return false;
-    }
-    Bits b = {(const u8*)raw.p, raw.n, 0};
-    bits_ue(&b);
-    bits_ue(&b);
-    v->ep.slice_parsing_fields.bits.dependent_slice_segments_enabled_flag = bits_get(&b, 1);
-    v->ep.slice_parsing_fields.bits.output_flag_present_flag              = bits_get(&b, 1);
-    v->ep.num_extra_slice_header_bits                                     = (u8)bits_get(&b, 3);
-    v->ep.pic_fields.bits.sign_data_hiding_enabled_flag                   = bits_get(&b, 1);
-    v->ep.slice_parsing_fields.bits.cabac_init_present_flag               = bits_get(&b, 1);
-    v->ep.num_ref_idx_l0_default_active_minus1                            = (u8)bits_ue(&b);
-    v->ep.num_ref_idx_l1_default_active_minus1                            = (u8)bits_ue(&b);
-    v->ep.init_qp_minus26                                                 = (i8)bits_se(&b);
-    v->ep.pic_fields.bits.constrained_intra_pred_flag                     = bits_get(&b, 1);
-    v->ep.pic_fields.bits.transform_skip_enabled_flag                     = bits_get(&b, 1);
-    if (bits_get(&b, 1)) {
-        v->ep.pic_fields.bits.cu_qp_delta_enabled_flag = 1;
-        v->ep.diff_cu_qp_delta_depth                   = (u8)bits_ue(&b);
-    }
-    v->ep.pps_cb_qp_offset                                                   = (i8)bits_se(&b);
-    v->ep.pps_cr_qp_offset                                                   = (i8)bits_se(&b);
-    v->ep.slice_parsing_fields.bits.pps_slice_chroma_qp_offsets_present_flag = bits_get(&b, 1);
-    v->ep.pic_fields.bits.weighted_pred_flag                                 = bits_get(&b, 1);
-    v->ep.pic_fields.bits.weighted_bipred_flag                               = bits_get(&b, 1);
-    v->ep.pic_fields.bits.transquant_bypass_enabled_flag                     = bits_get(&b, 1);
-    v->ep.pic_fields.bits.tiles_enabled_flag                                 = bits_get(&b, 1);
-    v->ep.pic_fields.bits.entropy_coding_sync_enabled_flag                   = bits_get(&b, 1);
-    buf_free(&raw);
-    return true;
-}
-
-/**
- * Collect HEVC parameter sets and slice NALs from a packet.
+ * Keep a packet's parameter sets and gather its slices.
  * @param v (SoftVideo*)
  * @param p (const MediaPacket*)
- * @param payload (Buf*)
- * @return (int) the last slice NAL type, or -1
+ * @param slices (Slices*)
+ * @return (void)
  */
-static int gather_hevc(SoftVideo* v, const MediaPacket* p, Buf* payload) {
+static void hevc_gather(SoftVideo* v, const MediaPacket* p, Slices* slices) {
     Str data = str_n(p->data, p->n), nal;
-    int nut  = -1;
     for (size_t at = 0; media_next_nal(data, &at, v->nal_len, &nal);) {
-        const int type = nal.n > 1 ? (u8)nal.p[0] >> 1 & 63 : 0;
-        if (type == 33 && nal.n <= sizeof v->sps) {
-            memcpy(v->sps, nal.p, nal.n);
-            v->sps_n = nal.n;
-        } else if (type == 34 && nal.n <= sizeof v->pps) {
-            memcpy(v->pps, nal.p, nal.n);
-            v->pps_n = nal.n;
-        } else if (type < 32) {
-            media_put_annexb(payload, nal);
-            nut = type;
-        }
+        if (nal.n < 3 || (nal.p[0] & 1) || (u8)nal.p[1] >> 3)
+            continue;
+        const int type = (u8)nal.p[0] >> 1 & 63;
+        if (type < 22 && (type < 10 || type >= 16))
+            vec_push(slices, nal);
+        else if (type == 36 || type == 37)
+            v->hevc->dpb.running = false;
+        else
+            hevc_params(&v->hevc->sets, nal);
     }
-    return nut;
 }
 
 /**
- * Decode an HEVC packet.
+ * Take a sequence's size and depth, remaking the VA context if needed.
+ * @param v (SoftVideo*)
+ * @param sps (const HevcSps*)
+ * @return (bool)
+ */
+static bool hevc_shape(SoftVideo* v, const HevcSps* sps) {
+    const bool deep = sps->depth > 0;
+    if (v->va && (v->w != (int)sps->w || v->h != (int)sps->h || v->deep != deep)) {
+        va_end(v);
+        v->hevc->dpb.n       = 0;
+        v->hevc->dpb.running = false;
+    }
+    v->w      = (int)sps->w;
+    v->h      = (int)sps->h;
+    v->deep   = deep;
+    v->crop_x = (int)sps->crop[0];
+    v->crop_y = (int)sps->crop[2];
+    v->out_w  = (int)(sps->w - sps->crop[0] - sps->crop[1]);
+    v->out_h  = (int)(sps->h - sps->crop[2] - sps->crop[3]);
+    if (v->va || va_begin(v, deep ? VA_PROFILE_HEVC_10 : VA_PROFILE_HEVC))
+        return true;
+    va_end(v);
+    return false;
+}
+
+/**
+ * Decode the picture whose slices were gathered.
+ * @param v (SoftVideo*)
+ * @param slices (const Slices*)
+ * @param p (const MediaPacket*)
+ * @param show (bool)
+ * @return (bool) false: there is no picture to show
+ */
+static bool hevc_one(SoftVideo* v, const Slices* slices, const MediaPacket* p, bool show) {
+    Hevc* h = v->hevc;
+    if (!slices->n || !hevc_slice(slices->p[0], &h->sets, &h->head) || !h->head.first)
+        return false;
+    const HevcSps* sps = &h->sets.sps[h->sets.pps[h->head.pps_id].sps_id];
+    HevcPic current;
+    if (!hevc_shape(v, sps) || !hevc_start(&h->dpb, sps, &h->head, &current))
+        return false;
+    const int si = take_surface(v);
+    if (si < 0)
+        return false;
+    current.surface = v->surfaces[si];
+    h->slice        = h->head;
+    VaBufs bufs     = {0};
+    const bool made = hevc_buffers(v, slices, &current, &bufs);
+    const bool ok   = va_finish(v, current.surface, made, &bufs, show && h->head.output, p);
+    if (ok)
+        hevc_keep(&h->dpb, &h->head, &current);
+    v->used &= ~(1 << si);
+    return ok && (!show || h->head.output);
+}
+
+/**
+ * Decode an HEVC packet, one picture of any number of slice segments.
  * @param v (SoftVideo*)
  * @param p (const MediaPacket*)
  * @param show (bool)
  * @return (bool)
  */
 static bool hevc_decode(SoftVideo* v, const MediaPacket* p, bool show) {
-    if (p->key && v->fmt->config.n)
-        take_hvcc(v, buf_str(&v->fmt->config));
-    if (!v->sps_n || !parse_hevc_sps(v) || !parse_hevc_pps(v))
-        return false;
-    if (!v->va && !va_begin(v, VA_PROFILE_HEVC))
-        return false;
-    Buf payload   = {0};
-    const int nut = gather_hevc(v, p, &payload);
-    if (!payload.n) {
-        buf_free(&payload);
-        return false;
-    }
-    const int si = take_surface(v);
-    if (si < 0) {
-        buf_free(&payload);
-        return false;
-    }
-    const bool idr = nut >= 16 && nut <= 21;
-    if (idr)
-        v->nrefs = 0;
-    v->ep.CurrPic.picture_id                     = v->surfaces[si];
-    v->ep.CurrPic.pic_order_cnt                  = ++v->last_poc;
-    v->ep.slice_parsing_fields.bits.IdrPicFlag   = nut == 19 || nut == 20;
-    v->ep.slice_parsing_fields.bits.RapPicFlag   = idr;
-    v->ep.slice_parsing_fields.bits.IntraPicFlag = nut >= 16;
-    for (int i = 0; i < 15; i++)
-        v->ep.ReferenceFrames[i] = i < v->nrefs ? (VaPicHevc){.picture_id    = v->refs[i].surface,
-                                                              .pic_order_cnt = v->refs[i].poc,
-                                                              .flags         = VA_HEVC_RPS}
-                                                : (VaPicHevc){.picture_id = VA_INVALID, .flags = 1};
-    VaSliceHevc sl = {.slice_data_size = (u32)payload.n, .slice_data_byte_offset = 6};
-    sl.LongSliceFlags.fields.LastSliceOfPic = 1;
-    sl.LongSliceFlags.fields.slice_type     = nut >= 16 ? 2 : 1;
-    sl.collocated_ref_idx                   = 0xff;
-    memset(sl.RefPicList, 0xff, sizeof sl.RefPicList);
-    VaId bufs[4];
-    int n = 0;
-    bool ok =
-        !g_va.mk_buffer(g_va.dpy, v->context, VA_PIC_PARAM, sizeof v->ep, 1, &v->ep, &bufs[n++]) &&
-        !g_va.mk_buffer(g_va.dpy, v->context, VA_IQ_MATRIX, sizeof v->eiq, 1, &v->eiq,
-                        &bufs[n++]) &&
-        !g_va.mk_buffer(g_va.dpy, v->context, VA_SLICE_PARAM, sizeof sl, 1, &sl, &bufs[n++]) &&
-        !g_va.mk_buffer(g_va.dpy, v->context, VA_SLICE_DATA, (u32)payload.n, 1, payload.p,
-                        &bufs[n++]);
-    ok = ok && va_submit(v, v->surfaces[si], bufs, n, show, p);
-    if (ok) {
-        v->refs[v->nrefs++] = (Ref){.surface = v->surfaces[si], .poc = v->last_poc};
-        if (v->nrefs > 8)
-            memmove(v->refs, v->refs + 1, (size_t)--v->nrefs * sizeof *v->refs);
-    }
-    v->used &= ~(1 << si);
-    buf_free(&payload);
+    Slices slices = {0};
+    hevc_gather(v, p, &slices);
+    const bool ok = hevc_one(v, &slices, p, show);
+    vec_free(&slices);
     return ok;
 }
 
@@ -1653,6 +1751,7 @@ static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* 
                 return NULL;
             }
         } else if (f->codec == CODEC_HEVC) {
+            v->hevc = xcalloc(1, sizeof *v->hevc);
             take_hvcc(v, buf_str(&f->config));
         }
     }
@@ -1693,11 +1792,15 @@ static void video_size(void* dec, int w, int h) {
 }
 
 /**
- * MediaPlatform.video_wait.
+ * MediaPlatform.video_wait: what follows may be from somewhere else in the stream.
  * @param dec (void*)
  * @return (void)
  */
-static void video_wait(void* dec) { UNUSED(dec); }
+static void video_wait(void* dec) {
+    SoftVideo* v = dec;
+    if (v->hevc)
+        v->hevc->dpb.running = false;
+}
 
 /**
  * MediaPlatform.video_close.
@@ -1711,6 +1814,7 @@ static void video_close(void* dec) {
     va_end(v);
     decoder_video_close(v->soft);
     media_format_unref(v->fmt);
+    free(v->hevc);
     free(v);
 }
 
@@ -2079,6 +2183,7 @@ static void va_probe(void) {
         return;
     int n = g_va.max_profiles(g_va.dpy), profiles[64];
     g_va.profiles(g_va.dpy, profiles, &n);
+    bool main8 = false, main10 = false;
     for (int i = 0; i < n && i < 64; i++) {
         int m = g_va.max_entry(g_va.dpy), entries[16], vld = 0;
         g_va.entries(g_va.dpy, profiles[i], entries, &m);
@@ -2092,9 +2197,11 @@ static void va_probe(void) {
             g_va.slice[profiles[i]] = a.value;
         g_va.h264 |= profiles[i] == VA_PROFILE_H264_MAIN || profiles[i] == VA_PROFILE_H264_HIGH ||
                      profiles[i] == VA_PROFILE_H264_CB;
-        g_va.hevc |= profiles[i] == VA_PROFILE_HEVC;
+        main8 |= profiles[i] == VA_PROFILE_HEVC;
+        main10 |= profiles[i] == VA_PROFILE_HEVC_10;
         g_va.vp9 |= profiles[i] == VA_PROFILE_VP9;
     }
+    g_va.hevc = main8 && main10;
 }
 
 /**

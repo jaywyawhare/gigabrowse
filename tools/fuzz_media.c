@@ -2,6 +2,7 @@
 #if __has_include("media.h")
 #include "../src/media/demux.h"
 #include "../src/media/h264.h"
+#include "../src/media/hevc.h"
 #include "../tests/media/make.h"
 
 enum { PACKETS = 3000, SOUND_CAP = 8192, REAL_MAX = 60000 };
@@ -213,6 +214,33 @@ static void run_hls(Str in) {
 }
 
 /**
+ * Read a stream of HEVC units as the decoder reads them.
+ * @param in (Str)
+ * @return (void)
+ */
+static void run_hevc(Str in) {
+    static HevcSets sets;
+    static HevcDpb dpb;
+    static HevcSlice slice;
+    memset(&sets, 0, sizeof sets);
+    memset(&dpb, 0, sizeof dpb);
+    memset(&slice, 0, sizeof slice);
+    for (size_t at = 0; at + 2 <= in.n;) {
+        const size_t n = (size_t)(u8)in.p[at] << 8 | (u8)in.p[at + 1];
+        const Str nal  = str_sub(in, at + 2, MIN(in.n, at + 2 + n));
+        at += 2 + n;
+        HevcPic current = {0};
+        u8 list[2][HEVC_REFS];
+        hevc_params(&sets, nal);
+        if (!hevc_slice(nal, &sets, &slice) ||
+            !hevc_start(&dpb, &sets.sps[sets.pps[slice.pps_id].sps_id], &slice, &current))
+            continue;
+        hevc_ref_lists(&dpb, &slice, list);
+        hevc_keep(&dpb, &slice, &current);
+    }
+}
+
+/**
  * Read what the headers of codecs say, and MIME types.
  * @param in (Str)
  * @return (void)
@@ -229,6 +257,7 @@ static void run_codec(Str in) {
     if (in.n)
         h264_size(in, &a, &b);
     annexb_to_lengths(in, &out);
+    run_hevc(in);
     if (in.n >= 7 && adts_parse((const u8*)in.p, &adts) && adts.size < adts.header)
         panic("a frame of %d bytes", adts.size);
     if (in.n >= 4 && mp3_parse((const u8*)in.p, &mp3) && (mp3.size <= 0 || mp3.rate <= 0))
