@@ -442,8 +442,12 @@ typedef struct SoftVideo {
     VaPicParamHevc ep;
     VaIqHevc eiq;
     VaPicVp9 vp;
+    VaSliceVp9 vs;
     VaId vp_ref[8];
-    int last_poc;
+    int last_poc, vp9_show;
+    u8 qp, qy, qu, qv;
+    i16 seg_q[8];
+    bool seg_abs, seg_q_on[8];
 } SoftVideo;
 
 typedef struct FlacHead {
@@ -823,10 +827,10 @@ static void dpb_trim(SoftVideo* v) {
  * @return (bool)
  */
 static bool va_paint(SoftVideo* v, VaId surface, VaId* bufs, int n, bool show, f64 pts, f64 dur) {
-    const int e1 = g_va.begin(g_va.dpy, v->context, surface);
-    const int e2 = e1 ? e1 : g_va.render(g_va.dpy, v->context, bufs, n);
-    const int e3 = e2 ? e2 : g_va.end(g_va.dpy, v->context);
-    int e4 = e3 ? e3 : g_va.sync(g_va.dpy, surface);
+    const int e1 = n ? g_va.begin(g_va.dpy, v->context, surface) : 0;
+    const int e2 = e1 || !n ? e1 : g_va.render(g_va.dpy, v->context, bufs, n);
+    const int e3 = e2 || !n ? e2 : g_va.end(g_va.dpy, v->context);
+    int e4       = e3 || !n ? e3 : g_va.sync(g_va.dpy, surface);
     for (int t = 0; e4 && t < 50; t++) {
         usleep(1000);
         e4 = g_va.sync(g_va.dpy, surface);
@@ -1102,17 +1106,15 @@ static bool h264_long(SoftVideo* v, const MediaPacket* p, bool show) {
 }
 
 /**
- * Read a VP9 colour config and picture size.
+ * Read a VP9 colour config.
  * @param b (Bits*)
  * @param profile (u32)
- * @param w (u32*)
- * @param h (u32*)
  * @param sx (u32*)
  * @param sy (u32*)
  * @param depth (u32*)
- * @return (bool)
+ * @return (void)
  */
-static bool vp9_color(Bits* b, u32 profile, u32* w, u32* h, u32* sx, u32* sy, u32* depth) {
+static void vp9_color(Bits* b, u32 profile, u32* sx, u32* sy, u32* depth) {
     *depth = 8;
     if (profile >= 2)
         *depth = bits_get(b, 1) ? 12 : 10;
@@ -1130,24 +1132,43 @@ static bool vp9_color(Bits* b, u32 profile, u32* w, u32* h, u32* sx, u32* sy, u3
         if (profile == 1 || profile == 3)
             bits_get(b, 1);
     }
+}
+
+/**
+ * Read a VP9 frame size and optional render size.
+ * @param b (Bits*)
+ * @param w (u32*)
+ * @param h (u32*)
+ * @return (void)
+ */
+static void vp9_size(Bits* b, u32* w, u32* h) {
     *w = bits_get(b, 16) + 1;
     *h = bits_get(b, 16) + 1;
     if (bits_get(b, 1)) {
         bits_get(b, 16);
         bits_get(b, 16);
     }
-    return *w > 0 && *h > 0;
 }
 
 /**
- * Skip a VP9 signed delta if it is present.
+ * Read a VP9 signed value of n bits, or 0 when it is absent.
  * @param b (Bits*)
- * @return (void)
+ * @param n (int)
+ * @return (i32)
  */
-static void vp9_delta(Bits* b) {
-    if (bits_get(b, 1))
-        bits_get(b, 5);
+static i32 vp9_s(Bits* b, int n) {
+    if (!bits_get(b, 1))
+        return 0;
+    const i32 v = (i32)bits_get(b, n);
+    return bits_get(b, 1) ? -v : v;
 }
+
+/**
+ * Clamp a VP9 quantizer index to 0..255.
+ * @param q (i32)
+ * @return (u8)
+ */
+static u8 vp9_qi(i32 q) { return (u8)(q < 0 ? 0 : q > 255 ? 255 : q); }
 
 /**
  * Skip VP9 segmentation data.
@@ -1169,12 +1190,20 @@ static void vp9_seg(SoftVideo* v, Bits* b) {
     }
     if (!bits_get(b, 1))
         return;
-    bits_get(b, 1);
+    v->seg_abs = bits_get(b, 1);
     static const int bits[] = {8, 6, 2, 0};
     for (int i = 0; i < 8; i++)
-        for (int j = 0; j < 4; j++)
-            if (bits_get(b, 1) && bits[j])
-                bits_get(b, bits[j] + (j < 2));
+        for (int j = 0; j < 4; j++) {
+            const bool on = bits_get(b, 1);
+            if (j == 0)
+                v->seg_q_on[i] = on;
+            if (!on || !bits[j])
+                continue;
+            const i32 mag = (i32)bits_get(b, bits[j]);
+            const i32 val = j < 2 && bits_get(b, 1) ? -mag : mag;
+            if (j == 0)
+                v->seg_q[i] = (i16)val;
+        }
 }
 
 /**
@@ -1185,10 +1214,10 @@ static void vp9_seg(SoftVideo* v, Bits* b) {
  * @return (void)
  */
 static void vp9_tail(SoftVideo* v, Bits* b, u32 err) {
-    if (!err)
-        v->vp.pic_fields.bits.frame_context_idx = bits_get(b, 2);
-    v->vp.filter_level    = (u8)bits_get(b, 6);
-    v->vp.sharpness_level = (u8)bits_get(b, 3);
+    UNUSED(err);
+    v->vp.pic_fields.bits.frame_context_idx = bits_get(b, 2);
+    v->vp.filter_level                      = (u8)bits_get(b, 6);
+    v->vp.sharpness_level                   = (u8)bits_get(b, 3);
     if (bits_get(b, 1) && bits_get(b, 1)) {
         for (int i = 0; i < 4; i++)
             if (bits_get(b, 1))
@@ -1197,15 +1226,18 @@ static void vp9_tail(SoftVideo* v, Bits* b, u32 err) {
             if (bits_get(b, 1))
                 bits_get(b, 7);
     }
-    const u32 q = bits_get(b, 8);
-    vp9_delta(b);
-    vp9_delta(b);
-    vp9_delta(b);
-    v->vp.pic_fields.bits.lossless_flag = q == 0;
+    const u32 q  = bits_get(b, 8);
+    const i32 dy = vp9_s(b, 4), du = vp9_s(b, 4), dv = vp9_s(b, 4);
+    v->qp                                      = (u8)q;
+    v->qy                                      = vp9_qi((i32)q + dy);
+    v->qu                                      = vp9_qi((i32)q + du);
+    v->qv                                      = vp9_qi((i32)q + dv);
+    v->vp.pic_fields.bits.lossless_flag        = q == 0 && dy == 0 && du == 0 && dv == 0;
+    memset(v->seg_q_on, 0, sizeof v->seg_q_on);
     v->vp.pic_fields.bits.segmentation_enabled = bits_get(b, 1);
     if (v->vp.pic_fields.bits.segmentation_enabled)
         vp9_seg(v, b);
-    const u32 sb   = ((u32)v->w + 63) / 64;
+    const u32 sb = ((u32)v->w + 63) / 64;
     u32 min = 0, max = 1, cols = 0, rows = 0;
     while ((64u << min) < sb)
         min++;
@@ -1217,9 +1249,9 @@ static void vp9_tail(SoftVideo* v, Bits* b, u32 err) {
         cols++;
     if (bits_get(b, 1))
         rows = 1 + bits_get(b, 1);
-    v->vp.log2_tile_columns = (u8)cols;
-    v->vp.log2_tile_rows    = (u8)rows;
-    v->vp.first_partition_size  = (u16)bits_get(b, 16);
+    v->vp.log2_tile_columns            = (u8)cols;
+    v->vp.log2_tile_rows               = (u8)rows;
+    v->vp.first_partition_size         = (u16)bits_get(b, 16);
     v->vp.frame_header_length_in_bytes = (u8)((b->at + 7) / 8);
 }
 
@@ -1230,7 +1262,7 @@ static void vp9_tail(SoftVideo* v, Bits* b, u32 err) {
  * @return (bool)
  */
 static bool parse_vp9(SoftVideo* v, Str data) {
-    if (data.n < 3)
+    if (data.n < 1)
         return false;
     Bits b = {(const u8*)data.p, data.n, 0};
     if (bits_get(&b, 2) != 2)
@@ -1238,28 +1270,34 @@ static bool parse_vp9(SoftVideo* v, Str data) {
     const u32 profile = bits_get(&b, 1) | bits_get(&b, 1) << 1;
     if (profile == 3)
         bits_get(&b, 1);
-    if (bits_get(&b, 1))
-        return false;
+    v->vp9_show = -1;
+    if (bits_get(&b, 1)) {
+        v->vp9_show = (int)bits_get(&b, 3);
+        return true;
+    }
     memset(&v->vp, 0, sizeof v->vp);
-    const u32 key = !bits_get(&b, 1);
+    const u32 key  = !bits_get(&b, 1);
     const u32 show = bits_get(&b, 1);
     const u32 err  = bits_get(&b, 1);
-    u32 w = v->fmt->w, h = v->fmt->h, intra = 0, refresh = 0xff;
+    u32 w = v->fmt->w, h = v->fmt->h, intra = 0, refresh = 0xff, reset = 0;
     u32 sx = 1, sy = 1, depth = 8;
     if (key) {
-        if (bits_get(&b, 24) != 0x498342 || !vp9_color(&b, profile, &w, &h, &sx, &sy, &depth))
+        if (bits_get(&b, 24) != 0x498342)
             return false;
+        vp9_color(&b, profile, &sx, &sy, &depth);
+        vp9_size(&b, &w, &h);
         refresh = 0xff;
     } else {
         intra = show ? 0 : bits_get(&b, 1);
         if (!err)
-            bits_get(&b, 2);
+            reset = bits_get(&b, 2);
         if (intra) {
             if (bits_get(&b, 24) != 0x498342)
                 return false;
+            if (profile > 0)
+                vp9_color(&b, profile, &sx, &sy, &depth);
             refresh = bits_get(&b, 8);
-            if (!vp9_color(&b, profile, &w, &h, &sx, &sy, &depth))
-                return false;
+            vp9_size(&b, &w, &h);
         } else {
             refresh = bits_get(&b, 8);
             u32 refs[3], bias[3];
@@ -1273,8 +1311,10 @@ static bool parse_vp9(SoftVideo* v, Str data) {
             v->vp.pic_fields.bits.last_ref_frame_sign_bias   = bias[0];
             v->vp.pic_fields.bits.golden_ref_frame_sign_bias = bias[1];
             v->vp.pic_fields.bits.alt_ref_frame_sign_bias    = bias[2];
-            const bool sized = bits_get(&b, 1) || bits_get(&b, 1) || bits_get(&b, 1);
-            if (!sized) {
+            bool found                                       = false;
+            for (int i = 0; i < 3 && !found; i++)
+                found = bits_get(&b, 1);
+            if (!found) {
                 w = bits_get(&b, 16) + 1;
                 h = bits_get(&b, 16) + 1;
             }
@@ -1283,24 +1323,29 @@ static bool parse_vp9(SoftVideo* v, Str data) {
                 bits_get(&b, 16);
             }
             v->vp.pic_fields.bits.allow_high_precision_mv = bits_get(&b, 1);
-            v->vp.pic_fields.bits.mcomp_filter_type =
-                bits_get(&b, 1) ? 4 : bits_get(&b, 2);
+            v->vp.pic_fields.bits.mcomp_filter_type = bits_get(&b, 1) ? 4 : bits_get(&b, 2);
         }
     }
-    v->vp.pic_fields.bits.frame_parallel_decoding_mode = bits_get(&b, 1);
-    v->vp.pic_fields.bits.refresh_frame_context        = bits_get(&b, 1);
-    v->w                                               = (int)w;
-    v->h                                               = (int)h;
-    v->vp.frame_width                                  = (u16)w;
-    v->vp.frame_height                                 = (u16)h;
-    v->vp.profile                                      = (u8)profile;
-    v->vp.bit_depth                                    = (u8)depth;
-    v->vp.pic_fields.bits.subsampling_x                = sx;
-    v->vp.pic_fields.bits.subsampling_y                = sy;
-    v->vp.pic_fields.bits.frame_type                   = !key && !intra;
-    v->vp.pic_fields.bits.show_frame                   = show;
-    v->vp.pic_fields.bits.error_resilient_mode         = err;
-    v->vp.pic_fields.bits.intra_only                   = intra;
+    if (!err) {
+        v->vp.pic_fields.bits.refresh_frame_context        = bits_get(&b, 1);
+        v->vp.pic_fields.bits.frame_parallel_decoding_mode = bits_get(&b, 1);
+    } else {
+        v->vp.pic_fields.bits.refresh_frame_context        = 0;
+        v->vp.pic_fields.bits.frame_parallel_decoding_mode = 1;
+    }
+    v->vp.pic_fields.bits.reset_frame_context  = reset;
+    v->w                                       = (int)w;
+    v->h                                       = (int)h;
+    v->vp.frame_width                          = (u16)w;
+    v->vp.frame_height                         = (u16)h;
+    v->vp.profile                              = (u8)profile;
+    v->vp.bit_depth                            = (u8)depth;
+    v->vp.pic_fields.bits.subsampling_x        = sx;
+    v->vp.pic_fields.bits.subsampling_y        = sy;
+    v->vp.pic_fields.bits.frame_type           = !key && !intra;
+    v->vp.pic_fields.bits.show_frame           = show;
+    v->vp.pic_fields.bits.error_resilient_mode = err;
+    v->vp.pic_fields.bits.intra_only           = intra;
     for (int i = 0; i < 8; i++)
         v->vp.reference_frames[i] = v->vp_ref[i];
     vp9_tail(v, &b, err);
@@ -1309,7 +1354,116 @@ static bool parse_vp9(SoftVideo* v, Str data) {
 }
 
 /**
- * Decode a VP9 packet.
+ * Fill VA slice quantizers for one VP9 frame.
+ * @param v (SoftVideo*)
+ * @return (void)
+ */
+static void vp9_quant(SoftVideo* v) {
+        static const i16 dc_q[256] = {
+           4,    8,    8,    9,   10,   11,   12,   12,   13,   14,   15,   16,
+          17,   18,   19,   19,   20,   21,   22,   23,   24,   25,   26,   26,
+          27,   28,   29,   30,   31,   32,   32,   33,   34,   35,   36,   37,
+          38,   38,   39,   40,   41,   42,   43,   43,   44,   45,   46,   47,
+          48,   48,   49,   50,   51,   52,   53,   53,   54,   55,   56,   57,
+          57,   58,   59,   60,   61,   62,   62,   63,   64,   65,   66,   66,
+          67,   68,   69,   70,   70,   71,   72,   73,   74,   74,   75,   76,
+          77,   78,   78,   79,   80,   81,   81,   82,   83,   84,   85,   85,
+          87,   88,   90,   92,   93,   95,   96,   98,   99,  101,  102,  104,
+         105,  107,  108,  110,  111,  113,  114,  116,  117,  118,  120,  121,
+         123,  125,  127,  129,  131,  134,  136,  138,  140,  142,  144,  146,
+         148,  150,  152,  154,  156,  158,  161,  164,  166,  169,  172,  174,
+         177,  180,  182,  185,  187,  190,  192,  195,  199,  202,  205,  208,
+         211,  214,  217,  220,  223,  226,  230,  233,  237,  240,  243,  247,
+         250,  253,  257,  261,  265,  269,  272,  276,  280,  284,  288,  292,
+         296,  300,  304,  309,  313,  317,  322,  326,  330,  335,  340,  344,
+         349,  354,  359,  364,  369,  374,  379,  384,  389,  395,  400,  406,
+         411,  417,  423,  429,  435,  441,  447,  454,  461,  467,  475,  482,
+         489,  497,  505,  513,  522,  530,  539,  549,  559,  569,  579,  590,
+         602,  614,  626,  640,  654,  668,  684,  700,  717,  736,  755,  775,
+         796,  819,  843,  869,  896,  925,  955,  988, 1022, 1058, 1098, 1139,
+        1184, 1232, 1282, 1336};
+        static const i16 ac_q[256] = {
+           4,    8,    9,   10,   11,   12,   13,   14,   15,   16,   17,   18,
+          19,   20,   21,   22,   23,   24,   25,   26,   27,   28,   29,   30,
+          31,   32,   33,   34,   35,   36,   37,   38,   39,   40,   41,   42,
+          43,   44,   45,   46,   47,   48,   49,   50,   51,   52,   53,   54,
+          55,   56,   57,   58,   59,   60,   61,   62,   63,   64,   65,   66,
+          67,   68,   69,   70,   71,   72,   73,   74,   75,   76,   77,   78,
+          79,   80,   81,   82,   83,   84,   85,   86,   87,   88,   89,   90,
+          91,   92,   93,   94,   95,   96,   97,   98,   99,  100,  101,  102,
+         104,  106,  108,  110,  112,  114,  116,  118,  120,  122,  124,  126,
+         128,  130,  132,  134,  136,  138,  140,  142,  144,  146,  148,  150,
+         152,  155,  158,  161,  164,  167,  170,  173,  176,  179,  182,  185,
+         188,  191,  194,  197,  200,  203,  207,  211,  215,  219,  223,  227,
+         231,  235,  239,  243,  247,  251,  255,  260,  265,  270,  275,  280,
+         285,  290,  295,  300,  305,  311,  317,  323,  329,  335,  341,  347,
+         353,  359,  366,  373,  380,  387,  394,  401,  408,  416,  424,  432,
+         440,  448,  456,  465,  474,  483,  492,  501,  510,  520,  530,  540,
+         550,  560,  571,  582,  593,  604,  615,  627,  639,  651,  663,  676,
+         689,  702,  715,  729,  743,  757,  771,  786,  801,  816,  832,  848,
+         864,  881,  898,  915,  933,  951,  969,  988, 1007, 1026, 1046, 1066,
+        1087, 1108, 1129, 1151, 1173, 1196, 1219, 1243, 1267, 1292, 1317, 1343,
+        1369, 1396, 1423, 1451, 1479, 1508, 1537, 1567, 1597, 1628, 1660, 1692,
+        1725, 1759, 1793, 1828};
+    memset(&v->vs, 0, sizeof v->vs);
+    for (int i = 0; i < 8; i++) {
+        i32 q = v->qp;
+        if (v->vp.pic_fields.bits.segmentation_enabled && v->seg_q_on[i])
+            q = v->seg_abs ? v->seg_q[i] : v->qp + v->seg_q[i];
+        const u8 qi = vp9_qi(q);
+        v->vs.seg_param[i].luma_dc_quant_scale   = dc_q[vp9_qi(qi + (v->qy - v->qp))];
+        v->vs.seg_param[i].luma_ac_quant_scale   = ac_q[qi];
+        v->vs.seg_param[i].chroma_dc_quant_scale = dc_q[vp9_qi(qi + (v->qu - v->qp))];
+        v->vs.seg_param[i].chroma_ac_quant_scale = ac_q[vp9_qi(qi + (v->qv - v->qp))];
+    }
+}
+
+/**
+ * Decode one VP9 frame.
+ * @param v (SoftVideo*)
+ * @param data (Str)
+ * @param p (const MediaPacket*)
+ * @param show (bool)
+ * @return (bool)
+ */
+static bool vp9_one(SoftVideo* v, Str data, const MediaPacket* p, bool show) {
+    if (!parse_vp9(v, data))
+        return false;
+    if (v->vp9_show >= 0) {
+        const VaId s = v->vp_ref[v->vp9_show];
+        if (s == VA_INVALID)
+            return false;
+        return !show || va_submit(v, s, NULL, 0, true, p);
+    }
+    if (!v->va && !va_begin(v, VA_PROFILE_VP9))
+        return false;
+    const int si = take_surface(v);
+    if (si < 0)
+        return false;
+    vp9_quant(v);
+    v->vs.slice_data_size = (u32)data.n;
+    VaId bufs[3];
+    int n    = 0;
+    bool ok  = true;
+    if (!v->base) {
+        ok = !g_va.mk_buffer(g_va.dpy, v->context, VA_PIC_PARAM, sizeof v->vp, 1, &v->vp,
+                             &bufs[n++]) &&
+             !g_va.mk_buffer(g_va.dpy, v->context, VA_SLICE_PARAM, sizeof v->vs, 1, &v->vs,
+                             &bufs[n++]);
+    }
+    ok = ok && !g_va.mk_buffer(g_va.dpy, v->context, VA_SLICE_DATA, (u32)data.n, 1, (void*)data.p,
+                               &bufs[n++]);
+    ok = ok && va_submit(v, v->surfaces[si], bufs, n, show && v->vp.pic_fields.bits.show_frame, p);
+    if (ok)
+        for (int i = 0; i < 8; i++)
+            if (v->refresh & 1u << i)
+                v->vp_ref[i] = v->surfaces[si];
+    v->used &= ~(1 << si);
+    return ok;
+}
+
+/**
+ * Decode a VP9 packet, including a superframe.
  * @param v (SoftVideo*)
  * @param p (const MediaPacket*)
  * @param show (bool)
@@ -1317,32 +1471,33 @@ static bool parse_vp9(SoftVideo* v, Str data) {
  */
 static bool vp9_decode(SoftVideo* v, const MediaPacket* p, bool show) {
     Str data = str_n(p->data, p->n);
-    if (!parse_vp9(v, data))
+    if (data.n < 1)
         return false;
-    if (!v->va && !va_begin(v, VA_PROFILE_VP9))
+    const u8* b = (const u8*)data.p;
+    if (b[data.n - 1] >> 5 != 6)
+        return vp9_one(v, data, p, show);
+    const u8 mark = b[data.n - 1];
+    const u32 mag = (mark >> 3 & 3) + 1, frames = (mark & 7) + 1;
+    const size_t idx = 2 + mag * frames;
+    if (data.n < idx || b[data.n - idx] != mark)
         return false;
-    const int si = take_surface(v);
-    if (si < 0)
-        return false;
-    VaId bufs[3];
-    int n     = 0;
-    bool ok   = true;
-    if (!v->base) {
-        VaSliceVp9 sl = {.slice_data_size = (u32)data.n};
-        sl.seg_param[0].luma_ac_quant_scale = 1;
-        ok = !g_va.mk_buffer(g_va.dpy, v->context, VA_PIC_PARAM, sizeof v->vp, 1, &v->vp,
-                             &bufs[n++]) &&
-             !g_va.mk_buffer(g_va.dpy, v->context, VA_SLICE_PARAM, sizeof sl, 1, &sl, &bufs[n++]);
+    size_t left = data.n - idx, off = 0;
+    u32 sizes[8], sum = 0;
+    for (u32 i = 0; i < frames; i++) {
+        u32 sz = 0;
+        for (u32 k = 0; k < mag; k++)
+            sz |= (u32)b[data.n - idx + 1 + i * mag + k] << (8 * k);
+        sizes[i] = sz;
+        sum += sz;
     }
-    ok = ok && !g_va.mk_buffer(g_va.dpy, v->context, VA_SLICE_DATA, (u32)data.n, 1, (void*)data.p,
-                               &bufs[n++]);
-    ok = ok && va_submit(v, v->surfaces[si], bufs, n, show, p);
-    if (ok)
-        for (int i = 0; i < 8; i++)
-            if (v->refresh & 1u << i)
-                v->vp_ref[i] = v->surfaces[si];
-    v->used &= ~(1 << si);
-    return ok;
+    if (sum != left)
+        return false;
+    for (u32 i = 0; i < frames; i++) {
+        if (!vp9_one(v, str_n(data.p + off, sizes[i]), p, show))
+            return false;
+        off += sizes[i];
+    }
+    return true;
 }
 
 /**
@@ -1636,7 +1791,7 @@ static bool can(MediaCodec c) {
     case CODEC_HEVC:
         return g_va.hevc;
     case CODEC_VP9:
-        return false;
+        return g_va.vp9;
     case CODEC_AAC:
         return g_snd.aac_ok;
     case CODEC_MP3:
@@ -1669,6 +1824,7 @@ static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* 
     v->nal_len   = 4;
     for (int i = 0; i < 8; i++)
         v->vp_ref[i] = VA_INVALID;
+    v->vp9_show = -1;
     if (f->codec == CODEC_VP8 || f->codec == CODEC_AV1)
         v->soft = decoder_video_open(f->codec == CODEC_VP8 ? IMAGE_VP8 : IMAGE_AV1);
     else {

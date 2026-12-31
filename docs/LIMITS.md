@@ -17,7 +17,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 ## Platform features
 
 - Windows: on a real PC images do not load, and there is no video or sound.
-- Linux: VP9 is not decoded, and there are no media keys. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
+- Linux: VP9 needs VA-API, and there are no media keys. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
 - Android: video, sound, camera, microphone, location, notifications and TalkBack are built, untested on a phone.
 - Absent: protected video (DRM), translation, Payment Request, WebTransport, background sync, static service worker routes.
 - Push messages are off: no server is set.

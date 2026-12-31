@@ -65,7 +65,7 @@ Script commands include `nav`, `idle`, `rest`, `shot`, `size`, `dark`, `key`, `t
 - `BROWSER_DISPLAY=wayland|x11` chooses the server.
 - In tests set `DBUS_SESSION_BUS_ADDRESS` to a private or missing bus.
 - Passwords need GNOME Keyring, KWallet or KeePassXC, else none are kept. Linux cannot verify who is at the keyboard.
-- Missing: media keys. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library; the browser uses those libraries when they are present and ships none of them. VP9 is not decoded yet. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
+- Missing: media keys. H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library; the browser uses those libraries when they are present and ships none of them. VP9 needs VA-API. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
 - `make package` builds `.tar.gz`, `.deb` and AppDir (`tools/pack_linux.c`); build on the oldest C library you support.
 
 ## Android

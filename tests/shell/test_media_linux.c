@@ -116,6 +116,22 @@ static void hush(void* ud, f32* out, int n) {
 }
 
 /**
+ * VP9 is claimed only when VA-API has it; otherwise the decoder is refused.
+ * @return (void)
+ */
+static void test_vp9(void) {
+    const MediaPlatform* m = media_platform();
+    MediaFormat* f         = media_format_new(MEDIA_VIDEO, CODEC_VP9);
+    f->w                   = 64;
+    f->h                   = 64;
+    void* d                = m->video_open(f, NULL, NULL);
+    CHECK(media_can(CODEC_VP9) == (d != NULL));
+    if (d)
+        m->video_close(d);
+    media_format_unref(f);
+}
+
+/**
  * A sink can be opened, or the player still runs with a silent one.
  * @return (void)
  */
@@ -142,7 +158,7 @@ static void play_file(const char* path) {
     if (p) {
         media_player_play(p, true);
         CHECK(await(p, true, &s) && !s.failed);
-        CHECK(s.w > 0 ? s.shown > 0 : s.time > 0);
+        CHECK(s.shown > 0 && s.w > 0 && s.h > 0);
         media_player_free(p);
     }
     buf_free(&b);
@@ -159,6 +175,7 @@ int main(int argc, char** argv) {
     media_set_silent(true);
     CHECK(!media_absent);
     test_vp8();
+    test_vp9();
     test_sink();
     for (int i = 1; i < argc; i++)
         play_file(argv[i]);
