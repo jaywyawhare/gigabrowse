@@ -621,6 +621,39 @@ static void touch_up(const PWin* p, InEvent* e, u32 op) {
 }
 
 /**
+ * Take the first finger on the small window as a press, a drag or a release.
+ * @param m (WireMsg*)
+ * @param surface (u32)
+ * @param id (i32)
+ * @return (bool) true when the small window took it
+ */
+static bool touch_pip(WireMsg* m, u32 surface, i32 id) {
+    if (!pip_wl_over(surface))
+        return false;
+    if (m->op == 0) {
+        wl.finger  = id;
+        wl.touched = surface;
+        wl.sx = wl.tx = wire_f(m);
+        wl.sy = wl.ty = wire_f(m);
+        pip_wl_touch(TOUCH_START, wl.sx, wl.sy);
+        return true;
+    }
+    if (m->op == 3)
+        return true;
+    if (wl.finger != id && m->op != 4)
+        return true;
+    if (m->op == 2) {
+        wl.tx = wire_f(m);
+        wl.ty = wire_f(m);
+        pip_wl_touch(TOUCH_MOVE, wl.tx, wl.ty);
+        return true;
+    }
+    pip_wl_touch(m->op == 4 ? TOUCH_CANCEL : TOUCH_END, wl.tx, wl.ty);
+    wl.finger = -1;
+    return true;
+}
+
+/**
  * Follow the first finger on a touch screen: it scrolls, or clicks when it has not moved.
  * @param m (WireMsg*)
  * @return (void)
@@ -630,6 +663,10 @@ static void touch_event(WireMsg* m) {
     u32 surface   = m->op == 0 ? wire_u(m) : wl.touched;
     i32 id        = m->op <= 2 ? wire_i(m) : 0;
     const PWin* p = wl_window(surface);
+    if (m->op == 0)
+        g_wl_serial = serial;
+    if (touch_pip(m, surface, id))
+        return;
     if (m->op == 3 || !p || (wl.finger != (m->op == 0 ? -1 : id) && m->op != 4))
         return;
     InEvent e = {.win = p->id, .t = time, .x = wl.sx, .y = wl.sy};
@@ -834,6 +871,7 @@ static void registry_event(WireMsg* m) {
         {"xdg_system_bell_v1", &g_wl.bell, 1, NULL, WL_OTHER},
         {"xdg_activation_v1", &g_wl.activation, 1, NULL, WL_OTHER},
         {"zxdg_exporter_v2", &g_wl.exporter, 1, NULL, WL_OTHER},
+        {"zwlr_layer_shell_v1", &g_wl.layer_shell, 1, NULL, WL_OTHER},
     };
 
     u32 name = wire_u(m);
@@ -915,7 +953,15 @@ static void plain_event(WireMsg* m, WlKind kind) {
         wire_send(g_wl.wm_base, 3, "u", wire_u(m));
     else if (kind == WL_SEAT && m->op == 0)
         seat_event(wire_u(m));
-    else if (kind == WL_OUTPUT && m->op == 3) {
+    else if (kind == WL_OUTPUT && m->op == 1) {
+        u32 flags = wire_u(m);
+        i32 w = wire_i(m), h = wire_i(m);
+        wire_i(m);
+        if (flags & 1) {
+            g_wl.out_w = MAX(g_wl.out_w, w);
+            g_wl.out_h = MAX(g_wl.out_h, h);
+        }
+    } else if (kind == WL_OUTPUT && m->op == 3) {
         for (size_t i = 0; i < wl.outputs.n; i++)
             if (wl.outputs.p[i].id == m->object)
                 wl.outputs.p[i].scale = MAX(1, wire_i(m));

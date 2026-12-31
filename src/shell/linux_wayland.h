@@ -38,8 +38,8 @@ typedef enum {
 
 typedef struct WlGlobals {
     u32 compositor, subcompositor, shm, seat, wm_base, decoration, scale, viewporter, data, primary,
-        text_input, cursor_shape, gestures, bell, activation, exporter;
-    int compositor_v, seat_v, data_v;
+        text_input, cursor_shape, gestures, bell, activation, exporter, layer_shell;
+    int compositor_v, seat_v, data_v, out_w, out_h;
 } WlGlobals;
 
 typedef struct Shared {
@@ -93,4 +93,5 @@ bool pip_wl_owns(u32 object);
 void pip_wl_event(WireMsg* m);
 bool pip_wl_over(u32 surface);
 void pip_wl_pointer(PipMouse what, f32 x, f32 y, bool down);
+void pip_wl_touch(int phase, f32 x, f32 y);
 #endif

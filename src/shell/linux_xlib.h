@@ -27,7 +27,8 @@ enum { CWBackPixel = 2, CWBorderPixel = 8, CWBitGravity = 16, CWEventMask = 2048
 enum { XA_ATOM = 4, XA_CARDINAL = 6, XA_STRING = 31, XA_WM_CLASS = 67, XA_PRIMARY = 1 };
 enum {
     XI_DeviceChanged = 1, XI_ButtonPress = 4, XI_ButtonRelease, XI_Motion, XI_Enter, XI_Leave,
-    XIAllMasterDevices = 1, XIPointerEmulated = 1 << 16, XIValuatorClass = 2, XIScrollClass = 3
+    XI_TouchBegin = 18, XI_TouchUpdate, XI_TouchEnd, XIAllMasterDevices = 1,
+    XIPointerEmulated = 1 << 16, XIValuatorClass = 2, XIScrollClass = 3
 };
 enum { XIMPreeditCallbacks = 2, XIMPreeditNothing = 8, XIMStatusNothing = 0x400 };
 
