@@ -268,7 +268,7 @@ CHILDLIBS := $(if $(filter mac,$(OS)),$(SSL)/lib/libssl.a $(SSL)/lib/libcrypto.a
 # The graphics chip has a program of its own, on macOS only.
 GPUCHILD  := $(if $(filter mac,$(OS)),$(OUT)/browser-child-gpu)
 # So have the connections of a Net and what phones send, on macOS and Linux.
-NETCHILD  := $(if $(filter mac linux,$(OS)),$(OUT)/browser-child-net)
+NETCHILD  := $(if $(filter mac linux android,$(OS)),$(OUT)/browser-child-net)
 $(OUT)/browser-child-gpu: CHILDLIBS += -lobjc -framework CoreFoundation
 CONFINED  := $(OUT)/browser-child$(EXE) $(OUT)/browser-child-jit$(EXE) $(GPUCHILD) $(NETCHILD) $(OUT)/sandbox-probe$(EXE)
 HARDEN    := $(if $(filter mac,$(OS)),$(OUT)/harden)
@@ -364,17 +364,17 @@ else
 package: $(PACK) $(OUT)/pack_linux
 	@$(STRIP) -o $(OUT)/packed $< && $(STRIP) -o $(OUT)/packed-child $<-child && $(STRIP) -o $(OUT)/packed-child-jit $<-child-jit && $(STRIP) -o $(OUT)/packed-child-net $<-child-net && $(OUT)/pack_linux $(OUT)/packed $(OUT)/packed-child $(OUT)/packed-child-jit $(OUT)/packed-child-net $(BUILD)/dist
 endif
-# The app for Android: the browser as a library, which the system's own NativeActivity starts, and the program of its children under a name that is
+# The app for Android: the browser as a library, which the system's own NativeActivity starts, and the programs of its children under names that are
 # unpacked with the libraries. APK_KEY is the key it is signed with; a new one is made where there is none, and updates have to have the same.
 ifeq ($(OS),android)
 APK_KEY ?= $(BUILD)/android.pem
 $(OUT)/libgigabrowse.so: $(call objs,shell) $(call libs,$(MODULES)) $(SSL_LIB) | langcheck
 	$(call link,-shared -Wl$(comma)-soname$(comma)$(@F) -Wl$(comma)--no-undefined -Wl$(comma)--gc-sections -Wl$(comma)-u$(comma)ANativeActivity_onCreate $(call libs,$(MODULES)))
 .PHONY: apk
-apk: $(OUT)/libgigabrowse.so $(OUT)/browser-child
+apk: $(OUT)/libgigabrowse.so $(OUT)/browser-child $(OUT)/browser-child-jit $(OUT)/browser-child-net
 	$(MAKE) OS=$(HOST_OS) ARCH=$(HOST_ARCH) CFG=release tool-pack_apk
-	@$(TOOLBIN)/llvm-strip -o $(OUT)/packed.so $(OUT)/libgigabrowse.so && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child $(OUT)/browser-child
-	@$(BUILD)/$(if $(filter-out mac,$(HOST_OS)),$(HOST_OS)-$(HOST_ARCH)/)release/pack_apk $(OUT)/packed.so $(OUT)/packed-child $(APK_KEY) $(BUILD)/dist
+	@$(TOOLBIN)/llvm-strip -o $(OUT)/packed.so $(OUT)/libgigabrowse.so && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child $(OUT)/browser-child && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child-jit $(OUT)/browser-child-jit && $(TOOLBIN)/llvm-strip -o $(OUT)/packed-child-net $(OUT)/browser-child-net
+	@$(BUILD)/$(if $(filter-out mac,$(HOST_OS)),$(HOST_OS)-$(HOST_ARCH)/)release/pack_apk $(OUT)/packed.so $(OUT)/packed-child $(OUT)/packed-child-jit $(OUT)/packed-child-net $(APK_KEY) $(BUILD)/dist
 endif
 clean:
 	rm -rf $(BUILD)/release $(BUILD)/debug $(BUILD)/app $(BUILD)/train

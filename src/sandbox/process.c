@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <string.h>
 
 const char* const sandbox_kind_names[SB_KINDS] = {
     "decoder",       "renderer", "renderer with JIT", "network",     "media reader", "PDF reader",
@@ -60,6 +61,22 @@ void sandbox_set_program(const char* path) {
 }
 
 /**
+ * Write the path of a child program from the base and the end that tells kinds apart.
+ * @param base (const char*)
+ * @param suffix (const char*)
+ * @param out (char*)
+ * @param cap (size_t)
+ * @return (void)
+ */
+void sb_child_path(const char* base, const char* suffix, char* out, size_t cap) {
+    const size_t n = strlen(base);
+    if (n > 3 && !strcmp(base + n - 3, ".so"))
+        snprintf(out, cap, "%.*s%s.so", (int)(n - 3), base, suffix);
+    else
+        snprintf(out, cap, "%s%s", base, suffix);
+}
+
+/**
  * Find the program children are started from: beside this one, or where an app bundle has it.
  * @param kind (SbKind)
  * @param out (char*)
@@ -91,7 +108,10 @@ static bool find_program(SbKind kind, char* out, size_t cap) {
                          : kind == SB_NETWORK    ? "-net"
                          : kind == SB_PHONE      ? "-net"
                                                  : "";
-    snprintf(out, cap, "%s%s", g_program, g_program[0] ? suffix : "");
+    if (g_program[0])
+        sb_child_path(g_program, suffix, out, cap);
+    else
+        out[0] = 0;
     if (out[0])
         sb_sys_kept(g_program, out, cap);
     pthread_mutex_unlock(&g_lock);

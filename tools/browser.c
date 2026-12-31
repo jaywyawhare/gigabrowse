@@ -651,7 +651,7 @@ static int watch_update(const Opts* o) {
  * @return (bool)
  */
 static bool connections_apart(void) {
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(__APPLE__) || defined(__linux__)
     const char* say = getenv("BROWSER_NETWORK_PROCESS");
     return !say || strcmp(say, "0") != 0;
 #else

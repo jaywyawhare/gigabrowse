@@ -26,7 +26,7 @@ static void open_all(const char* base) {
     for (size_t i = 0; i < ARRAY_LEN(suffixes); i++) {
         if (g_base[0] && g_file[i] >= 0)
             close(g_file[i]);
-        snprintf(path, sizeof path, "%s%s", base, suffixes[i]);
+        sb_child_path(base, suffixes[i], path, sizeof path);
         const int file = open(path, O_RDONLY | O_CLOEXEC);
         g_file[i]      = file < 0 ? -1 : fcntl(file, F_DUPFD_CLOEXEC, FIRST_FILE);
         if (file >= 0)
@@ -48,8 +48,12 @@ void sb_sys_kept(const char* base, char* path, size_t cap) {
     size_t i = 0;
     if (strcmp(base, g_base))
         open_all(base);
-    while (i < ARRAY_LEN(suffixes) && strcmp(path + strlen(base), suffixes[i]))
-        i++;
+    for (; i < ARRAY_LEN(suffixes); i++) {
+        char want[1024];
+        sb_child_path(base, suffixes[i], want, sizeof want);
+        if (!strcmp(path, want))
+            break;
+    }
     if (i == ARRAY_LEN(suffixes) || g_file[i] < 0 || fstat(g_file[i], &ours) ||
         (!stat(path, &now) && now.st_ino == ours.st_ino && now.st_dev == ours.st_dev))
         return;

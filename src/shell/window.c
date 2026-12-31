@@ -6674,13 +6674,13 @@ void app_save_session(void) {
 }
 
 /**
- * Tell whether the pages of each site live in a process of their own: on the Mac and Linux, unless
- * BROWSER_PROCESSES is 0.
+ * Tell whether the pages of each site live in a process of their own: on the Mac, Linux and
+ * Android, unless BROWSER_PROCESSES is 0.
  * @return (bool)
  */
 static bool pages_apart(void) {
     const char* say = getenv("BROWSER_PROCESSES");
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(__APPLE__) || defined(__linux__) || defined(__ANDROID__)
     const bool usual = true;
 #else
     const bool usual = false;

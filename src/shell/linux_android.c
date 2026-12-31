@@ -16,6 +16,8 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/eventfd.h>
 #include <unistd.h>
 
@@ -446,6 +448,14 @@ static void* browse(void* arg) {
     plat_playing_init();
     if (!(decoder_install() && demuxer_install() && pdffile_install()))
         LOGW("sandbox", "no program for children: files are decoded in this process");
+    const char* net = getenv("BROWSER_NETWORK_PROCESS");
+    if (!net || strcmp(net, "0") != 0) {
+        const bool apart = network_install(), phones = phones_install();
+        if (!apart || !phones)
+            LOGW("sandbox", "no browser-child-net, or no way to confine it: connections "
+                            "are in this process");
+    }
+    pac_install();
     release_load();
     shell_main(NULL, NULL, 0, -1);
     java_finish();

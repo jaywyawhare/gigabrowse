@@ -551,7 +551,11 @@ static void add_check(Filter* f, Check check) {
         argument_among(f, 0, (const u32[]){(u32)getpid()}, 1, SECCOMP_RET_KILL_PROCESS);
         break;
     case INTERNET:
+#ifdef __ANDROID__
+        argument_among(f, 0, (const u32[]){AF_INET, AF_INET6, AF_UNIX}, 3, refused);
+#else
         argument_among(f, 0, (const u32[]){AF_INET, AF_INET6}, 2, refused);
+#endif
         break;
     case PLAIN_FCNTL:
         argument_among(f, 1, flags, ARRAY_LEN(flags), refused);
@@ -601,7 +605,14 @@ static const char* const network_files[] = {"/etc/resolv.conf",
                                             "/etc/ca-certificates",
                                             "/run/systemd/resolve",
                                             "/usr/share/ca-certificates",
-                                            "/var/lib/ca-certificates"};
+                                            "/var/lib/ca-certificates",
+#ifdef __ANDROID__
+                                            "/system/etc/hosts",
+                                            "/system/etc/security/cacerts",
+                                            "/apex/com.android.conscrypt/cacerts",
+                                            "/dev/socket/dnsproxyd"
+#endif
+};
 
 /**
  * Add what a file says to a number, without its comments.
@@ -656,8 +667,9 @@ typedef struct LandlockPath {
 } __attribute__((packed)) LandlockPath;
 
 enum {
-    LANDLOCK_READ_FILE = 1 << 2,
-    LANDLOCK_READ_DIR  = 1 << 3,
+    LANDLOCK_WRITE_FILE = 1 << 1,
+    LANDLOCK_READ_FILE  = 1 << 2,
+    LANDLOCK_READ_DIR   = 1 << 3,
 
     LANDLOCK_KEEP    = 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 7 | 1 << 8 | 1 << 14,
     LANDLOCK_BIND    = 1 << 0,
@@ -673,12 +685,28 @@ enum {
  * @return (void)
  */
 static void allow_path(int rules, const char* path, u64 allowed) {
-    const LandlockPath r = {.allowed = allowed, .parent = open(path, O_PATH | O_CLOEXEC)};
+    struct stat st;
+    LandlockPath r = {.allowed = allowed, .parent = open(path, O_PATH | O_CLOEXEC)};
     if (r.parent < 0)
         return;
+    if (!fstat(r.parent, &st)) {
+        if (S_ISDIR(st.st_mode))
+            r.allowed |= LANDLOCK_READ_DIR;
+        else if (S_ISSOCK(st.st_mode))
+            r.allowed |= LANDLOCK_WRITE_FILE;
+    }
     syscall(SYS_landlock_add_rule, rules, 1, &r, 0);
     close(r.parent);
 }
+
+#ifdef __ANDROID__
+/**
+ * Take SIGSYS so a blocked Landlock call fails instead of ending the child.
+ * @param sig (int)
+ * @return (void)
+ */
+static void leave_sys(int sig) { (void)sig; }
+#endif
 
 /**
  * Forbid all files, but for the network process those it needs, and all listening and connecting
@@ -689,9 +717,18 @@ static void allow_path(int rules, const char* path, u64 allowed) {
  */
 static bool limit_files(SbKind kind, Str store) {
     static const u64 file_rights[] = {0, 13, 14, 15, 15, 16};
-    const long version             = syscall(SYS_landlock_create_ruleset, NULL, 0, 1);
-    if (version < 1)
+#ifdef __ANDROID__
+    struct sigaction before;
+    const struct sigaction held = {.sa_handler = leave_sys};
+    sigaction(SIGSYS, &held, &before);
+#endif
+    const long version = syscall(SYS_landlock_create_ruleset, NULL, 0, 1);
+    if (version < 1) {
+#ifdef __ANDROID__
+        sigaction(SIGSYS, &before, NULL);
+#endif
         return false;
+    }
     const u64 rights    = (1ull << file_rights[MIN(version, 5)]) - 1;
     LandlockRules rules = {.files  = rights,
                            .ports  = version < 4          ? 0
@@ -700,8 +737,12 @@ static bool limit_files(SbKind kind, Str store) {
                            .scopes = version < 6 ? 0 : LANDLOCK_SCOPES};
     const size_t size   = version < 4 ? 8 : version < 6 ? 16 : 24;
     const int fd        = (int)syscall(SYS_landlock_create_ruleset, &rules, size, 0);
-    if (fd < 0)
+    if (fd < 0) {
+#ifdef __ANDROID__
+        sigaction(SIGSYS, &before, NULL);
+#endif
         return false;
+    }
     for (size_t i = 0; kind == SB_NETWORK && i < ARRAY_LEN(network_files); i++)
         allow_path(fd, network_files[i], LANDLOCK_READ_FILE);
     if (store.n) {
@@ -711,6 +752,9 @@ static bool limit_files(SbKind kind, Str store) {
     }
     const bool ok = !syscall(SYS_landlock_restrict_self, fd, 0);
     close(fd);
+#ifdef __ANDROID__
+    sigaction(SIGSYS, &before, NULL);
+#endif
     return ok;
 }
 

@@ -12,9 +12,9 @@ The design is ahead of the browser, and no outside party has reviewed it.
 | Video and audio files | taken apart in a confined process per file; system decoders are called from the browser process |
 | VP8, and AV1 without a hardware decoder | confined process per video |
 | PDF files | confined process per file |
-| Pages | a renderer per site on macOS and Linux; `BROWSER_PROCESSES=0` turns it off. Where Linux cannot confine a renderer, pages stay in the browser process. Windows and Android: off, not tried |
+| Pages | a renderer per site on macOS, Linux and Android; `BROWSER_PROCESSES=0` turns it off. Where Linux cannot confine a renderer, pages stay in the browser process. Windows: off, not tried |
 | Frames of other sites | a renderer per site on macOS and Linux; `BROWSER_FRAMES=0` keeps them in the page's process (not reviewed) |
-| Connections (HTTP, TLS, WebSockets, DNS, decompression) | network process on macOS and Linux, `BROWSER_NETWORK_PROCESS=0` turns it off. Linux without namespaces and Landlock, Windows, Android: browser process |
+| Connections (HTTP, TLS, WebSockets, DNS, decompression) | network process on macOS and Linux, `BROWSER_NETWORK_PROCESS=0` turns it off. Linux without namespaces and Landlock, Windows: browser process. Android: network process when Landlock holds; otherwise the browser process |
 | "Connect a Phone" (TLS, packets, codes in messages) | confined process without network on macOS and Linux; where Linux cannot confine it, the feature stays off |
 | Proxy scripts | confined process with the interpreter only |
 | Native messaging programs | **not confined**; they are your own apps, started after a yes |
@@ -102,7 +102,7 @@ Cross-origin answers without CORS are passed only as pictures, sound, fonts, scr
 
 **Windows.** Less privileged app container, restricted token, untrusted integrity (not for the network process), job object and process mitigation policies. **Only checked under Wine, which cannot show that anything holds.**
 
-**Android.** Pictures, media and PDF readers run in children held by the system call list, no new privileges and limits, under the app's user ID. No namespaces or Landlock. The network process does not run. Tried only in a container on Android 14, without SELinux.
+**Android.** Pictures, media, PDF readers and page renderers run in children held by the system call list, no new privileges and limits, under the app's user ID. The package holds `libbrowser_child.so`, `libbrowser_child-jit.so` and `libbrowser_child-net.so` beside the browser library. No namespaces. Landlock is tried for the network process, with the system certificates and `/dev/socket/dnsproxyd`; names are looked up through that socket. Where the app's system call filter blocks Landlock, the network process does not start and connections stay in the browser process. Tried only in a container on Android 14, without SELinux. Not tried on a phone.
 
 ## What is left open
 
