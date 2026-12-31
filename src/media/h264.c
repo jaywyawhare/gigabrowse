@@ -739,7 +739,7 @@ static void mark_one(H264Dpb* d, const H264Sps* sps, H264Op m, H264Ref* current)
         break;
     }
     case 4:
-        d->max_long = (int)m.a - 1;
+        d->max_long = (int)(m.a - 1u);
         for (int i = d->n - 1; i >= 0; i--)
             if (d->ref[i].longterm && d->ref[i].long_idx > d->max_long)
                 drop(d, i);
@@ -749,8 +749,8 @@ static void mark_one(H264Dpb* d, const H264Sps* sps, H264Op m, H264Ref* current)
         current->frame_num = 0;
         d->frame_num = d->frame_offset = 0;
         d->poc_msb = d->poc_lsb = 0;
-        current->bottom -= MIN(current->top, current->bottom);
-        current->top = 0;
+        current->bottom = (int)((u32)current->bottom - (u32)MIN(current->top, current->bottom));
+        current->top    = 0;
         break;
     default:
         drop(d, find_ref(d, sps, now, true, (int)m.a));

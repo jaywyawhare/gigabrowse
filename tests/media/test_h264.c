@@ -154,10 +154,8 @@ static void references(void) {
     now = ref(3, 35);
     h264_ref_lists(&d, &sps, &s, &now, list);
     CHECK(list[0][0] == 1 && list[0][1] == 0 && list[1][0] == 2 && list[1][1] == -1);
-    s = (H264Slice){.ref      = 1,
-                    .adaptive = 1,
-                    .nmarks   = 3,
-                    .marks    = {{4, 2, 0}, {3, 1, 1}, {1, 0, 0}}};
+    s = (H264Slice){
+        .ref = 1, .adaptive = 1, .nmarks = 3, .marks = {{4, 2, 0}, {3, 1, 1}, {1, 0, 0}}};
     now = ref(3, 38);
     h264_mark(&d, &sps, &s, &now);
     CHECK(d.n == 3 && d.ref[0].frame_num == 0 && d.ref[1].longterm && d.ref[1].long_idx == 1 &&
@@ -189,6 +187,23 @@ static void order(void) {
 }
 
 /**
+ * Marking steps and order counts as large as a damaged stream can make them.
+ * @return (void)
+ */
+static void extremes(void) {
+    const H264Sps sps = {.refs = 2};
+    H264Dpb d         = {0};
+    H264Slice s       = {.ref = 1, .adaptive = 1, .nmarks = 1, .marks = {{4, 0x80000000u, 0}}};
+    H264Ref now       = ref(1, 0);
+    h264_mark(&d, &sps, &s, &now);
+    CHECK(d.n == 1 && d.max_long == INT32_MAX);
+    s.marks[0] = (H264Op){5, 0, 0};
+    now        = (H264Ref){.frame_num = 2, .top = INT32_MIN, .bottom = 1};
+    h264_mark(&d, &sps, &s, &now);
+    CHECK(d.n == 1 && d.ref[0].top == 0 && d.ref[0].frame_num == 0);
+}
+
+/**
  * Run them.
  * @return (int)
  */
@@ -197,5 +212,6 @@ int main(void) {
     slice_header();
     references();
     order();
+    extremes();
     TEST_DONE();
 }
