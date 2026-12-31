@@ -338,6 +338,7 @@ static void on_click(JNIEnv* e, jobject self, jobject context, jobject intent) {
     jint key;
     UNUSED(self);
     UNUSED(context);
+    playing_android_intent(e, intent);
     key = java_ask_int(e, intent, "getIntExtra", "(Ljava/lang/String;I)I",
                        java_text(e, S("gb.notice")), 0);
     if (!key)
@@ -940,6 +941,12 @@ static void stop(void* recording) {
     }
     free(r);
 }
+
+/**
+ * Register the receiver of notification clicks, and of media buttons once those listen.
+ * @return (void)
+ */
+void services_android_clicks(void) { java_ui(do_clicks, NULL); }
 
 /**
  * Take a waiting permission, a waiting notification, or a new last known position.

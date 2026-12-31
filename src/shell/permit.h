@@ -109,8 +109,12 @@ void services_cocoa(void);
 void services_linux(void);
 void services_android(void);
 void services_android_pump(void);
+void services_android_clicks(void);
 void ax_android_start(void);
 void ax_android_pump(void);
+void pip_android_pump(void);
+bool pip_android_on(void);
+void android_play_key(int key);
 void service_fix(const GeoFix* f);
 void service_notice(u32 key, NoticeEvent e);
 

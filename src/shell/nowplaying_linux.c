@@ -536,19 +536,6 @@ void playing_pump(void) {
 }
 #else
 /**
- * Let what plays be shown by the system from now on.
- * @return (void)
- */
-void plat_playing_init(void) {}
-
-/**
- * Tell the system what plays.
- * @param n (const NowPlaying*) NULL: nothing
- * @return (void)
- */
-void plat_playing(const NowPlaying* n) { UNUSED(n); }
-
-/**
  * Return the descriptor to wait on.
  * @return (int) -1
  */

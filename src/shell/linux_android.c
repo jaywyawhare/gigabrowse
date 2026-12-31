@@ -2,6 +2,7 @@
 #include "java_android.h"
 #include "linux_app.h"
 #include "permit.h"
+#include "shell.h"
 #include "os.h"
 #include "phones.h"
 #include "release.h"
@@ -33,7 +34,8 @@ typedef enum {
     NOTE_OPEN,
     NOTE_STOP,
     NOTE_LOW,
-    NOTE_TYPED
+    NOTE_TYPED,
+    NOTE_PLAY
 } NoteKind;
 
 typedef struct Note {
@@ -208,6 +210,33 @@ static Mods mods_of(int meta) {
 }
 
 /**
+ * Note a media key for the browser.
+ * @param e (const AInputEvent*)
+ * @param key (int)
+ * @return (bool) false when it is not a media key
+ */
+static bool note_media(const AInputEvent* e, int key) {
+    static const struct {
+        int key, play;
+    } keys[] = {
+        {AKEYCODE_MEDIA_PLAY, KEY_OF_PLAY},         {AKEYCODE_MEDIA_PAUSE, KEY_OF_PAUSE},
+        {AKEYCODE_MEDIA_PLAY_PAUSE, KEY_OF_TOGGLE}, {AKEYCODE_HEADSETHOOK, KEY_OF_TOGGLE},
+        {AKEYCODE_MEDIA_STOP, KEY_OF_STOP},         {AKEYCODE_MEDIA_NEXT, KEY_OF_NEXT},
+        {AKEYCODE_MEDIA_PREVIOUS, KEY_OF_PREVIOUS}, {AKEYCODE_MEDIA_FAST_FORWARD, KEY_OF_FORWARD},
+        {AKEYCODE_MEDIA_REWIND, KEY_OF_BACKWARD}};
+
+    const bool up = AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_UP;
+    for (size_t i = 0; i < ARRAY_LEN(keys); i++)
+        if (keys[i].key == key) {
+            if (up && !(AKeyEvent_getFlags(e) & AKEY_EVENT_FLAG_CANCELED) &&
+                !AKeyEvent_getRepeatCount(e))
+                leave((Note){.kind = NOTE_PLAY, .code = keys[i].play});
+            return true;
+        }
+    return false;
+}
+
+/**
  * Note a key.
  * @param e (const AInputEvent*)
  * @return (bool) false when it is for the system, like that for the volume
@@ -221,8 +250,10 @@ static bool note_key(const AInputEvent* e) {
         return true;
     }
     if (key == AKEYCODE_VOLUME_UP || key == AKEYCODE_VOLUME_DOWN || key == AKEYCODE_VOLUME_MUTE ||
-        key == AKEYCODE_POWER || key == AKEYCODE_CAMERA || key == AKEYCODE_HEADSETHOOK)
+        key == AKEYCODE_POWER || key == AKEYCODE_CAMERA)
         return false;
+    if (note_media(e, key))
+        return true;
     Note n = {.kind   = NOTE_KEY,
               .code   = key,
               .id     = AKeyEvent_getScanCode(e),
@@ -412,6 +443,7 @@ static void* browse(void* arg) {
     os_thread_name("browser");
     services_android();
     ax_android_start();
+    plat_playing_init();
     if (!(decoder_install() && demuxer_install() && pdffile_install()))
         LOGW("sandbox", "no program for children: files are decoded in this process");
     release_load();
@@ -532,6 +564,11 @@ static void fit(void) {
         for (size_t i = 0; i < a->wins.n; i++)
             if (a->wins.p[i]->plat)
                 ((PWin*)a->wins.p[i]->plat)->waits = !there || a->wins.p[i]->plat != p;
+    }
+    if (pip_android_on()) {
+        if (there && w > 0 && h > 0)
+            pip_placed((Rect){0, 0, w / dpr, h / dpr});
+        return;
     }
     if (p && there && w > 0 && h > 0)
         in_push((InEvent){.kind = IN_SIZE, .win = p->id, .x = w / dpr, .y = h / dpr, .dx = dpr});
@@ -679,6 +716,35 @@ static void show(PWin* p, Frame* f, Rect damage) {
     const u32 ground = pixel_of(t.bg);
     const bool dark  = (t.bg.r + t.bg.g + t.bg.b) / 3 < .5f;
     tell_activity(p->w, dark, false);
+    if (pip_android_on()) {
+        Surface* s = NULL;
+        pthread_mutex_lock(&g.lock);
+        ANativeWindow_Buffer b;
+        const int ww = g.content.right - g.content.left, hh = g.content.bottom - g.content.top;
+        const Rect small = pip_size();
+        const f32 dpr    = small.w > 0 ? (f32)ww / small.w : g.dpr;
+        pthread_mutex_unlock(&g.lock);
+        if (ww > 0 && hh > 0)
+            s = surface_new(ww, hh);
+        if (s)
+            pip_picture(s, dpr);
+        pthread_mutex_lock(&g.lock);
+        if (s && g.window && ANativeWindow_lock(g.window, &b, NULL) == 0) {
+            for (int y = 0; y < MIN(hh, b.height); y++) {
+                u32* row     = (u32*)b.bits + (size_t)y * (size_t)b.stride;
+                const int x0 = MAX(g.content.left, 0);
+                copy_row(row + x0, s->px + (size_t)y * (size_t)s->stride,
+                         MAX(0, MIN(ww, b.width - x0)));
+            }
+            g.fresh = false;
+            g.posts++;
+            ANativeWindow_unlockAndPost(g.window);
+        }
+        pthread_mutex_unlock(&g.lock);
+        surface_free(s);
+        tell_activity(p->w, dark, true);
+        return;
+    }
     pthread_mutex_lock(&g.lock);
     ANativeWindow_Buffer b;
     const int x0 = g.content.left, y0 = g.content.top;
@@ -1111,6 +1177,9 @@ static void on_change(Note* n) {
             sleep_pressure(2);
         }
         break;
+    case NOTE_PLAY:
+        playing_key((PlayKey)n->code, 0);
+        break;
     default:
         break;
     }
@@ -1159,6 +1228,28 @@ static void finger_note(PWin* p, const Note* n, f32 x, f32 y) {
 }
 
 /**
+ * Turn a finger or a mouse on the small window into a press of its buttons.
+ * @param n (const Note*)
+ * @param x (f32)
+ * @param y (f32)
+ * @return (void)
+ */
+static void pip_note(const Note* n, f32 x, f32 y) {
+    PipMouse what = PIP_MOVE;
+    if (n->kind == NOTE_MOUSE)
+        what = n->code == AMOTION_EVENT_ACTION_DOWN   ? PIP_DOWN
+               : n->code == AMOTION_EVENT_ACTION_UP   ? PIP_UP
+               : n->code == AMOTION_EVENT_ACTION_MOVE ? PIP_DRAG
+                                                      : PIP_MOVE;
+    else
+        what = n->code == FINGER_DOWN     ? PIP_DOWN
+               : n->code == FINGER_UP     ? PIP_UP
+               : n->code == FINGER_CANCEL ? PIP_LEAVE
+                                          : PIP_DRAG;
+    pip_mouse(what, x, y);
+}
+
+/**
  * Do what a note asks for.
  * @param n (Note*)
  * @return (void)
@@ -1174,6 +1265,10 @@ static void take_note(Note* n) {
     pthread_mutex_lock(&g.lock);
     const f32 x = (n->x - (f32)g.content.left) / g.dpr, y = (n->y - (f32)g.content.top) / g.dpr;
     pthread_mutex_unlock(&g.lock);
+    if (pip_android_on() && (n->kind == NOTE_FINGER || n->kind == NOTE_MOUSE)) {
+        pip_note(n, x, y);
+        return;
+    }
     if (n->kind == NOTE_FINGER)
         finger_note(p, n, x, y);
     else if (n->kind == NOTE_MOUSE)
@@ -1214,8 +1309,16 @@ static bool pump(void) {
     }
     services_android_pump();
     ax_android_pump();
+    pip_android_pump();
     return true;
 }
+
+/**
+ * Leave a media key for the browser.
+ * @param key (int) PlayKey
+ * @return (void)
+ */
+void android_play_key(int key) { leave((Note){.kind = NOTE_PLAY, .code = key}); }
 
 /**
  * Tell when a finger that rests becomes a long press.

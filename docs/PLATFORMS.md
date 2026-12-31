@@ -82,6 +82,7 @@ Android 11 (API 30) or later, arm64, all in C (`NativeActivity` and JNI), window
 | `fingers.c`, `softtext.c` | gestures; on-screen keyboard text |
 | `phone.c`, `src/engine/touch.c` | narrow windows, touch actions, selection handles |
 | `media_android.c`, `services_android.c`, `ax_android.c` | video and sound; camera, microphone, location, notifications; TalkBack. Built, untested on a phone |
+| `pip_android.c`, `nowplaying_android.c` | picture-in-picture; media session and headset keys. Built, untested on a phone |
 | `tools/pack_apk.c` | package and signature, no SDK tool |
 
 - VP9 uses MediaCodec (`video/x-vnd.on2.vp9`). If that decoder cannot start, the system
@@ -115,11 +116,11 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 
 | | Linux and Windows | Where |
 |---|---|---|
-| Video and sound | Linux: PulseAudio or ALSA, software VP8 and AV1, VA-API for H.264 and HEVC, when those system libraries are present. Windows: none | `media_linux.c`, `media_none.c` |
-| Video small window | Linux: X11 or Wayland, when a desktop window is there. Windows: none | `pip_linux.c`, `pip_none.c` |
+| Video and sound | Linux: PulseAudio or ALSA, software VP8 and AV1, VA-API for H.264, HEVC and VP9, when those system libraries are present. Android: MediaCodec, including VP9. Windows: none | `media_linux.c`, `media_android.c`, `media_none.c` |
+| Video small window | Linux: X11 or Wayland, when a desktop window is there. Android: activity picture-in-picture, untested on a phone. Windows: none | `pip_linux.c`, `pip_android.c`, `pip_none.c` |
 | Camera, microphone, location, notifications | Linux: V4L2, Pulse or ALSA, GeoClue2, desktop notifications. Windows: refused | `services_linux.c`, `services.c` |
 | Spelling, printers | Linux: Enchant or Hunspell, and CUPS, when those libraries are present. Windows: none (PDF saving works) | `spell_linux.c`, `printer_linux.c`, `printer_none.c` |
-| Media keys | Linux: MPRIS on the session bus. Windows and Android: none | `nowplaying_linux.c`, `nowplaying_none.c` |
+| Media keys | Linux: MPRIS on the session bus. Android: media session and headset keys, untested on a phone. Windows: none | `nowplaying_linux.c`, `nowplaying_android.c`, `nowplaying_none.c` |
 | Calls, recording | not offered (macOS only) | `names_none.c`, `sock_none.c` |
 | Security keys (USB) | Linux: `hidraw`, untried with a real key. Windows: none | `hid_linux.c`, `hid_none.c` |
 | Own passkeys, space locks | Windows: sealed file, Windows Hello. Linux: polkit, when the action and an authentication agent are there | `secret_proves()` |

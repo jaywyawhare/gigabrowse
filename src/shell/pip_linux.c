@@ -7,40 +7,6 @@
 #include "linux_xlib.h"
 
 /**
- * Do nothing: Android has no X11 or Wayland window for this.
- * @param r (Rect)
- * @param at_place (bool)
- * @return (void)
- */
-void plat_pip_open(Rect r, bool at_place) {}
-
-/**
- * Do nothing.
- * @param ratio (f32)
- * @return (void)
- */
-void plat_pip_shape(f32 ratio) {}
-
-/**
- * Do nothing.
- * @param f (const struct MediaFrame*)
- * @return (void)
- */
-void plat_pip_frame(const struct MediaFrame* f) {}
-
-/**
- * Do nothing.
- * @return (void)
- */
-void plat_pip_dirty(void) {}
-
-/**
- * Do nothing.
- * @return (void)
- */
-void plat_pip_close(void) {}
-
-/**
  * Return when the buttons may have to go.
  * @return (f64)
  */
@@ -446,7 +412,7 @@ static bool x_open(Rect r) {
     p->colormap            = g_x.XCreateColormap(g_x.d, g_x.root, p->visual, 0);
     XSetWindowAttributes a = {.colormap         = p->colormap,
                               .background_pixel = 0,
-                              .event_mask       = ButtonPressMask | ButtonReleaseMask |
+                              .event_mask = ButtonPressMask | ButtonReleaseMask |
                                             PointerMotionMask | EnterWindowMask | LeaveWindowMask |
                                             ExposureMask | StructureNotifyMask};
     p->id = g_x.XCreateWindow(g_x.d, g_x.root, (int)lroundf(r.x * k), (int)lroundf(r.y * k),

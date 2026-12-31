@@ -63,4 +63,5 @@ jclass java_cls(JNIEnv* e, const char* name);
 jobject java_proxy(JNIEnv* e, jobject activity, const char* iface);
 typedef void JavaHeard(JNIEnv* e, jobjectArray args);
 void java_hear(const char* method, JavaHeard* fn);
+void playing_android_intent(JNIEnv* e, jobject intent);
 #endif
