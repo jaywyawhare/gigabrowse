@@ -544,7 +544,10 @@ int os_cpus(void) {
     int n = atomic_load(&known);
     if (!n) {
         const long online = sysconf(_SC_NPROCESSORS_ONLN);
-        n                 = online > 0 ? (int)online : 1;
+        sysconf(_SC_NPROCESSORS_CONF);
+        sysconf(_SC_CLK_TCK);
+        sysconf(_SC_PAGESIZE);
+        n = online > 0 ? (int)online : 1;
         atomic_store(&known, n);
     }
     return n;

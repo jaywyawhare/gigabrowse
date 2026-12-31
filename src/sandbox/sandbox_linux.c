@@ -15,6 +15,7 @@
 #include <sched.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/prctl.h>
@@ -90,6 +91,13 @@ static bool close_from(int first) {
 static int launch(void* arg) {
     const Launch* l = arg;
     sigset_t none;
+    char zone[256];
+    char* env[]    = {NULL, NULL};
+    const char* tz = getenv("TZ");
+    if (tz && strlen(tz) + 4 <= sizeof zone) {
+        snprintf(zone, sizeof zone, "TZ=%s", tz);
+        env[0] = zone;
+    }
     if (l->namespaces) {
         if (put_text("/proc/self/setgroups", "deny") && put_text("/proc/self/uid_map", l->uids))
             put_text("/proc/self/gid_map", l->gids);
@@ -106,8 +114,7 @@ static int launch(void* arg) {
         _exit(1);
     sigemptyset(&none);
     sigprocmask(SIG_SETMASK, &none, NULL);
-    execve(l->program, (char* const[]){(char*)l->program, "--sandbox-child", NULL},
-           (char* const[]){NULL});
+    execve(l->program, (char* const[]){(char*)l->program, "--sandbox-child", NULL}, env);
     _exit(1);
 }
 
@@ -289,6 +296,17 @@ static const Call calls_threads[] = {
 #endif
 };
 
+static const Call calls_open[] = {
+    {SYS_readlinkat, NOT_THERE},
+    {SYS_openat, OPEN_AT},
+#ifdef SYS_readlink
+    {SYS_readlink, NOT_THERE},
+#endif
+#ifdef SYS_open
+    {SYS_open, OPEN},
+#endif
+};
+
 static const Call calls_phone[] = {{SYS_getpid, ANY}};
 
 static const Call calls_network[] = {
@@ -358,9 +376,9 @@ typedef struct CallList {
 #define LIST(a) {a, ARRAY_LEN(a)}
 
 static const CallList kind_calls[SB_KINDS][4] = {
-    [SB_DECODER]      = {LIST(calls_base), LIST(calls_no_code)},
-    [SB_RENDERER]     = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads)},
-    [SB_RENDERER_JIT] = {LIST(calls_base), LIST(calls_jit), LIST(calls_threads)},
+    [SB_DECODER]  = {LIST(calls_base), LIST(calls_no_code)},
+    [SB_RENDERER] = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads), LIST(calls_open)},
+    [SB_RENDERER_JIT] = {LIST(calls_base), LIST(calls_jit), LIST(calls_threads), LIST(calls_open)},
     [SB_NETWORK]      = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads),
                          LIST(calls_network)},
     [SB_MEDIA]        = {LIST(calls_base), LIST(calls_no_code)},
