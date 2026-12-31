@@ -1,6 +1,7 @@
 #include "fuzz.h"
 #if __has_include("media.h")
 #include "../src/media/demux.h"
+#include "../src/media/h264.h"
 #include "../tests/media/make.h"
 
 enum { PACKETS = 3000, SOUND_CAP = 8192, REAL_MAX = 60000 };
@@ -238,6 +239,44 @@ static void run_codec(Str in) {
 }
 
 /**
+ * Read H.264 NAL units and keep references as the player does.
+ * @param in (Str) NAL units, each behind its length in two bytes
+ * @return (void)
+ */
+static void run_h264(Str in) {
+    H264Sps sps = {0};
+    H264Pps pps = {0};
+    H264Dpb dpb = {0};
+    while (in.n >= 2) {
+        const size_t n = MIN((size_t)be(in.p, 2), in.n - 2);
+        char* copy     = xmalloc(n + !n);
+        memcpy(copy, in.p + 2, n);
+        in             = str_sub(in, 2 + n, in.n);
+        const Str nal  = str_n(copy, n);
+        const int type = n ? copy[0] & 31 : 0;
+        H264Slice s;
+        if (type == 7) {
+            h264_sps(nal, &sps);
+        } else if (type == 8) {
+            h264_pps(nal, &sps, &pps);
+        } else if (h264_slice(nal, &sps, &pps, &s)) {
+            H264Ref current = {0};
+            int list[2][H264_LIST];
+            h264_order(&dpb, &sps, &s, &current);
+            h264_ref_lists(&dpb, &sps, &s, &current, list);
+            for (int l = 0; l < 2; l++)
+                for (int i = 0; i < H264_LIST; i++)
+                    if (list[l][i] < -1 || list[l][i] >= dpb.n)
+                        panic("reference %d of %d", list[l][i], dpb.n);
+            h264_mark(&dpb, &sps, &s, &current);
+            if (dpb.n > H264_REFS)
+                panic("%d references are kept", dpb.n);
+        }
+        free(copy);
+    }
+}
+
+/**
  * Give out small files of every container and real ones.
  * @param give (void (*)(Str seed))
  * @param modes (Str) the bytes one of which goes before each; empty: none does
@@ -305,6 +344,13 @@ static void vorbis_seeds(void (*give)(Str seed)) {
     buf_free(&b);
 }
 
+static const Str h264_seeds[] = {
+    S("\0\x18\x67\x42\xC0\x1E\xDA\x02\x80\xBF\xE5\x84\0\0\x03\0\x04\0\0\x03\0\xF2\x3C\x58"
+      "\xBA\x80\0\x04\x68\xCE\x3C\x80\0\x08\x65\x88\x84\0\x2B\xFF\xFE\xF5\0\x06\x41\x9A\x21\x6C"
+      "\x42\xFF"),
+    S("\0\x0C\x67\x64\0\x28\xAC\x2B\x40\x50\x1E\xD0\x0F\x14\0\x05\x68\xEE\x3C\xB0\x80"),
+};
+
 static const Str hls_seeds[] = {
     S("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1280000,CODECS=\"avc1.4d401f,mp4a.40.2\",RESOLUTION="
       "1280x720,AUDIO=\"a\"\nhigh/i.m3u8\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"En\","
@@ -333,6 +379,7 @@ const FuzzTarget fuzz_targets[] = {{"demux", run_demux, NULL, 0, part_seeds},
                                    {"sound", run_sound, NULL, 0, sound_seeds},
                                    {"vorbis", run_vorbis, NULL, 0, vorbis_seeds},
                                    TARGET(hls),
+                                   TARGET(h264),
                                    TARGET(codec),
                                    {0}};
 #else
