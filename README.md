@@ -26,7 +26,7 @@ Version 0.1, early. No outside party has reviewed its security.
 |---|---|
 | macOS (Apple silicon, 14 or later; only run on 26) | usable |
 | Linux (X11, Wayland) | partial: H.264 and VP9 need VA-API; media keys need a session bus |
-| Windows | partial: no video, no sound; on a real PC images do not load |
+| Windows | partial: no video, no sound; images on a real PC not verified |
 | Android 11 or later | partial: built, untested on a phone |
 
 ## Build and run

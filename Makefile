@@ -77,7 +77,7 @@ AR       := $(TOOLBIN)/llvm-ar
 CFLAGS   += -D_GNU_SOURCE -D_WIN32_WINNT=0x0A00 -include src/base/libc_win.h -mguard=cf
 # The flag 0x800: DLLs come from the system's folder, never from that of the program, which may be Downloads.
 LDFLAGS  += -static -mguard=cf -Wl,--stack,8388608,--dynamicbase,--high-entropy-va,--nxcompat -Wl,-Xlink=-dependentloadflag:0x800
-BASELIBS += -lws2_32 -liphlpapi -lbcrypt -lcrypt32 -lwinhttp -lole32 -luuid -lshell32 -luser32 -lgdi32 -ladvapi32
+BASELIBS += -lws2_32 -liphlpapi -lbcrypt -lcrypt32 -lwinhttp -lole32 -luuid -lshell32 -luser32 -lgdi32 -ladvapi32 -luserenv
 SYSLIBS  := -ldwmapi -limm32 -luxtheme -ldxguid -loleaut32 -lcredui -lwtsapi32 -lshlwapi
 SANITIZE := undefined
 EXE      := .exe
@@ -280,7 +280,7 @@ $(CONFINED): LDLIBS := $(CHILDLIBS)
 $(OUT)/browser-child-jit$(EXE): LDLIBS += $(if $(filter android windows,$(OS)),$(SYSLIBS))
 $(OUT)/browser-child-jit$(EXE): LDFLAGS += $(if $(filter windows,$(OS)),$(foreach d,gdi32 dwmapi imm32 uxtheme oleaut32 credui wtsapi32 shlwapi,-Wl$(comma)-Xlink=-delayload:$(d).dll))
 # shell32 and ole32 need user32, which does not start in a process without win32k. A child calls none of these, so they are not loaded.
-$(CONFINED): LDFLAGS += $(if $(filter windows,$(OS)),$(foreach d,user32 shell32 ole32 winhttp crypt32,-Wl$(comma)-Xlink=-delayload:$(d).dll) -ldelayimp)
+$(CONFINED) $(OUT)/tests/sandbox/test_start_win$(EXE): LDFLAGS += $(if $(filter windows,$(OS)),$(foreach d,user32 shell32 ole32 winhttp crypt32 userenv,-Wl$(comma)-Xlink=-delayload:$(d).dll) -ldelayimp)
 $(CONFINED): $(OUT)/%$(EXE): $(OUT)/tools/%.o $(call libs,$(MODULES)) $(HARDEN) | langcheck
 	$(call link,$< $(call libs,$(MODULES)))
 	$(if $(findstring probe,$@),cp $@ $(@:$(EXE)=)-child$(EXE) && cp $@ $(@:$(EXE)=)-child-jit$(EXE)$(if $(GPUCHILD), && cp $@ $@-child-gpu)$(if $(NETCHILD), && cp $@ $@-child-net))

@@ -2,7 +2,6 @@
 #include "internal.h"
 #include <windows.h>
 #include <aclapi.h>
-#include <bcrypt.h>
 #include <psapi.h>
 #include <sddl.h>
 #include <stdio.h>
@@ -10,7 +9,9 @@
 
 #define ARGUMENT "--sandbox-child="
 
-enum { CONTAINER_NUMBERS = 7, ATTRIBUTES = 6, GROUPS_BYTES = 16 << 10 };
+enum { ATTRIBUTES = 6, GROUPS_BYTES = 16 << 10, CONTAINER_SLOTS = 1024, CONTAINER_TRIES = 5 };
+
+enum { NAME_CHARS = 64 };
 
 #ifdef SANDBOX_INCOMPLETE
 enum { COMPLETE = 0 };
@@ -31,21 +32,54 @@ static wchar_t* wide(const char* path) {
 }
 
 /**
- * Make the name of an app container: new and random, so that no child can meet another, but always
- * the same for the network process, whose directory lets that name in.
+ * Give the app container of a name. Windows starts processes only in registered ones.
+ * @param name (const wchar_t*)
+ * @return (PSID) to be freed with FreeSid, NULL when it cannot be registered
+ */
+static PSID registered(const wchar_t* name) {
+    static SRWLOCK one = SRWLOCK_INIT;
+    PSID sid           = NULL;
+    HRESULT done       = E_FAIL;
+    AcquireSRWLockExclusive(&one);
+    for (int i = 0; i < CONTAINER_TRIES && FAILED(done) && done != E_NOTIMPL; i++) {
+        Sleep(i ? 10u << i : 0);
+        done = CreateAppContainerProfile(name, name, name, NULL, 0, &sid);
+        if (done == HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS))
+            done = DeriveAppContainerSidFromAppContainerName(name, &sid);
+    }
+    ReleaseSRWLockExclusive(&one);
+    if (SUCCEEDED(done))
+        return sid;
+    SID_IDENTIFIER_AUTHORITY apps = SECURITY_APP_PACKAGE_AUTHORITY;
+    if (!COMPLETE && done == E_NOTIMPL &&
+        AllocateAndInitializeSid(&apps, 8, 2, 1, 2, 3, 4, 5, 6, 7, &sid))
+        return sid;
+    LOGE("sandbox", "no app container: error %lx", (unsigned long)done);
+    return NULL;
+}
+
+/**
+ * Give a new child an app container that no other child has now; the network process always gets
+ * the same one, which its directory lets in.
  * @param kind (SbKind)
+ * @param held (HANDLE*) keeps the container the child's until it is closed
  * @return (PSID)
  */
-static PSID container_name(SbKind kind) {
-    u32 n[CONTAINER_NUMBERS] = {0x63627277, 0x6E657477, 0x6F726B31, 1, 2, 3, 4};
-    char text[128];
-    PSID sid = NULL;
-    if (kind != SB_NETWORK &&
-        BCryptGenRandom(NULL, (PUCHAR)n, sizeof n, BCRYPT_USE_SYSTEM_PREFERRED_RNG))
-        return NULL;
-    snprintf(text, sizeof text, "S-1-15-2-%u-%u-%u-%u-%u-%u-%u", n[0], n[1], n[2], n[3], n[4], n[5],
-             n[6]);
-    return ConvertStringSidToSidA(text, &sid) ? sid : NULL;
+static PSID container_of(SbKind kind, HANDLE* held) {
+    wchar_t name[NAME_CHARS] = L"GigaBrowse.network", lock[NAME_CHARS];
+    *held                    = NULL;
+    for (int i = 0; kind != SB_NETWORK && !*held; i++) {
+        if (i == CONTAINER_SLOTS)
+            return NULL;
+        swprintf(name, NAME_CHARS, L"GigaBrowse.%d.%d", (int)kind, i);
+        swprintf(lock, NAME_CHARS, L"Global\\%ls", name);
+        *held = CreateMutexW(NULL, FALSE, lock);
+        if (*held && GetLastError() == ERROR_ALREADY_EXISTS) {
+            CloseHandle(*held);
+            *held = NULL;
+        }
+    }
+    return registered(name);
 }
 
 /**
@@ -247,19 +281,25 @@ static bool fill_attributes(Launch* l, LPPROC_THREAD_ATTRIBUTE_LIST list, size_t
 }
 
 /**
- * Start the process with an environment that names nothing but the system's own directory.
+ * Start the process with an environment that names only the system's directory, also as app data.
  * @param l (Launch*)
  * @param policy_bytes (size_t)
  * @param out (PROCESS_INFORMATION*)
  * @return (bool)
  */
 static bool launch(Launch* l, size_t policy_bytes, PROCESS_INFORMATION* out) {
-    SIZE_T n           = 0;
-    STARTUPINFOEXW s   = {.StartupInfo.cb = sizeof s};
-    wchar_t system[80] = L"SystemRoot=";
-    const size_t at    = wcslen(system);
-    if (!GetWindowsDirectoryW(system + at, (UINT)(ARRAY_LEN(system) - at - 1)))
+    SIZE_T n         = 0;
+    STARTUPINFOEXW s = {.StartupInfo.cb = sizeof s};
+    wchar_t system[MAX_PATH], names[4 * MAX_PATH];
+    const UINT length = GetWindowsDirectoryW(system, ARRAY_LEN(system));
+    if (!length || length >= ARRAY_LEN(system))
         return false;
+    static const wchar_t* const named[] = {L"APPDATA", L"LOCALAPPDATA", L"SystemRoot"};
+    size_t end                          = 0;
+    for (size_t i = 0; i < ARRAY_LEN(named); i++)
+        end +=
+            (size_t)swprintf(names + end, ARRAY_LEN(names) - end, L"%ls=%ls", named[i], system) + 1;
+    names[end] = 0;
     InitializeProcThreadAttributeList(NULL, ATTRIBUTES, 0, &n);
     s.lpAttributeList = xmalloc(n);
     bool ok           = InitializeProcThreadAttributeList(s.lpAttributeList, ATTRIBUTES, 0, &n);
@@ -268,7 +308,7 @@ static bool launch(Launch* l, size_t policy_bytes, PROCESS_INFORMATION* out) {
              CreateProcessAsUserW(l->token, l->program, l->line, NULL, NULL, TRUE,
                                   EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT |
                                       DETACHED_PROCESS,
-                                  system, system + at, &s.StartupInfo, out);
+                                  names, system, &s.StartupInfo, out);
         DeleteProcThreadAttributeList(s.lpAttributeList);
     }
     free(s.lpAttributeList);
@@ -283,10 +323,11 @@ static bool launch(Launch* l, size_t policy_bytes, PROCESS_INFORMATION* out) {
  * @return (bool)
  */
 bool sb_sys_start(SbProcess* p, const char* program, IpcHandle child_end) {
+    HANDLE held              = NULL;
     Launch l                 = {.channel                   = (HANDLE)child_end,
                                 .job                       = new_job(p->kind),
                                 .token                     = weak_token(),
-                                .container.AppContainerSid = container_name(p->kind),
+                                .container.AppContainerSid = container_of(p->kind, &held),
                                 .program                   = wide(program)};
     DWORD n                  = sizeof l.internet_sid;
     PROCESS_INFORMATION made = {0};
@@ -311,13 +352,17 @@ bool sb_sys_start(SbProcess* p, const char* program, IpcHandle child_end) {
         CloseHandle(made.hThread);
         p->process = (IpcHandle)made.hProcess;
         p->job     = (IpcHandle)l.job;
+        p->slot    = (IpcHandle)held;
         p->pid     = made.dwProcessId;
-    } else if (l.job) {
-        CloseHandle(l.job);
+    } else {
+        if (l.job)
+            CloseHandle(l.job);
+        if (held)
+            CloseHandle(held);
     }
     if (l.token)
         CloseHandle(l.token);
-    LocalFree(l.container.AppContainerSid);
+    FreeSid(l.container.AppContainerSid);
     CloseHandle(l.channel);
     free(l.program);
     free(l.line);
@@ -335,10 +380,13 @@ bool sb_sys_start(SbProcess* p, const char* program, IpcHandle child_end) {
 bool sb_sys_policy(SbKind kind, Str store, Buf* out) {
     if (!store.n)
         return true;
-    char* path    = str_dupz(store);
-    PSID who      = container_name(kind);
+    char* path = str_dupz(store);
+    HANDLE held;
+    PSID who      = container_of(kind, &held);
     const bool ok = who && let_in(path, who, FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE);
-    LocalFree(who);
+    FreeSid(who);
+    if (held)
+        CloseHandle(held);
     free(path);
     return ok;
 }
@@ -437,8 +485,7 @@ bool sb_sys_enter(const SbEnter* e, u32* layers) {
                           TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES | TOKEN_ADJUST_DEFAULT, &token))
         return false;
     *layers = layers_in_force();
-    if (token_number(token, TokenIsAppContainer) &&
-        token_number(token, TokenIsLessPrivilegedAppContainer))
+    if (token_number(token, TokenIsAppContainer))
         *layers |= SB_LAYER_APPCONTAINER;
     if (drop_rights(token, e->kind != SB_NETWORK))
         *layers |= SB_LAYER_NO_PRIVILEGES;
@@ -488,7 +535,10 @@ void sb_sys_end(SbProcess* p) {
         TerminateProcess((HANDLE)p->process, 1);
     CloseHandle((HANDLE)p->process);
     CloseHandle((HANDLE)p->job);
+    if (p->slot)
+        CloseHandle((HANDLE)p->slot);
     p->process = p->job = IPC_NO_HANDLE;
+    p->slot             = 0;
 }
 
 /**

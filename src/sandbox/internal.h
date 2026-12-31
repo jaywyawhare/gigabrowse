@@ -20,7 +20,7 @@ struct SbProcess {
     SbKind kind;
     IpcChannel* channel;
     i64 pid;
-    IpcHandle process, job;
+    IpcHandle process, job, slot;
     u32 layers;
     bool ready, ended;
 };
