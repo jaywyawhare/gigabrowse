@@ -2,7 +2,7 @@
 #include "os.h"
 
 WEB_EXPOSE(CustomEvent, UIEvent, FocusEvent, InputEvent, KeyboardEvent, CompositionEvent,
-           MouseEvent, WheelEvent, PointerEvent, TextEvent, DragEvent)
+           MouseEvent, WheelEvent, PointerEvent, TextEvent, DragEvent, Touch, TouchList, TouchEvent)
 WEB_EXPOSE(MessageEvent, ErrorEvent, PromiseRejectionEvent, PopStateEvent, HashChangeEvent,
            PageTransitionEvent, BeforeUnloadEvent, StorageEvent, ProgressEvent, CloseEvent,
            SubmitEvent)
@@ -131,6 +131,9 @@ void web_event_constructed(Web* w, WebEvent* e, const WVal* m) {
         *web_same(w, e, e->o.iface, "targetRanges") = web_js(w, v, NULL);
     if (web_is_a(e->o.iface, WI_PointerEvent))
         pointer_constructed(w, e, d, m);
+    if (e->o.iface == WI_TouchEvent)
+        web_touch_constructed(w, e, member(d, m, "touches"), member(d, m, "targetTouches"),
+                              member(d, m, "changedTouches"));
 }
 
 /**
@@ -183,6 +186,8 @@ static JSValue mod_state(WebEvent* e, Str key) {
 WEB_OP(KeyboardEvent, getModifierState) { return mod_state(EV, w->a[0].s); }
 
 WEB_OP(MouseEvent, getModifierState) { return mod_state(EV, w->a[0].s); }
+
+WEB_OP(TouchEvent, getModifierState) { return mod_state(EV, w->a[0].s); }
 
 /**
  * Get the scroll position of the page of w, 0 without one.

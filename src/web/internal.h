@@ -858,6 +858,9 @@ struct WebEvent {
 WebEvent* web_event_new(Web* w, WebIfaceId id, Str type, EventInit i);
 void web_event_set(WebEvent* e, const char* attr, JSValue v);
 JSValue web_event_get(WebEvent* e, const char* attr);
+JSValue web_touch_list(Web* w, const WVal* seq);
+void web_touch_constructed(Web* w, WebEvent* e, const WVal* touches, const WVal* target,
+                           const WVal* changed);
 bool web_dispatch(Web* w, JSValue target, WebEvent* e);
 bool web_dispatch_node(Web* w, Node* target, WebEvent* e);
 bool web_fire(Web* w, JSValue target, Str type, EventInit i);

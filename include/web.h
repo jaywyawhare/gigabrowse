@@ -179,6 +179,22 @@ void web_pointer_lock_event(Web* w, bool ok);
 
 bool web_dispatch_mouse(Web* w, Node* target, Str type, const MouseInfo* m);
 
+enum { TOUCH_START, TOUCH_MOVE, TOUCH_END, TOUCH_CANCEL, TOUCH_MAX = 10 };
+
+typedef struct TouchPoint {
+    int id;
+    f32 x, y, page_x, page_y, screen_x, screen_y;
+    Node* target;
+} TouchPoint;
+
+typedef struct TouchInfo {
+    int phase, n, changed;
+    TouchPoint p[TOUCH_MAX];
+    bool ctrl, shift, alt, meta;
+} TouchInfo;
+
+bool web_dispatch_touch(Web* w, Node* target, Str type, const TouchInfo* t);
+
 typedef struct KeyInfo {
     Str key, code;
     int keycode;
