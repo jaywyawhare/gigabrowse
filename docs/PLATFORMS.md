@@ -69,7 +69,7 @@ Script commands include `nav`, `idle`, `rest`, `shot`, `size`, `dark`, `key`, `t
 - Passwords need GNOME Keyring, KWallet or KeePassXC, else none are kept. Linux cannot verify who is at the keyboard.
 - Media keys need a session bus and a desktop that speaks MPRIS. Without the bus the browser leaves the keys alone.
 - H.264, HEVC, AAC, MP3, Opus and FLAC need the matching system library; the browser uses those libraries when they are present and ships none of them. VP9 needs VA-API. Pages stay in the browser process unless `BROWSER_PROCESSES=1`.
-- `make package` builds `.tar.gz`, `.deb` and AppDir (`tools/pack_linux.c`); build on the oldest C library you support.
+- `make package` builds `.tar.gz`, `.deb` and AppDir (`tools/pack_linux.c`); build on the oldest C library you support. The `.deb` installs `/etc/apparmor.d/gigabrowse`, a confined profile for the browser and `browser-child`, `-jit` and `-net`.
 
 ## Android
 
