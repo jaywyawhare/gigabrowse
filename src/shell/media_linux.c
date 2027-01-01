@@ -2026,7 +2026,8 @@ void plat_media_init(void) {
         media_absent = true;
         return;
     }
-    media_absent = false;
+    media_absent    = false;
+    media_vp9_eight = true;
     media_set_platform(&desk);
 }
 #endif

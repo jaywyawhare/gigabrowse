@@ -4,6 +4,7 @@ static const int aac_rates[16] = {96000, 88200, 64000, 48000, 44100, 32000, 2400
                                   22050, 16000, 12000, 11025, 8000,  7350};
 
 bool media_absent;
+bool media_vp9_eight;
 
 /**
  * Read an AudioSpecificConfig; false when it is damaged.
@@ -324,7 +325,9 @@ int media_can_play(Str type, bool for_source) {
         Str one            = str_trim(comma < 0 ? codecs : str_sub(codecs, 0, (size_t)comma));
         codecs             = comma < 0 ? S("") : str_sub(codecs, (size_t)comma + 1, codecs.n);
         const MediaCodec c = codec_named(one);
-        if (!plain || c == CODEC_NONE || (sound && c < CODEC_AAC) ||
+        const bool deep =
+            media_vp9_eight && str_starts(one, S("vp09.")) && !str_starts(one, S("vp09.00."));
+        if (!plain || c == CODEC_NONE || deep || (sound && c < CODEC_AAC) ||
             (str_eq(kind, S("application")) ? c == CODEC_PCM : !fits(sub, c, for_source)))
             return 0;
     }

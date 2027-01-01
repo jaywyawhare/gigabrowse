@@ -566,6 +566,19 @@ static void test_hls(void) {
 }
 
 /**
+ * A system that decodes only VP9 of 8 bits says no to the other profiles.
+ * @return (void)
+ */
+static void test_vp9_depth(void) {
+    const Str deep = S("video/webm; codecs=\"vp09.02.10.10\"");
+    const Str low  = S("video/webm; codecs=\"vp09.00.10.08\"");
+    CHECK(media_can_play(deep, true) == 2);
+    media_vp9_eight = true;
+    CHECK(media_can_play(deep, true) == 0 && media_can_play(low, true) == 2);
+    media_vp9_eight = false;
+}
+
+/**
  * What canPlayType says.
  * @return (void)
  */
@@ -647,5 +660,6 @@ int main(int argc, char** argv) {
     test_colours();
     test_length();
     test_backward_list();
+    test_vp9_depth();
     TEST_DONE();
 }
