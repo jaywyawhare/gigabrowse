@@ -1,7 +1,7 @@
 #include "dev_far.h"
 #include <stdio.h>
 
-enum { VALUES_MAX = 8000000, NAME_MAX_ = 64, FRAMES_MAX = 4096 };
+enum { VALUES_MAX = 8000000, NAME_MAX_ = 64, FRAMES_MAX = 4096, TOOL_MS = 1500, LINE_MS = 250 };
 
 typedef struct Pending {
     int tab, session, echo;
@@ -69,12 +69,12 @@ static void put_state(const Tab* t, u64 loader, Pack* out) {
  * Send bytes to the renderer of a tab.
  * @param t (Tab*)
  * @param b (Buf*) freed
- * @param wait (bool) until it has seen to them
+ * @param ms (int) how long to wait until it has seen to them, 0: not at all
  * @return (void)
  */
-static void post(Tab* t, Buf* b, bool wait) {
+static void post(Tab* t, Buf* b, int ms) {
     Buf none = {0};
-    PG(page_host_call(t->page, HOST_DEV, buf_str(b), g_acts, wait ? &none : NULL));
+    PG(page_host_wait(t->page, HOST_DEV, buf_str(b), g_acts, ms, ms ? &none : NULL));
     buf_free(&none);
     buf_free(b);
 }
@@ -102,7 +102,7 @@ void dev_far_pump(void) {
         Pack p = {.out = &b};
         pack_u32(&p, DEV_STATE, UINT32_MAX);
         put_state(t, 0, &p);
-        post(t, &b, false);
+        post(t, &b, 0);
     }
 }
 
@@ -210,10 +210,10 @@ static void read_files(const DevCall* c, Buf* out) {
  * Send a message of a tool on to the renderer of its tab.
  * @param c (const DevCall*)
  * @param method (Str)
- * @param wait (bool)
+ * @param ms (int) as in post
  * @return (void)
  */
-static void hand_on(const DevCall* c, Str method, bool wait) {
+static void hand_on(const DevCall* c, Str method, int ms) {
     Buf b      = {0};
     Pack p     = {.out = &b};
     int serial = c->s->serial;
@@ -226,7 +226,7 @@ static void hand_on(const DevCall* c, Str method, bool wait) {
     Str all = buf_str(&files);
     pack_bytes(&p, &all);
     g_acts = json_true(c->p, "userGesture");
-    post(c->t, &b, wait);
+    post(c->t, &b, ms);
     g_acts = false;
     buf_free(&files);
 }
@@ -244,7 +244,7 @@ void dev_far_pick(Tab* t, const Point* at) {
     pack_u32(&p, at != NULL, 1);
     pack_f32(&p, at ? at->x : 0);
     pack_f32(&p, at ? at->y : 0);
-    post(t, &b, false);
+    post(t, &b, 0);
 }
 
 /**
@@ -258,12 +258,12 @@ void dev_far_stops(Tab* t, bool on) {
     Pack p = {.out = &b};
     pack_u32(&p, DEV_STOPS, UINT32_MAX);
     pack_u32(&p, on, 1);
-    post(t, &b, false);
+    post(t, &b, 0);
 }
 
 /**
  * DevSide.elsewhere: what is about the document of a page that is in a renderer is done there. Our
- * own inspector waits for the answer, for a moment.
+ * own inspector waits for the answer, for a moment; a later one reaches it all the same.
  * @param c (DevCall*)
  * @param method (Str)
  * @return (bool) false: it is to be done here
@@ -275,7 +275,7 @@ bool dev_far_call(DevCall* c, Str method) {
         return false;
     if (str_eq(method, S("Page.getFrameTree")) && dev_net_holds(c->t->id))
         return false;
-    const bool ours = c->s->client->ours;
+    const int ms = !c->s->client->ours ? 0 : json_true(c->p, "replMode") ? LINE_MS : TOOL_MS;
     if (str_starts(method, S("Overlay.")))
         dev_overlay_take(c, str_eq(method, S("Overlay.highlightNode")));
     dev_far_pump();
@@ -286,7 +286,7 @@ bool dev_far_call(DevCall* c, Str method) {
                        .early = str_eq(method, S("Runtime.enable")) && !(c->s->on & DEV_RUNTIME)});
     follow(c, method);
     c->later = true;
-    hand_on(c, method, ours);
+    hand_on(c, method, ms);
     return true;
 }
 
@@ -351,7 +351,7 @@ void dev_far_after(DevCall* c, Str method) {
     if (is_both(method) || (str_eq(method, S("Page.addScriptToEvaluateOnNewDocument")) &&
                             json_true(c->p, "runImmediately"))) {
         dev_far_pump();
-        hand_on(c, method, false);
+        hand_on(c, method, 0);
     }
     if (!c->later && (str_starts(method, S("Page.")) || str_starts(method, S("Log.")) ||
                       str_starts(method, S("Network."))))
@@ -366,7 +366,7 @@ void dev_far_after(DevCall* c, Str method) {
     Pack p   = {.out = &b};
     pack_u32(&p, DEV_ECHO, UINT32_MAX);
     pack_u32(&p, (u32)g_echoes, INT32_MAX);
-    post(c->t, &b, false);
+    post(c->t, &b, 0);
 }
 
 /**
@@ -679,7 +679,7 @@ bool dev_far_give_up(void) {
         pack_u32(&p, DEV_CALL, UINT32_MAX);
         dev_pack_call(&p, &serial, &json);
         pack_bytes(&p, &none);
-        post(t, &b, false);
+        post(t, &b, 0);
         break;
     }
     return true;

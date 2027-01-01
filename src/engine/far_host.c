@@ -5,6 +5,28 @@ enum { ANSWER_MS = 1500, NEST_MS = 200 };
 u32 far_asking;
 
 /**
+ * In the browser: have the renderer of a page do something of the host, and wait so long for it.
+ * @param p (Page*)
+ * @param what (HostTopic)
+ * @param bytes (Str)
+ * @param acted (bool) the user does it
+ * @param ms (int) how long one waits for the answer
+ * @param out (Buf*) gets the answer; NULL: there is none, and nobody waits
+ * @return (bool) false: the page is not far, or gives no answer in this time
+ */
+bool page_host_wait(Page* p, HostTopic what, Str bytes, bool acted, int ms, Buf* out) {
+    if (!page_is_far(p) || p->far->pr->lost || p->far->leaving)
+        return false;
+    const FmCall q = {.what = FAR_HOST, .a = what, .text = bytes};
+    if (acted)
+        p->far->acted = now_ms();
+    if (out)
+        return far_call(p, q, NULL, out, ms);
+    far_post(p->far, q);
+    return true;
+}
+
+/**
  * In the browser: have the renderer of a page do something of the host.
  * @param p (Page*)
  * @param what (HostTopic)
@@ -14,15 +36,7 @@ u32 far_asking;
  * @return (bool) false: the page is not far, or gives no answer
  */
 bool page_host_call(Page* p, HostTopic what, Str bytes, bool acted, Buf* out) {
-    if (!page_is_far(p) || p->far->pr->lost || p->far->leaving)
-        return false;
-    const FmCall q = {.what = FAR_HOST, .a = what, .text = bytes};
-    if (acted)
-        p->far->acted = now_ms();
-    if (out)
-        return far_call(p, q, NULL, out, ANSWER_MS);
-    far_post(p->far, q);
-    return true;
+    return page_host_wait(p, what, bytes, acted, ANSWER_MS, out);
 }
 
 /**

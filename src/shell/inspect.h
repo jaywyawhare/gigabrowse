@@ -28,6 +28,7 @@ typedef struct ILog {
     char* where;
     char* key;
     int count;
+    int late;
     VEC(IValue*) parts;
 } ILog;
 
@@ -191,7 +192,7 @@ typedef struct Inspect {
     void* own[INSPECT__N];
     struct ITool tools[ITOOLS_MAX];
     int ntools;
-    int serial, waits;
+    int serial, waits, late;
     Buf got;
     bool failed;
     Arena reply;
@@ -289,6 +290,7 @@ void inspect_reveal(Inspect* v, int node);
 void inspect_look(Inspect* v);
 void inspect_open_value(Inspect* v, IValue* x);
 void inspect_run(Inspect* v, Str line);
+void inspect_late(Inspect* v, int id, const Json* result);
 bool inspect_may_paste(Inspect* v);
 void inspect_pane(Inspect* v, int pane);
 void inspect_find(Inspect* v);

@@ -235,6 +235,56 @@ static void attaching(const Tab* t) {
 }
 
 /**
+ * Wait for a line of the console that begins with a text.
+ * @param v (const Inspect*)
+ * @param want (const char*)
+ * @return (bool)
+ */
+static bool logged(const Inspect* v, const char* want) {
+    const f64 end = now_ms() + 8000;
+    for (;;) {
+        for (size_t i = 0; i < v->logs.n; i++) {
+            const ILog* l = v->logs.p[i];
+            if (l->mark == '<' && l->parts.n && str_starts(str_c(l->parts.p[0]->text), str_c(want)))
+                return true;
+        }
+        if (now_ms() > end)
+            return false;
+        rest(20);
+    }
+}
+
+#define BUSY "for (const end = Date.now() + 2500; Date.now() < end;); "
+
+/**
+ * What our console runs for longer than one waits is shown when it is ready.
+ * @return (void)
+ */
+static void slow_console(void) {
+    win_command(app.wins.p[0], CMD_INSPECT);
+    rest(400);
+    Inspect* v = inspect_of(app.wins.p[0]);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    f64 began = now_ms();
+    inspect_run(v, S(BUSY "6 * 7"));
+    CHECK(now_ms() - began < 1000);
+    CHECK(logged(v, "42"));
+    inspect_run(v, S(BUSY "nobody()"));
+    CHECK(logged(v, "ReferenceError"));
+    for (size_t i = 0; i < v->logs.n; i++) {
+        const ILog* l = v->logs.p[i];
+        CHECK(!l->parts.n || !str_eq(str_c(l->parts.p[0]->text), S("\xe2\x80\xa6")));
+    }
+    began = now_ms();
+    inspect_run(v, S("'quick'"));
+    CHECK(now_ms() - began < 1000 && logged(v, "\"quick\""));
+    win_command(app.wins.p[0], CMD_INSPECT);
+    rest(50);
+}
+
+/**
  * :hover and :focus are forced on an element and let go again.
  * @param one (Tool*) of the tab in front
  * @return (void)
@@ -292,6 +342,7 @@ int main(int argc, char** argv) {
     CHECK(page_process(a->page) != page_process(b->page));
     win_select(app.wins.p[0], tabs_find(app.wins.p[0], a));
     attaching(a);
+    slow_console();
     Tool one = {0}, two = {0};
     one.c = dev_client(hear, &one, DEV_TARGET, a->id, false);
     two.c = dev_client(hear, &two, DEV_TARGET, b->id, false);

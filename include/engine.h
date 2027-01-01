@@ -261,6 +261,7 @@ typedef struct RendererHost {
 
 void renderer_host(const RendererHost* h);
 bool page_host_call(Page* p, HostTopic what, Str bytes, bool acted, Buf* out);
+bool page_host_wait(Page* p, HostTopic what, Str bytes, bool acted, int ms, Buf* out);
 bool page_host_ask(Page* p, HostTopic what, Str bytes, Buf* out);
 void renderer_nest(HostTopic what, bool (*more)(void));
 u32 page_asking_frame(void);

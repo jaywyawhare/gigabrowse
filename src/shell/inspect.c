@@ -79,28 +79,30 @@ int inspect_int(const Json* o, const char* key, int dflt) {
 }
 
 /**
- * Send a message and wait for its result, which comes at once.
+ * Send a message and wait a moment for its result; v->late names a call that has none yet.
  * @param v (Inspect*)
  * @param method (const char*)
  * @param params (const char*) as dev_put has it
- * @return (const Json*) valid until the next message; NULL when it failed
+ * @return (const Json*) valid until the next message; NULL when it failed or is late
  */
 const Json* inspect_ask(Inspect* v, const char* method, const char* params, ...) {
+    v->late = 0;
     if (app.in_page && !dev_debug_stopped())
         return NULL;
-    const int outer = v->waits;
-    Buf b           = {0};
+    const int outer = v->waits, id = ++v->serial;
+    Buf b = {0};
     va_list ap;
-    dev_put(&b, "{'id':%d,'method':%z,'params':", ++v->serial, method);
+    dev_put(&b, "{'id':%d,'method':%z,'params':", id, method);
     va_start(ap, params);
     dev_vput(&b, params, ap);
     va_end(ap);
     buf_putc(&b, '}');
-    v->waits  = v->serial;
+    v->waits  = id;
     v->failed = true;
     dev_message(v->client, buf_str(&b));
     const bool failed = v->failed;
     v->failed         = true;
+    v->late           = v->waits == id ? id : 0;
     v->waits          = outer;
     buf_free(&b);
     arena_free(&v->reply);
@@ -109,7 +111,7 @@ const Json* inspect_ask(Inspect* v, const char* method, const char* params, ...)
 }
 
 /**
- * Handle a message of the protocol: the answer that is waited for, or an event.
+ * Handle a message of the protocol: an answer, waited for or late, or an event.
  * @param ud (void*) Inspect
  * @param json (Str)
  * @return (void)
@@ -122,11 +124,16 @@ static void on_message(void* ud, Str json) {
     const Json* p = json_get(m, "params");
     if (!method.n) {
         const Json* r = json_get(m, "result");
-        if ((int)json_num(m, "id", 0) == v->waits && r) {
-            v->failed = false;
-            v->got.n  = 0;
-            buf_puts(&v->got, r->raw);
-        }
+        const int id  = (int)json_num(m, "id", 0);
+        if (id && id == v->waits) {
+            v->waits = 0;
+            if (r) {
+                v->failed = false;
+                v->got.n  = 0;
+                buf_puts(&v->got, r->raw);
+            }
+        } else if (id)
+            inspect_late(v, id, r);
     } else if (str_eq(method, S("Page.frameNavigated")) &&
                !json_get(json_get(p, "frame"), "parentId"))
         EACH_PANEL(x) {

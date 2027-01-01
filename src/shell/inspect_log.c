@@ -263,6 +263,61 @@ static void on_console(Inspect* v, const Json* p) {
 }
 
 /**
+ * Add what was thrown to a line of the console.
+ * @param l (ILog*)
+ * @param d (const Json*) ExceptionDetails
+ * @return (void)
+ */
+static void log_thrown(ILog* l, const Json* d) {
+    const Json* e = json_get(d, "exception");
+    if (e) {
+        IValue* x = inspect_value(e, S(""), true);
+        x->tone   = INK_BAD;
+        vec_push(&l->parts, x);
+    } else
+        log_text(l, json_text(d, "text"), INK_BAD);
+}
+
+/**
+ * Fill the line of the console that says what a typed line gave.
+ * @param l (ILog*)
+ * @param r (const Json*) the result of the call, NULL when it failed
+ * @return (void)
+ */
+static void log_answer(ILog* l, const Json* r) {
+    const Json* thrown = json_get(r, "exceptionDetails");
+    l->tone            = !r || thrown ? INK_BAD : INK_TEXT;
+    if (!r)
+        log_text(l, tr_text(S("The page is busy or gone")), INK_BAD);
+    else if (thrown)
+        log_thrown(l, thrown);
+    else
+        vec_push(&l->parts, inspect_value(json_get(r, "result"), S(""), false));
+}
+
+/**
+ * The answer to a call has come after all: put it on the line that waits for it.
+ * @param v (Inspect*)
+ * @param id (int) of the call
+ * @param r (const Json*) its result, NULL when it failed
+ * @return (void)
+ */
+void inspect_late(Inspect* v, int id, const Json* r) {
+    for (size_t i = 0; i < v->logs.n; i++) {
+        ILog* l = v->logs.p[i];
+        if (l->late != id)
+            continue;
+        for (size_t k = 0; k < l->parts.n; k++)
+            inspect_value_free(l->parts.p[k]);
+        l->parts.n = 0;
+        l->late    = 0;
+        log_answer(l, r);
+        v->stale = true;
+        return;
+    }
+}
+
+/**
  * An error was not caught.
  * @param v (Inspect*)
  * @param d (const Json*) ExceptionDetails
@@ -270,15 +325,9 @@ static void on_console(Inspect* v, const Json* p) {
  * @return (void)
  */
 static void log_error(Inspect* v, const Json* d, char mark) {
-    const Json* e = json_get(d, "exception");
-    ILog* l       = log_add(v, INK_BAD, mark);
-    l->where      = mark ? NULL : place(json_text(d, "url"), (int)json_num(d, "lineNumber", 0));
-    if (e) {
-        IValue* x = inspect_value(e, S(""), true);
-        x->tone   = INK_BAD;
-        vec_push(&l->parts, x);
-    } else
-        log_text(l, json_text(d, "text"), INK_BAD);
+    ILog* l  = log_add(v, INK_BAD, mark);
+    l->where = mark ? NULL : place(json_text(d, "url"), (int)json_num(d, "lineNumber", 0));
+    log_thrown(l, d);
 }
 
 static bool g_pastes;
@@ -325,21 +374,20 @@ void inspect_run(Inspect* v, Str line) {
     }
     if (v->frames.n)
         r = inspect_ask(v, "Debugger.evaluateOnCallFrame",
-                        "{'callFrameId':%z,'expression':%s,'generatePreview':true}",
+                        "{'callFrameId':%z,'expression':%s,'generatePreview':true,'replMode':true}",
                         v->frames.p[v->frame]->id, line);
     else
         r = inspect_ask(v, "Runtime.evaluate",
                         "{'expression':%s,'includeCommandLineAPI':true,'generatePreview':true,"
-                        "'userGesture':true}",
+                        "'userGesture':true,'replMode':true}",
                         line);
-    if (!r)
-        log_text(log_add(v, INK_BAD, '<'), tr_text(S("The page is busy or gone")), INK_BAD);
-    else if (json_get(r, "exceptionDetails"))
-        log_error(v, json_get(r, "exceptionDetails"), '<');
-    else {
-        ILog* l = log_add(v, INK_TEXT, '<');
-        vec_push(&l->parts, inspect_value(json_get(r, "result"), S(""), false));
-    }
+    const int late = r ? 0 : v->late;
+    ILog* l        = log_add(v, INK_TEXT, '<');
+    if (late) {
+        l->late = late;
+        log_text(l, S("\xe2\x80\xa6"), INK_DIM);
+    } else
+        log_answer(l, r);
 }
 
 /**
