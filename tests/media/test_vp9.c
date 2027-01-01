@@ -3,9 +3,9 @@
 #include "golomb.h"
 
 typedef struct Head {
-    u32 w, h, filter, level, q;
+    u32 w, h, filter, level, q, refs;
     i32 y_dc;
-    bool key, intra, hidden, deltas, features;
+    bool key, intra, hidden, deltas, features, deep, sized;
 } Head;
 
 /**
@@ -49,19 +49,22 @@ static void tail(Out* o, const Head* t) {
 }
 
 /**
- * Write the uncompressed header of a frame of profile 0, with a byte of data after it.
+ * Write the uncompressed header of a frame of profile 0, or 2 at 10 bits, with a byte of data after
+ * it.
  * @param o (Out*) empty
  * @param t (const Head*)
  * @return (Str)
  */
 static Str frame(Out* o, const Head* t) {
     put(o, 2, 2);
-    put(o, 0, 3);
+    put(o, t->deep ? 2 : 0, 3);
     put(o, !t->key, 1);
     put(o, !t->hidden, 1);
     put(o, 0, 1);
     if (t->key) {
         put(o, 0x498342, 24);
+        if (t->deep)
+            put(o, 0, 1);
         put(o, 2, 3);
         put(o, 0, 1);
     } else {
@@ -77,8 +80,13 @@ static Str frame(Out* o, const Head* t) {
         put(o, t->h - 1, 16);
         put(o, 0, 1);
     } else {
-        put(o, 0, 12);
-        put(o, 1, 1);
+        put(o, t->refs, 12);
+        if (t->sized) {
+            put(o, 0, 3);
+            put(o, t->w - 1, 16);
+            put(o, t->h - 1, 16);
+        } else
+            put(o, 1, 1);
         put(o, 0, 2);
         put(o, t->filter > 3, 1);
         if (t->filter <= 3)
@@ -181,6 +189,42 @@ static void test_references(void) {
 }
 
 /**
+ * A reference of an unusable size may stay in a slot, as long as one of the three can be used.
+ * @return (void)
+ */
+static void test_scaled(void) {
+    Vp9 s = {0};
+    Vp9Frame f;
+    Head t = {.w = 64, .h = 64, .q = 50, .key = true};
+    CHECK(take(&s, t, &f));
+    t.key   = false;
+    t.intra = t.hidden = true;
+    t.w = t.h = 16;
+    CHECK(take(&s, t, &f) && f.refresh == 2);
+    t.intra = t.hidden = false;
+    t.refs             = 0x200;
+    CHECK(take(&s, t, &f) && f.w == 16 && f.h == 16);
+    t.sized = true;
+    t.refs  = 0;
+    t.w = t.h = 16;
+    CHECK(!take(&s, t, &f));
+}
+
+/**
+ * A stream of 10 bits keeps its depth between key frames and has quantizers of its own.
+ * @return (void)
+ */
+static void test_deep(void) {
+    Vp9 s = {0};
+    Vp9Frame f;
+    Head t = {.w = 64, .h = 64, .q = 50, .key = true, .deep = true};
+    CHECK(take(&s, t, &f) && f.profile == 2 && f.depth == 10);
+    CHECK(f.seg[0].y_ac == 204 && f.seg[0].y_dc == 178);
+    t.key = false;
+    CHECK(take(&s, t, &f) && f.depth == 10 && f.seg[0].y_ac == 204 && f.seg[0].uv_dc == 178);
+}
+
+/**
  * A superframe is split where its index says; an index that does not fit is refused.
  * @return (void)
  */
@@ -201,6 +245,8 @@ int main(void) {
     test_quantizers();
     test_kinds();
     test_references();
+    test_scaled();
+    test_deep();
     test_split();
     TEST_DONE();
 }

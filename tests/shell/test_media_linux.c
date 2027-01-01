@@ -120,7 +120,7 @@ static void hush(void* ud, f32* out, int n) {
 }
 
 /**
- * VP9 is claimed only when VA-API has it, and a key frame of 10 bits (profile 2) is refused.
+ * VP9 is claimed only as far as VA-API has it, and a key frame of 12 bits is refused.
  * @return (void)
  */
 static void test_vp9(void) {
@@ -130,8 +130,12 @@ static void test_vp9(void) {
     f->h                   = 64;
     void* d                = m->video_open(f, NULL, NULL);
     CHECK(media_can(CODEC_VP9) == (d != NULL));
-    static const char deep[] = "\x92\x49\x83\x42\x20\x01\xf8\x01\xf9\x00\x03\x20\x00\x00\x80\x00";
-    MediaPacket p            = {.data = (char*)deep, .n = sizeof deep - 1};
+    CHECK(media_can_play(S("video/webm; codecs=\"vp9\""), false) == (d ? 2 : 0));
+    CHECK(media_can_play(S("video/webm; codecs=\"vp09.02.10.10\""), true) ==
+          (media_can(CODEC_VP9_10) ? 2 : 0));
+    CHECK(!media_can_play(S("video/webm; codecs=\"vp09.02.10.12\""), true));
+    static const char twelve[] = "\x92\x49\x83\x42\xa0\x01\xf8\x01\xf9\x00\x03\x20\x00\x00\x80\x00";
+    MediaPacket p              = {.data = (char*)twelve, .n = sizeof twelve - 1};
     if (d) {
         CHECK(!m->video_decode(d, &p, false));
         m->video_close(d);
@@ -158,8 +162,8 @@ static void compare(void* ud, MediaFrame* f) {
         for (int x = 0; x < f->s->w; x++)
             sum = (sum ^ f->s->px[y * f->s->stride + x]) * 16777619u;
     seen->got++;
-    seen->wrong +=
-        i < 0 || i >= seen->n || f->s->w != seen->w || f->s->h != seen->h || sum != seen->sums[i];
+    seen->wrong += i < 0 || i >= seen->n ||
+                   (seen->w && (f->s->w != seen->w || f->s->h != seen->h)) || sum != seen->sums[i];
     media_frame_unref(f);
 }
 
@@ -236,6 +240,21 @@ static void test_vp9_sizes(void) {
         seen = i == 1 ? wide : small;
         CHECK(!feed(&dec, streams[i], 0, &seen) && seen.got == seen.n && !seen.wrong);
     }
+    if (dec)
+        media_platform()->video_close(dec);
+}
+
+/**
+ * A stream that shrinks between key frames decodes though unused references are too large.
+ * @return (void)
+ */
+static void test_vp9_resize(void) {
+    if (!media_can(CODEC_VP9))
+        return;
+    Seen seen = {vp9_resize_sums, ARRAY_LEN(vp9_resize_sums), 0, 0, 0, 0};
+    void* dec = NULL;
+    CHECK(!feed(&dec, str_n((const char*)vp9_resize, sizeof vp9_resize), 0, &seen) &&
+          seen.got == seen.n && !seen.wrong);
     if (dec)
         media_platform()->video_close(dec);
 }
@@ -447,7 +466,10 @@ int main(int argc, char** argv) {
                   ARRAY_LEN(vp9_small_sums), 98, 66);
     test_pictures(CODEC_VP9, str_n((const char*)vp9_wide, sizeof vp9_wide), vp9_wide_sums,
                   ARRAY_LEN(vp9_wide_sums), 544, 32);
+    test_pictures(CODEC_VP9_10, str_n((const char*)vp9_deep, sizeof vp9_deep), vp9_deep_sums,
+                  ARRAY_LEN(vp9_deep_sums), 98, 66);
     test_vp9_sizes();
+    test_vp9_resize();
     test_sink();
     test_graph();
     for (int i = 1; i < argc; i++)

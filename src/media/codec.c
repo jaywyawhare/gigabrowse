@@ -4,7 +4,6 @@ static const int aac_rates[16] = {96000, 88200, 64000, 48000, 44100, 32000, 2400
                                   22050, 16000, 12000, 11025, 8000,  7350};
 
 bool media_absent;
-bool media_vp9_eight;
 
 /**
  * Read an AudioSpecificConfig; false when it is damaged.
@@ -295,6 +294,21 @@ static bool param(Str rest, Str name, Str* out) {
 }
 
 /**
+ * Tell whether the system, if there is one to ask, decodes what a VP9 codecs entry names.
+ * @param s (Str)
+ * @return (bool)
+ */
+static bool vp9_played(Str s) {
+    if (!media_platform()->can)
+        return true;
+    if (!str_starts(s, S("vp09.")) || str_starts(s, S("vp09.00.")))
+        return media_can(CODEC_VP9);
+    const bool ten =
+        str_starts(s, S("vp09.02.")) && s.n >= 13 && str_eq(str_sub(s, 11, 13), S("10"));
+    return media_can(ten ? CODEC_VP9_10 : CODEC_VP9_REST);
+}
+
+/**
  * Answer canPlayType and its relatives: 0 no, 1 maybe, 2 probably.
  * @param type (Str) a MIME type with parameters
  * @param for_source (bool) for Media Source Extensions
@@ -325,9 +339,8 @@ int media_can_play(Str type, bool for_source) {
         Str one            = str_trim(comma < 0 ? codecs : str_sub(codecs, 0, (size_t)comma));
         codecs             = comma < 0 ? S("") : str_sub(codecs, (size_t)comma + 1, codecs.n);
         const MediaCodec c = codec_named(one);
-        const bool deep =
-            media_vp9_eight && str_starts(one, S("vp09.")) && !str_starts(one, S("vp09.00."));
-        if (!plain || c == CODEC_NONE || deep || (sound && c < CODEC_AAC) ||
+        const bool lacks   = c == CODEC_VP9 && !vp9_played(one);
+        if (!plain || c == CODEC_NONE || lacks || (sound && c < CODEC_AAC) ||
             (str_eq(kind, S("application")) ? c == CODEC_PCM : !fits(sub, c, for_source)))
             return 0;
     }

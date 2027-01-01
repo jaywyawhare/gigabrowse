@@ -565,17 +565,40 @@ static void test_hls(void) {
     hls_free(&l);
 }
 
+static u32 g_decodes;
+
 /**
- * A system that decodes only VP9 of 8 bits says no to the other profiles.
+ * MediaPlatform.can of a system that decodes what a test sets.
+ * @param c (MediaCodec)
+ * @return (bool)
+ */
+static bool decodes(MediaCodec c) { return g_decodes >> c & 1; }
+
+/**
+ * A VP9 string is answered no where the system has no VP9, or not that depth or profile of it.
  * @return (void)
  */
-static void test_vp9_depth(void) {
-    const Str deep = S("video/webm; codecs=\"vp09.02.10.10\"");
-    const Str low  = S("video/webm; codecs=\"vp09.00.10.08\"");
-    CHECK(media_can_play(deep, true) == 2);
-    media_vp9_eight = true;
-    CHECK(media_can_play(deep, true) == 0 && media_can_play(low, true) == 2);
-    media_vp9_eight = false;
+static void test_vp9_answers(void) {
+    static const MediaPlatform system = {.can = decodes};
+    static const char* const types[]  = {
+        "video/webm; codecs=\"vp9\"", "video/webm; codecs=\"vp09.00.10.08\"",
+        "video/webm; codecs=\"vp09.02.10.10\"", "video/webm; codecs=\"vp09.02.10.12\""};
+
+    static const struct {
+        u32 has;
+        int n;
+    } rows[] = {{0, 0},
+                {1u << CODEC_VP9, 2},
+                {1u << CODEC_VP9 | 1u << CODEC_VP9_10, 3},
+                {1u << CODEC_VP9 | 1u << CODEC_VP9_10 | 1u << CODEC_VP9_REST, 4}};
+
+    media_set_platform(&system);
+    for (size_t i = 0; i < ARRAY_LEN(rows); i++) {
+        g_decodes = rows[i].has;
+        for (int k = 0; k < (int)ARRAY_LEN(types); k++)
+            CHECK(media_can_play(str_c(types[k]), true) == (k < rows[i].n ? 2 : 0));
+    }
+    media_set_platform(NULL);
 }
 
 /**
@@ -660,6 +683,6 @@ int main(int argc, char** argv) {
     test_colours();
     test_length();
     test_backward_list();
-    test_vp9_depth();
+    test_vp9_answers();
     TEST_DONE();
 }

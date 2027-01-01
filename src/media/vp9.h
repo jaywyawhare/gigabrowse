@@ -27,6 +27,7 @@ typedef struct Vp9Frame {
 typedef struct Vp9 {
     u16 w[VP9_SLOTS], h[VP9_SLOTS];
     i8 ref_delta[4], mode_delta[2];
+    u8 depth;
     bool seg_abs;
     u8 seg_on[VP9_SEGMENTS];
     i16 seg_data[VP9_SEGMENTS][4];

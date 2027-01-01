@@ -401,7 +401,10 @@ static Decoder* decoder_new(const MediaFormat* f) {
  * @param c (MediaCodec)
  * @return (bool)
  */
-static bool can(MediaCodec c) { return g_codecs >> c & 1; }
+static bool can(MediaCodec c) {
+    const bool vp9 = c == CODEC_VP9_10 || c == CODEC_VP9_REST;
+    return g_codecs >> (vp9 ? CODEC_VP9 : c) & 1;
+}
 
 /**
  * MediaPlatform.video_open.
@@ -411,7 +414,7 @@ static bool can(MediaCodec c) { return g_codecs >> c & 1; }
  * @return (void*)
  */
 static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* f), void* ud) {
-    if (!can(f->codec) || f->w < 1 || f->h < 1)
+    if (f->codec > CODEC_PCM || !can(f->codec) || f->w < 1 || f->h < 1)
         return NULL;
     Decoder* d;
     if (f->codec == CODEC_VP8 || f->codec == CODEC_AV1) {
@@ -671,7 +674,7 @@ static void codec_probe(void) {
         memset(&g_mf, 0, sizeof g_mf);
         return;
     }
-    for (MediaCodec c = CODEC_H264; c < CODEC_COUNT; c++) {
+    for (MediaCodec c = CODEC_H264; c <= CODEC_PCM; c++) {
         IMFTransform* mft = make_mft(c);
         if (!mft)
             continue;

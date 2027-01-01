@@ -240,7 +240,7 @@ static bool codec_has(MediaCodec c) {
 static bool can(MediaCodec c) {
     if (c == CODEC_VP8 || c == CODEC_AV1)
         return true;
-    return codec_has(c);
+    return codec_has(c == CODEC_VP9_10 || c == CODEC_VP9_REST ? CODEC_VP9 : c);
 }
 
 /**
@@ -478,7 +478,7 @@ static bool start_video(SoftVideo* v) {
  * @return (void*)
  */
 static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* f), void* ud) {
-    if (!can(f->codec) || f->w < 1 || f->h < 1)
+    if (f->codec > CODEC_PCM || !can(f->codec) || f->w < 1 || f->h < 1)
         return NULL;
     SoftVideo* v = xcalloc(1, sizeof *v);
     v->fmt       = media_format_ref((MediaFormat*)f);

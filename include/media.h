@@ -19,6 +19,8 @@ typedef enum {
     CODEC_VORBIS,
     CODEC_FLAC,
     CODEC_PCM,
+    CODEC_VP9_10,
+    CODEC_VP9_REST,
     CODEC_COUNT
 } MediaCodec;
 
@@ -233,7 +235,6 @@ void media_set_silent(bool on);
 bool media_can(MediaCodec c);
 
 extern bool media_absent;
-extern bool media_vp9_eight;
 int media_can_play(Str type, bool for_source);
 
 typedef struct MediaFeed {

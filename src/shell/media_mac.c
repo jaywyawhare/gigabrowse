@@ -70,6 +70,8 @@ static bool can(MediaCodec c) {
     static int vp9 = -1;
     switch (c) {
     case CODEC_VP9:
+    case CODEC_VP9_10:
+    case CODEC_VP9_REST:
         if (vp9 < 0) {
             VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9);
             vp9 = VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9);
@@ -233,7 +235,7 @@ static CVPixelBufferRef bright(const MacVideo* v, CVPixelBufferRef im) {
     const CGRect clean = CVImageBufferGetCleanRect(im);
     CFTypeRef how      = CVBufferCopyAttachment(im, kCVImageBufferTransferFunctionKey, NULL);
     const bool hdr     = how && (CFEqual(how, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ) ||
-                             CFEqual(how, kCVImageBufferTransferFunction_ITU_R_2100_HLG));
+                                 CFEqual(how, kCVImageBufferTransferFunction_ITU_R_2100_HLG));
     if (how)
         CFRelease(how);
     if (!hdr || v->fmt->turn || !CVPixelBufferGetIOSurface(im) ||
@@ -415,7 +417,7 @@ static bool decode_soft(MacVideo* v, const MediaPacket* p, bool show) {
  * @return (void*)
  */
 static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* f), void* ud) {
-    if (!can(f->codec) || f->w < 1 || f->h < 1)
+    if (f->codec > CODEC_PCM || !can(f->codec) || f->w < 1 || f->h < 1)
         return NULL;
     MacVideo* v = xcalloc(1, sizeof *v);
     v->fmt      = media_format_ref((MediaFormat*)f);

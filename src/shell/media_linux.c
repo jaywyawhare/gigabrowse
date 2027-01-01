@@ -21,6 +21,7 @@ enum {
     VA_PROFILE_HEVC      = 17,
     VA_PROFILE_HEVC_10   = 18,
     VA_PROFILE_VP9       = 19,
+    VA_PROFILE_VP9_2     = 21,
     VA_VLD               = 1,
     VA_RT_YUV420         = 1,
     VA_RT_YUV420_10      = 0x100,
@@ -35,6 +36,7 @@ enum {
     VA_FOURCC_NV12_      = 0x3231564e,
     VA_FOURCC_P010_      = 0x30313050,
     VA_INVALID           = 0xffffffff,
+    VA_UNSUPPORTED       = 0x80000000,
     VA_H264_SHORT        = 0x8,
     VA_H264_LONG         = 0x10,
     PA_FLOAT32LE         = 5,
@@ -380,7 +382,7 @@ static struct {
     int (*mk_image)(VaDisplay, VaImageFormat*, int, int, VaImage*);
     VaDisplay dpy;
     int drm;
-    bool ready, h264, hevc, vp9;
+    bool ready, h264, hevc, vp9, vp9_10;
     u32 slice[64];
 } g_va;
 
@@ -1037,12 +1039,16 @@ static int vp9_drop(SoftVideo* v) {
  * @return (int) index of the surface to decode into, or -1
  */
 static int vp9_surface(SoftVideo* v, const Vp9Frame* f) {
-    v->w = f->w;
-    v->h = f->h;
-    if (v->va && f->key && (v->w != v->ctx_w || v->h != v->ctx_h))
+    v->w            = f->w;
+    v->h            = f->h;
+    const bool deep = f->depth == 10;
+    if (v->va && f->key && (v->w != v->ctx_w || v->h != v->ctx_h || deep != v->deep))
         vp9_drop(v);
+    if (v->va && deep != v->deep)
+        return vp9_drop(v);
     if (!v->va) {
-        if (!va_begin(v, VA_PROFILE_VP9))
+        v->deep = deep;
+        if (!va_begin(v, deep ? VA_PROFILE_VP9_2 : VA_PROFILE_VP9))
             return vp9_drop(v);
         for (int i = 0; i < v->nsurf; i++)
             v->size[i] = (u32)v->w << 16 | (u32)v->h;
@@ -1057,8 +1063,8 @@ static int vp9_surface(SoftVideo* v, const Vp9Frame* f) {
         return si;
     g_va.rm_surfaces(g_va.dpy, &v->surfaces[si], 1);
     v->size[si] = 0;
-    if (g_va.mk_surfaces(g_va.dpy, VA_RT_YUV420, (u32)v->w, (u32)v->h, &v->surfaces[si], 1, NULL,
-                         0))
+    if (g_va.mk_surfaces(g_va.dpy, v->deep ? VA_RT_YUV420_10 : VA_RT_YUV420, (u32)v->w, (u32)v->h,
+                         &v->surfaces[si], 1, NULL, 0))
         return vp9_drop(v);
     v->size[si] = (u32)v->w << 16 | (u32)v->h;
     return si;
@@ -1080,7 +1086,7 @@ static bool vp9_again(SoftVideo* v, int slot, const MediaPacket* p) {
 }
 
 /**
- * Decode one VP9 frame of profile 0.
+ * Decode one VP9 frame of 4:2:0, of 8 bits or 10, where the driver has its profile.
  * @param v (SoftVideo*)
  * @param data (Str)
  * @param p (const MediaPacket*)
@@ -1089,10 +1095,12 @@ static bool vp9_again(SoftVideo* v, int slot, const MediaPacket* p) {
  */
 static bool vp9_one(SoftVideo* v, Str data, const MediaPacket* p, bool show) {
     Vp9Frame f;
-    if (!vp9_parse(&v->vp, data, &f) || f.profile || !f.sub_x || !f.sub_y)
+    if (!vp9_parse(&v->vp, data, &f) || (f.profile & 1) || !f.sub_x || !f.sub_y)
         return false;
     if (f.existing >= 0)
         return !show || vp9_again(v, f.existing, p);
+    if (f.depth == 8 ? !g_va.vp9 : f.depth != 10 || !g_va.vp9_10)
+        return false;
     const int si = vp9_surface(v, &f);
     if (si < 0)
         return false;
@@ -1453,6 +1461,8 @@ static bool can(MediaCodec c) {
         return g_va.hevc;
     case CODEC_VP9:
         return g_va.vp9;
+    case CODEC_VP9_10:
+        return g_va.vp9 && g_va.vp9_10;
     case CODEC_AAC:
         return g_snd.aac_ok;
     case CODEC_MP3:
@@ -1474,7 +1484,7 @@ static bool can(MediaCodec c) {
  * @return (void*)
  */
 static void* video_open(const MediaFormat* f, void (*out)(void* ud, MediaFrame* f), void* ud) {
-    if (!can(f->codec) || f->w < 1 || f->h < 1)
+    if (f->codec > CODEC_PCM || !can(f->codec) || f->w < 1 || f->h < 1)
         return NULL;
     SoftVideo* v = xcalloc(1, sizeof *v);
     v->fmt       = media_format_ref((MediaFormat*)f);
@@ -1936,6 +1946,11 @@ static void va_probe(void) {
         main8 |= profiles[i] == VA_PROFILE_HEVC;
         main10 |= profiles[i] == VA_PROFILE_HEVC_10;
         g_va.vp9 |= profiles[i] == VA_PROFILE_VP9;
+        if (profiles[i] == VA_PROFILE_VP9_2) {
+            VaAttr rt = {VA_CFG_RT, 0};
+            g_va.get_attr(g_va.dpy, profiles[i], VA_VLD, &rt, 1);
+            g_va.vp9_10 = rt.value != VA_UNSUPPORTED && rt.value & VA_RT_YUV420_10;
+        }
     }
     g_va.hevc = main8 && main10;
 }
@@ -2027,8 +2042,7 @@ void plat_media_init(void) {
         media_absent = true;
         return;
     }
-    media_absent    = false;
-    media_vp9_eight = true;
+    media_absent = false;
     media_set_platform(&desk);
 }
 #endif
