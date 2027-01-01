@@ -240,7 +240,7 @@ static void zero(Chip* c, const Thing* t) {
 }
 
 /**
- * Make the storage of a texture: several samples live in a renderbuffer.
+ * Make the storage of a texture: several samples live in a renderbuffer, as many as the chip has.
  * @param t (Thing*)
  * @param f (const GlFormat*)
  * @return (void)
@@ -252,7 +252,8 @@ static void make(Thing* t, const GlFormat* f) {
     if (g->samples > 1) {
         gl.gen_renderbuffers(1, &t->extra);
         gl.bind_renderbuffer(GL_RENDERBUFFER_, t->extra);
-        gl.renderbuffer_storage_ms(GL_RENDERBUFFER_, (GlSize)g->samples, f->internal, w, h);
+        const GlSize samples = MIN((GlSize)g->samples, gl.most_samples);
+        gl.renderbuffer_storage_ms(GL_RENDERBUFFER_, samples, f->internal, w, h);
         return;
     }
     gl.gen_textures(1, &t->name);

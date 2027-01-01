@@ -33,6 +33,19 @@ static void* open_lib(const char* const* names) {
     return NULL;
 }
 
+/**
+ * Load a call by its name, or else by the other name that it has.
+ * @param lib (void*)
+ * @param to (void*)
+ * @param name (const char*)
+ * @param other (const char*)
+ * @return (void)
+ */
+static void load_either(void* lib, void* to, const char* name, const char* other) {
+    if (!load_one(lib, to, name))
+        load_one(lib, to, other);
+}
+
 typedef struct Name {
     void* to;
     const char* name;
@@ -183,6 +196,7 @@ static bool load_gl(void) {
                                  {&gl.end_query, "glEndQuery"},
                                  {&gl.query_uiv, "glGetQueryObjectuiv"},
                                  {&gl.finish, "glFinish"},
+                                 {&gl.get_integer, "glGetIntegerv"},
                                  {&gl.get_error, "glGetError"},
                                  {&gl.depth_func, "glDepthFunc"},
                                  {&gl.cull_face, "glCullFace"},
@@ -195,11 +209,8 @@ static bool load_gl(void) {
     void* gles                = open_lib(gles_names);
     if (!egl || !gles)
         return false;
-    load_one(egl, &gl.get_platform_display, "eglGetPlatformDisplayEXT");
-    if (!gl.get_platform_display)
-        load_one(egl, &gl.get_platform_display, "eglGetPlatformDisplay");
-    if (!load_one(gles, &gl.copy_image, "glCopyImageSubData"))
-        load_one(gles, &gl.copy_image, "glCopyImageSubDataEXT");
+    load_either(egl, &gl.get_platform_display, "eglGetPlatformDisplayEXT", "eglGetPlatformDisplay");
+    load_either(gles, &gl.copy_image, "glCopyImageSubData", "glCopyImageSubDataEXT");
     return load_all(egl, egl_calls, ARRAY_LEN(egl_calls)) &&
            load_all(gles, calls, ARRAY_LEN(calls)) && load_uniforms(gles);
 }
@@ -248,13 +259,16 @@ static bool open_context(Chip* c) {
 }
 
 /**
- * Load OpenGL ES and open the chip before the sandbox closes.
+ * Open the chip before the sandbox closes; Mesa is told to make no code: softpipe and no SSE.
  * @return (void)
  */
 void gpu_before(void) {
+    setenv("GALLIUM_DRIVER", "softpipe", 1);
+    setenv("GALLIUM_NOSSE", "1", 1);
     g_chip = xcalloc(1, sizeof *g_chip);
     if (!load_gl() || !open_context(g_chip))
         return;
+    gl.get_integer(GL_MAX_SAMPLES_, &gl.most_samples);
     gl.gen_framebuffers(1, &g_chip->fbo);
     gl.gen_framebuffers(1, &g_chip->read_fbo);
     gl.gen_framebuffers(1, &g_chip->draw_fbo);

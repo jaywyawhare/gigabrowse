@@ -98,7 +98,7 @@ Cross-origin answers without CORS are passed only as pictures, sound, fonts, scr
 
 **macOS.** A deny-by-default profile (`sandbox_mac.c`) applied by the child, with system calls, Mach traps and kernel routines listed; about forty operations are denied by name (`tests/sandbox/test_profile.c`). Children have the hardened runtime and library validation. `libsandbox` has no public header for this, may change, and the App Store would not take it.
 
-**Linux.** Namespaces (user, pid, network, mount, ipc, uts, cgroup), empty read-only root, no capabilities, `no_new_privs`, Landlock and seccomp (20 calls for a decoder). Where mounts are not allowed (Ubuntu without the AppArmor profile), Landlock and seccomp hold alone. A kernel with neither is refused.
+**Linux.** Namespaces (user, pid, network, mount, ipc, uts, cgroup), empty read-only root, no capabilities, `no_new_privs`, Landlock and seccomp (20 calls for a decoder). Where mounts are not allowed (Ubuntu without the AppArmor profile), Landlock and seccomp hold alone. A kernel with neither is refused. The GPU process may make no executable memory, so Mesa is told (`gl_linux.c`) to draw in software with softpipe and, on x86, to write no SSE code of its own. Neither needs a call beyond the list.
 
 The `.deb` installs `/etc/apparmor.d/gigabrowse`; the tar and AppDir carry the same profile, loaded at the next start of the system or by `sudo apparmor_parser -r /etc/apparmor.d/gigabrowse`. It is there to allow user namespaces and is not a second wall.
 

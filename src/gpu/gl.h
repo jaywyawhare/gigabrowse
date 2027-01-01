@@ -88,6 +88,7 @@ enum {
     GL_REPEAT_                    = 0x2901,
     GL_POLYGON_OFFSET_FILL_       = 0x8037,
     GL_RGB10_A2_                  = 0x8059,
+    GL_MAX_SAMPLES_               = 0x8D57,
     GL_RGBA8_                     = 0x8058,
     GL_TEXTURE_3D_                = 0x806F,
     GL_TEXTURE_WRAP_R_            = 0x8072,
@@ -361,6 +362,7 @@ typedef struct Gl {
     void (*end_query)(GlEnum);
     void (*query_uiv)(GlUint, GlEnum, GlUint*);
     void (*finish)(void);
+    void (*get_integer)(GlEnum, GlInt*);
     GlEnum (*get_error)(void);
     void (*depth_func)(GlEnum);
     void (*cull_face)(GlEnum);
@@ -369,6 +371,7 @@ typedef struct Gl {
     void (*blend_func_separate)(GlEnum, GlEnum, GlEnum, GlEnum);
     void (*blend_equation_separate)(GlEnum, GlEnum);
     void (*blend_color)(GlFloat, GlFloat, GlFloat, GlFloat);
+    GlInt most_samples;
 } Gl;
 
 extern Gl gl;
