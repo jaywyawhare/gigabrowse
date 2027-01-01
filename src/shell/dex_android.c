@@ -89,6 +89,25 @@ jclass java_cls(JNIEnv* e, const char* name) {
 }
 
 /**
+ * Answer the methods that every Java object has: the system keeps listeners in tables, and a null
+ * from hashCode or equals is an exception there.
+ * @param e (JNIEnv*)
+ * @param name (Str)
+ * @param proxy (jobject)
+ * @param args (jobjectArray)
+ * @return (jobject) NULL when the method is not one of them
+ */
+static jobject of_object(JNIEnv* e, Str name, jobject proxy, jobjectArray args) {
+    if (str_eq(name, S("hashCode")))
+        return java_ask_class(e, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", 1);
+    if (str_eq(name, S("equals")) && args)
+        return java_ask_class(
+            e, "java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;",
+            (*e)->IsSameObject(e, proxy, (*e)->GetObjectArrayElement(e, args, 0)));
+    return str_eq(name, S("toString")) ? java_text(e, S("gb.Hook")) : NULL;
+}
+
+/**
  * InvocationHandler: pass a call of an interface to the C function that listens for it.
  * @param e (JNIEnv*)
  * @param self (jobject)
@@ -102,17 +121,17 @@ static jobject on_invoke(JNIEnv* e, jobject self, jobject proxy, jobject method,
     Buf name      = {0};
     JavaHeard* fn = NULL;
     UNUSED(self);
-    UNUSED(proxy);
     java_from_text(e, java_ask(e, method, "getName", "()Ljava/lang/String;"), &name);
     pthread_mutex_lock(&hear_lock);
     for (size_t i = 0; i < heard.n; i++)
         if (str_eq(buf_str(&name), str_c(heard.p[i].name)))
             fn = heard.p[i].fn;
     pthread_mutex_unlock(&hear_lock);
+    jobject out = of_object(e, buf_str(&name), proxy, args);
     buf_free(&name);
     if (fn)
         fn(e, args);
-    return NULL;
+    return out;
 }
 
 /**
