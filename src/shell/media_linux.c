@@ -2026,6 +2026,7 @@ void plat_media_init(void) {
     codec_probe();
     va_probe();
     encode_linux_load();
+    desk.encodes = linux_encode_ready;
     if (linux_encode_ready(CODEC_H264)) {
         desk.picture_encoder       = linux_picture_encoder;
         desk.picture_encode        = linux_picture_encode;

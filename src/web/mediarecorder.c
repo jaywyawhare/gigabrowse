@@ -246,7 +246,10 @@ static bool read_codecs(Str rest, bool webm, RecType* out) {
             str_ieq(name, S("avc1")) || str_ieq(name, S("avc3")) || str_ieq(one, S("h264"));
         const bool tone = webm ? str_ieq(one, S("opus"))
                                : str_ieq(one, S("mp4a.40.2")) || str_ieq(one, S("mp4a"));
-        if ((!film && !tone) || (film && !out->pictures))
+        if ((!film && !tone) || (film && !out->pictures) ||
+            !media_encodes(film   ? CODEC_H264
+                           : webm ? CODEC_OPUS
+                                  : CODEC_AAC))
             return false;
     }
     return true;
@@ -271,7 +274,8 @@ static bool read_type(Str s, RecType* out) {
         return false;
     out->type = webm ? RECORD_WEBM : RECORD_MP4;
     if (!rest.n)
-        return true;
+        return (!out->pictures || media_encodes(CODEC_H264)) &&
+               media_encodes(webm ? CODEC_OPUS : CODEC_AAC);
     if (!str_ieq(str_sub(rest, 0, 7), S("codecs=")))
         return false;
     return read_codecs(str_sub(rest, 7, rest.n), webm, out);
@@ -303,6 +307,8 @@ WEB_CTOR(MediaRecorder) {
     if (mime.n && !read_type(mime, &type))
         return web_fail(w, "NotSupportedError", "The type (" STR_FMT ") is not supported.",
                         STR_ARG(mime));
+    if (!mime.n && !media_encodes(CODEC_OPUS) && media_encodes(CODEC_AAC))
+        type.type = RECORD_MP4;
     Recorder* r = web_obj_new_ctor(w, sizeof *r);
     if (!r)
         return JS_EXCEPTION;

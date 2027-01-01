@@ -849,6 +849,16 @@ static Gpu* open_chip(void) {
 static IpcHandle open_calls(void) { return open_way(MM_CALLS); }
 
 /**
+ * MediaPlatform.encodes: what the browser said it can code.
+ * @param c (MediaCodec)
+ * @return (bool)
+ */
+static bool encodes(MediaCodec c) {
+    const int bit = c == CODEC_H264 ? CAN_H264 : c == CODEC_AAC ? CAN_AAC : CAN_OPUS;
+    return far.codecs >> bit & 1;
+}
+
+/**
  * Have the browser decode and play for this process from now on.
  * @param h (IpcHandle) taken
  * @param codecs (u32) that it can
@@ -865,16 +875,20 @@ void far_media_join(IpcHandle h, u32 codecs) {
                                   .audio_decode = audio_decode,
                                   .audio_close  = decoder_close,
                                   .sink_open    = sink_open,
-                                  .sink_close   = sink_close};
-    if (codecs >> CAN_ENCODE & 1) {
+                                  .sink_close   = sink_close,
+                                  .encodes      = encodes};
+    media_absent               = codecs >> CAN_NOTHING & 1;
+    if (codecs >> CAN_H264 & 1) {
         there.picture_encoder       = picture_encoder;
         there.picture_encode        = picture_encode;
         there.picture_encoder_bits  = picture_encoder_bits;
         there.picture_encoder_close = encoder_close;
-        there.sound_encoder         = sound_encoder;
-        there.sound_encoder_format  = sound_encoder_format;
-        there.sound_encode          = sound_encode;
-        there.sound_encoder_close   = encoder_close;
+    }
+    if (codecs >> CAN_AAC & 1 || codecs >> CAN_OPUS & 1) {
+        there.sound_encoder        = sound_encoder;
+        there.sound_encoder_format = sound_encoder_format;
+        there.sound_encode         = sound_encode;
+        there.sound_encoder_close  = encoder_close;
     }
     there.holds = codecs >> CAN_HOLD & 1;
     pthread_t th;

@@ -130,7 +130,10 @@ typedef struct MediaRing {
 enum {
     MEDIA_SLOTS  = 32,
     ENC_SLOTS    = 3,
-    CAN_ENCODE   = 31,
+    CAN_H264     = 24,
+    CAN_AAC      = 25,
+    CAN_OPUS     = 26,
+    CAN_NOTHING  = 27,
     CAN_HOLD     = 30,
     RING_FRAMES  = 1 << 14,
     RING_HEAD    = 64,

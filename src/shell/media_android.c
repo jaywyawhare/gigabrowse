@@ -906,6 +906,7 @@ void plat_media_init(void) {
                                   .sink_close   = sink_close};
     load_android();
     encode_android_load();
+    phone.encodes = android_encode_ready;
     if (android_encode_ready(CODEC_H264)) {
         phone.picture_encoder       = android_picture_encoder;
         phone.picture_encode        = android_picture_encode;

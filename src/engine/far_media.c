@@ -137,10 +137,13 @@ void far_media_wait(const OsBell* bell, const IpcChannel* c, bool unsent) {
 u32 far_media_codecs(void) {
     const MediaPlatform* p = media_platform();
     u32 mask               = 0;
+    if (media_absent)
+        return 1u << CAN_NOTHING;
     for (int c = 1; c < CODEC_COUNT && p->can; c++)
         mask |= (u32)p->can((MediaCodec)c) << c;
-    if (p->picture_encoder && p->sound_encoder)
-        mask |= 1u << CAN_ENCODE;
+    mask |= (u32)media_encodes(CODEC_H264) << CAN_H264;
+    mask |= (u32)media_encodes(CODEC_AAC) << CAN_AAC;
+    mask |= (u32)media_encodes(CODEC_OPUS) << CAN_OPUS;
     mask |= (u32)p->holds << CAN_HOLD;
     return mask;
 }

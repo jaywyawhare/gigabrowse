@@ -205,6 +205,7 @@ typedef struct MediaEncode {
 
 typedef struct MediaPlatform {
     bool (*can)(MediaCodec c);
+    bool (*encodes)(MediaCodec c);
     bool holds;
     void* (*video_open)(const MediaFormat* f, void (*out)(void* ud, MediaFrame* f), void* ud);
     bool (*video_decode)(void* dec, const MediaPacket* p, bool show);
@@ -230,6 +231,7 @@ typedef struct MediaPlatform {
 
 void media_set_platform(const MediaPlatform* p);
 const MediaPlatform* media_platform(void);
+bool media_encodes(MediaCodec c);
 bool media_silent(void);
 void media_set_silent(bool on);
 bool media_can(MediaCodec c);

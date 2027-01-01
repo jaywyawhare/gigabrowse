@@ -309,6 +309,17 @@ static bool vp9_played(Str s) {
 }
 
 /**
+ * Tell whether H.264, AAC or Opus can be coded here.
+ * @param c (MediaCodec)
+ * @return (bool)
+ */
+bool media_encodes(MediaCodec c) {
+    const MediaPlatform* m = media_platform();
+    const bool there = c == CODEC_H264 ? m->picture_encoder != NULL : m->sound_encoder != NULL;
+    return !media_absent && there && (!m->encodes || m->encodes(c));
+}
+
+/**
  * Answer canPlayType and its relatives: 0 no, 1 maybe, 2 probably.
  * @param type (Str) a MIME type with parameters
  * @param for_source (bool) for Media Source Extensions
