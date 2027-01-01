@@ -548,6 +548,7 @@ void ext_words(u64 perms, const ExtPatterns* hosts, ExtLines* out);
 void ext_page_pump(void);
 void ext_page_end(void);
 
+const char* ext_system(void);
 Str ext_command_keys(const ExtCommand* k);
 void ext_button_run(Win* w, Ext* e);
 bool ext_command_at(Win* w, int i, Str* title, Str* by, Str* keys);

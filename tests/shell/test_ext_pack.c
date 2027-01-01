@@ -215,7 +215,9 @@ static void test_manifest(void) {
          "\"32\":\"/b.png\",\"128\":\"c.png\"}},\"options_ui\":{\"page\":\"options.html\"},"
          "\"content_scripts\":[{\"matches\":[\"https://a.example/*\"],\"js\":[\"a.js\"],"
          "\"run_at\":\"document_start\",\"all_frames\":true,\"world\":\"MAIN\"},7],"
-         "\"commands\":{\"go\":{\"suggested_key\":{\"default\":\"Ctrl+Y\",\"mac\":\"Alt+Y\"}}},"
+         "\"commands\":{\"go\":{\"suggested_key\":{\"default\":\"Ctrl+Y\",\"mac\":\"Alt+Y\","
+         "\"windows\":\"Alt+W\",\"linux\":\"Alt+L\",\"android\":\"Alt+A\"}},"
+         "\"other\":{\"suggested_key\":{\"default\":\"Ctrl+U\"}}},"
          "\"declarative_net_request\":{\"rule_resources\":[{\"id\":\"r\",\"enabled\":true,"
          "\"path\":\"r.json\"}]},"
          "\"web_accessible_resources\":[{\"resources\":[\"x/*\"],\"matches\":[\"*://*/*\"]}]}"},
@@ -242,7 +244,12 @@ static void test_manifest(void) {
     CHECK_STR(manifest_icon(m.action_icons, 1), S("a.png"));
     CHECK(m.scripts.n == 2 && m.scripts.p[0].run_at == RUN_START && m.scripts.p[0].main_world);
     CHECK(m.scripts.n == 2 && m.scripts.p[0].all_frames && !m.scripts.p[1].matches.n);
-    CHECK(m.commands.n == 1 && str_eq(m.commands.p[0].key, S("Alt+Y")));
+    const char* own = os_brand.meta_keys                 ? "Alt+Y"
+                      : os_brand.mobile                  ? "Alt+A"
+                      : strcmp(os_brand.hint, "Windows") ? "Alt+L"
+                                                         : "Alt+W";
+    CHECK(m.commands.n == 2 && str_eq(m.commands.p[0].key, str_c(own)));
+    CHECK(m.commands.n == 2 && str_eq(m.commands.p[1].key, S("Ctrl+U")));
     CHECK(m.rulesets.n == 1 && m.rulesets.p[0].on && m.shares.n == 1 && m.module);
     const Str args[] = {S("1"), S("7")};
     manifest_message(&m.messages, S("N"), args, 2, &s);

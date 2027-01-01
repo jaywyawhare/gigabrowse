@@ -1,4 +1,5 @@
 #include "ext.h"
+#include "os.h"
 #include "cssc.h"
 #include "kit.h"
 #include "window_priv.h"
@@ -477,40 +478,52 @@ typedef struct Chord {
 } Chord;
 
 /**
- * Read a shortcut.
+ * Read the word of a shortcut that names its key.
+ * @param word (Str)
+ * @param c (Chord*) gets name and code
+ * @return (void)
+ */
+static void chord_named(Str word, Chord* c) {
+    static const char* const same[] = {"Comma",    "Period", "Home",   "End",    "PageUp",
+                                       "PageDown", "Space",  "Insert", "Delete", NULL};
+    c->name                         = word;
+    if (word.n == 1)
+        snprintf(c->code, sizeof c->code, "%s%c", ch_digit(word.p[0]) ? "Digit" : "Key", word.p[0]);
+    for (int i = 0; same[i]; i++)
+        if (str_eq(word, str_c(same[i])))
+            snprintf(c->code, sizeof c->code, "%s", same[i]);
+    if (str_eq(word, S("Up")) || str_eq(word, S("Down")) || str_eq(word, S("Left")) ||
+        str_eq(word, S("Right")))
+        snprintf(c->code, sizeof c->code, "Arrow" STR_FMT, STR_ARG(word));
+}
+
+/**
+ * Read a shortcut by the rules of this system: Ctrl is Command on macOS only.
  * @param s (Str)
  * @param c (Chord*)
  * @return (bool) false when it is none
  */
 static bool chord_read(Str s, Chord* c) {
-    static const char* const same[] = {"Comma",    "Period", "Home",   "End",    "PageUp",
-                                       "PageDown", "Space",  "Insert", "Delete", NULL};
-    *c                              = (Chord){0};
+    *c = (Chord){0};
     while (s.n) {
         const ptrdiff_t plus = str_find_ch(s, '+');
         Str word             = str_trim(plus < 0 ? s : str_sub(s, 0, (size_t)plus));
         s                    = plus < 0 ? (Str){0} : str_sub(s, (size_t)plus + 1, s.n);
-        if (str_eq(word, S("Ctrl")) || str_eq(word, S("Command")))
-            c->meta = true;
-        else if (str_eq(word, S("MacCtrl")))
-            c->ctrl = true;
-        else if (str_eq(word, S("Alt")) || str_eq(word, S("Option")))
+        if (str_eq(word, S("Ctrl")))
+            *(os_brand.meta_keys ? &c->meta : &c->ctrl) = true;
+        else if (str_eq(word, S("Command")) || str_eq(word, S("MacCtrl"))) {
+            if (!os_brand.meta_keys)
+                return false;
+            *(word.p[0] == 'C' ? &c->meta : &c->ctrl) = true;
+        } else if (str_eq(word, S("Alt")) || str_eq(word, S("Option")))
             c->alt = true;
         else if (str_eq(word, S("Shift")))
             c->shift = true;
-        else {
-            c->name = word;
-            if (word.n == 1)
-                snprintf(c->code, sizeof c->code, "%s%c", ch_digit(word.p[0]) ? "Digit" : "Key",
-                         word.p[0]);
-            for (int i = 0; same[i]; i++)
-                if (str_eq(word, str_c(same[i])))
-                    snprintf(c->code, sizeof c->code, "%s", same[i]);
-            if (str_eq(word, S("Up")) || str_eq(word, S("Down")) || str_eq(word, S("Left")) ||
-                str_eq(word, S("Right")))
-                snprintf(c->code, sizeof c->code, "Arrow" STR_FMT, STR_ARG(word));
-        }
+        else
+            chord_named(word, c);
     }
+    if (!os_brand.meta_keys && c->ctrl && c->alt)
+        return false;
     return c->code[0] && (c->ctrl || c->alt || c->meta);
 }
 
@@ -524,8 +537,10 @@ Str ext_command_keys(const ExtCommand* k) {
     Chord c;
     if (!chord_read(k->key, &c))
         return S("");
-    snprintf(text, sizeof text, "%s%s%s%s" STR_FMT, c.ctrl ? "⌃" : "", c.alt ? "⌥" : "",
-             c.shift ? "⇧" : "", c.meta ? "⌘" : "", STR_ARG(str_cut(c.name, 10)));
+    const bool mac = os_brand.meta_keys;
+    snprintf(text, sizeof text, "%s%s%s%s" STR_FMT, c.ctrl ? mac ? "⌃" : "Ctrl+" : "",
+             c.alt ? mac ? "⌥" : "Alt+" : "", c.shift ? mac ? "⇧" : "Shift+" : "",
+             c.meta ? "⌘" : "", STR_ARG(str_cut(c.name, 10)));
     return str_c(text);
 }
 

@@ -1,4 +1,5 @@
 #include "ext.h"
+#include "os.h"
 #include <stdio.h>
 
 enum { MANIFEST_MAX = 1 << 20, MESSAGES_MAX = 8 << 20, LIST_MAX = 2000 };
@@ -250,9 +251,9 @@ void script_read(Arena* a, const Json* j, ExtScript* out) {
                                       json_true(j, "matchAboutBlank") ||
                                       json_true(j, "match_origin_as_fallback") ||
                                       json_true(j, "matchOriginAsFallback"),
-                       .main_world = str_eq(json_text(j, "world"), S("MAIN")),
-                       .user_css   = str_ieq(json_text(j, "cssOrigin"), S("user")) ||
-                                   str_ieq(json_text(j, "css_origin"), S("user"))};
+                       .main_world  = str_eq(json_text(j, "world"), S("MAIN")),
+                       .user_css    = str_ieq(json_text(j, "cssOrigin"), S("user")) ||
+                                      str_ieq(json_text(j, "css_origin"), S("user"))};
     patterns_read(json_get(j, "matches"), &out->matches);
     patterns_read(either(j, "exclude_matches", "excludeMatches"), &out->excludes);
     names_read(json_get(j, "include_globs"), &out->globs);
@@ -322,6 +323,18 @@ static void background_read(ExtManifest* m) {
 }
 
 /**
+ * Return what the suggested keys of a manifest call this system.
+ * @return (const char*) "mac", "windows", "linux" or "android"
+ */
+const char* ext_system(void) {
+    if (os_brand.meta_keys)
+        return "mac";
+    if (os_brand.mobile)
+        return "android";
+    return strcmp(os_brand.hint, "Windows") ? "linux" : "windows";
+}
+
+/**
  * Read the button, the options, the shortcuts and the rule files.
  * @param m (ExtManifest*)
  * @return (void)
@@ -342,7 +355,7 @@ static void surface_read(ExtManifest* m) {
     for (const Json* c               = list && list->type == JSON_OBJECT ? list->child : NULL;
          c && m->commands.n < 100; c = c->next) {
         const Json* keys = json_get(c, "suggested_key");
-        Str key          = json_text(keys, "mac");
+        Str key          = json_text(keys, ext_system());
         if (!key.n)
             key = keys && keys->type == JSON_STRING ? keys->text : json_text(keys, "default");
         vec_push(&m->commands, (ExtCommand){c->key, key, json_text(c, "description")});

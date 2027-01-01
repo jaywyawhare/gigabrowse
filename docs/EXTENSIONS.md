@@ -65,7 +65,7 @@ None of these apps has been tried with this browser.
 | action, browserAction, pageAction | works: icon, title, badge, popup, onClicked, per tab |
 | alarms | works; alarms do not outlive the browser |
 | bookmarks | partly: getTree, getChildren, getRecent, search, create; no get, update, move, remove, events |
-| commands | works; keys are those of the manifest, the user cannot change them yet |
+| commands | works; keys are those of the manifest for the system (on Linux and Windows Ctrl is Control, and Command, MacCtrl and Ctrl+Alt are not taken), the user cannot change them yet |
 | contextMenus | works; items below another are shown indented in the same menu |
 | cookies | partly: get, getAll, set, remove; no onChanged |
 | declarativeNetRequest | works: rule files, dynamic and session rules, all actions; conditions on headers of the answer are skipped with a note, getMatchedRules is empty, no testMatchOutcome |

@@ -57,7 +57,8 @@ static const FxFile files[] = {
      "\"end.js\",\"after.js\"],\"run_at\":\"document_end\",\"all_frames\":true}],\"web_accessible_"
      "resources\":[{"
      "\"resources\":[\"open.txt\"],\"matches\":[\"http://a.localhost/*\"]}],\"commands\":{\"go\":{"
-     "\"suggested_key\":{\"default\":\"Alt+Shift+K\"},\"description\":\"Go\"}},\"options_page\":"
+     "\"suggested_key\":{\"default\":\"Alt+Shift+K\"},\"description\":\"Go\"},"
+     "\"held\":{\"suggested_key\":{\"default\":\"Ctrl+Shift+Y\"}}},\"options_page\":"
      "\"opt.html\"}"},
     {"_locales/en/messages.json",
      "{\"name\":{\"message\":\"Tester\"},\"greet\":{\"message\":\"Hi $WHO$!\",\"placeholders\":{"
@@ -367,6 +368,43 @@ static void test_button(Ext* e) {
     CHECK(runs && !w->key_ext);
     const KeyInfo other = {.key = S("K"), .code = S("KeyK"), .alt = true};
     CHECK(!ext_key(w, &other));
+    const bool mac     = os_brand.meta_keys;
+    const KeyInfo held = {
+        .key = S("Y"), .code = S("KeyY"), .ctrl = !mac, .meta = mac, .shift = true};
+    CHECK(ext_key(w, &held));
+    KEPT(e, "command", "\"held\"");
+}
+
+/**
+ * How shortcuts are read and written on this system, and what it says it is.
+ * @param e (Ext*)
+ * @return (void)
+ */
+static void test_system(Ext* e) {
+    const bool mac                     = os_brand.meta_keys;
+    static const char* const keys[][3] = {{"Ctrl+Shift+Y", "⇧⌘Y", "Ctrl+Shift+Y"},
+                                          {"Alt+Up", "⌥Up", "Alt+Up"},
+                                          {"Command+Y", "⌘Y", ""},
+                                          {"MacCtrl+Y", "⌃Y", ""},
+                                          {"Ctrl+Alt+Y", "⌥⌘Y", ""}};
+    for (size_t i = 0; i < ARRAY_LEN(keys); i++) {
+        const ExtCommand k = {S("x"), str_c(keys[i][0]), S("")};
+        CHECK_STR(ext_command_keys(&k), str_c(keys[i][mac ? 1 : 2]));
+    }
+    const char* os = mac                                ? "mac"
+                     : os_brand.mobile                  ? "android"
+                     : strcmp(os_brand.hint, "Windows") ? "linux"
+                                                        : "win";
+    char want[64];
+    snprintf(want, sizeof want, "%s,%s", os,
+             strcmp(OS_MACHINE, "arm64") ? "x86-64,x86-64" : "arm64,arm");
+    ext_button_run(app.wins.p[0], e);
+    EVAL("document.title + document.body.dataset.ran", "Pop1");
+    EVAL("chrome.runtime.getPlatformInfo().then(i => document.title = "
+         "[i.os, i.arch, i.nacl_arch].join()); 1",
+         "1");
+    EVAL("document.title", want);
+    win_command(app.wins.p[0], CMD_CLOSE_TAB);
 }
 
 /**
@@ -631,6 +669,7 @@ static void test_all(bool apart) {
     test_visited(e);
     test_apart();
     test_button(e);
+    test_system(e);
     test_menus(e);
     test_asking(e);
     test_idle(e);

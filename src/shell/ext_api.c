@@ -1,4 +1,5 @@
 #include "ext.h"
+#include "os.h"
 #include "shelf.h"
 #include "window_priv.h"
 #include <math.h>
@@ -10,7 +11,12 @@
  * @return (void)
  */
 static void platform_info(ExtCall* c) {
-    call_done(c, S("{\"os\":\"mac\",\"arch\":\"arm64\",\"nacl_arch\":\"arm\"}"));
+    const char* os = ext_system();
+    const bool arm = !strcmp(OS_MACHINE, "arm64");
+    char text[64];
+    snprintf(text, sizeof text, "{\"os\":\"%s\",\"arch\":\"%s\",\"nacl_arch\":\"%s\"}",
+             strcmp(os, "windows") ? os : "win", arm ? "arm64" : "x86-64", arm ? "arm" : "x86-64");
+    call_done(c, str_c(text));
 }
 
 /**
@@ -487,7 +493,7 @@ static void alarm_clear(ExtCall* c) {
     const Json* first = call_arg(c, 0);
     const bool all    = str_eq(c->name, S("alarms.clearAll"));
     const size_t i    = all ? SIZE_MAX : alarm_find(c->e, first ? first->text : S(""));
-    const bool any = all ? c->e->alarms.n > 0 : i != SIZE_MAX;
+    const bool any    = all ? c->e->alarms.n > 0 : i != SIZE_MAX;
     for (size_t k = c->e->alarms.n; k-- > 0;)
         if (all || k == i) {
             free(c->e->alarms.p[k].name);
