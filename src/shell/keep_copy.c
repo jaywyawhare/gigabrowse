@@ -124,7 +124,7 @@ bool keep_copy_write(Keeps* k, Keep* x, const KeepCopy* c) {
     char* path = keep_copy_path(k, x->file);
     bool ok    = encode(k, x, c, &b) && file_replace(path, buf_str(&b), true);
     if (ok) {
-        x->copied = floor(wall_ms());
+        x->copied = MAX(floor(wall_ms()), x->copied + 1);
         x->bytes  = (u32)b.n;
         index_put(k, x, c);
         ok = keeps_put(k, x);
