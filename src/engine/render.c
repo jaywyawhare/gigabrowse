@@ -967,7 +967,7 @@ static void prepare(Page* p) {
         p->b->task_start = was;
     }
     p->needs_paint = false;
-    p->b->paint_t  = now_ms();
+    p->b->paint_t  = p->b->paint_clock ? p->b->paint_clock() : now_ms();
 }
 
 /**

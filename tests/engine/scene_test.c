@@ -2,6 +2,7 @@
 #include "engine.h"
 #include "media.h"
 #include "os.h"
+#include "paced.h"
 #include "../test.h"
 #include <pthread.h>
 
@@ -94,6 +95,7 @@ static void view(int w, int h, f32 dpr) {
  * @return (void)
  */
 static void paint(void) {
+    paint_later(B, 16);
     atomic_store(&((SceneHead*)(void*)(V.shared.p + V.scene.map.head))->looks, 1);
     page_update_rendering(P);
     CHECK(!far_painter_waits(&V));

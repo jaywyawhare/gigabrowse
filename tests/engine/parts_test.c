@@ -1,4 +1,5 @@
 #include "input_page.h"
+#include "paced.h"
 #include "image.h"
 #include "media.h"
 #include "os.h"
@@ -98,6 +99,7 @@ static void window_free(Window* n) {
  * @return (void)
  */
 static void frame(Window* n) {
+    paint_later(B, 16);
     const CanvasSum* now = page_sum(P, n->w, n->h);
     n->painted           = !now || !canvas_sum_eq(&n->shown[n->cur], now);
     if (n->painted) {
@@ -360,7 +362,7 @@ static void test_case(const Case* k, f32 scale) {
     const bool had = n.parts > 0;
     if (had)
         CHECK(!page_needs_paint(P));
-    os_sleep(REST_MS);
+    paint_later(B, REST_MS);
     page_run(P, 20);
     if (had)
         CHECK(page_needs_paint(P));
@@ -546,7 +548,7 @@ static void test_animation(void) {
  */
 static void test_transition(void) {
     open("<style>:root{view-transition-name:none}#b{left:200px;view-transition-name:b}"
-         "::view-transition-group(*){animation-duration:.4s}</style>"
+         "::view-transition-group(*){animation-duration:600s}</style>"
          "<div id=a class=c>Card</div><div id=b class=c>Other</div>");
     Window n   = window_new(1);
     int before = 0, without = 0;
@@ -554,9 +556,10 @@ static void test_transition(void) {
     for (int i = 0; i < 80; i++) {
         Buf js = {0}, on = {0};
         buf_printf(&js, "a.style.transform = 'translate(%dpx,0)'; %s%c", i,
-                   i == 6 ? "document."
-                            "startViewTransition(() => b.style.top = '200px')"
-                          : "",
+                   i == 6    ? "document."
+                               "startViewTransition(() => b.style.top = '200px')"
+                   : i == 40 ? "document.activeViewTransition.skipTransition()"
+                             : "",
                    0);
         run(js.p);
         os_sleep(10);

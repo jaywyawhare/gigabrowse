@@ -96,6 +96,7 @@ struct Browser {
     f64 tidy_by;
     bool left;
     f64 paint_t;
+    f64 (*paint_clock)(void);
     u8 secret[32];
 };
 
