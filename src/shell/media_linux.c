@@ -832,6 +832,7 @@ static void va_end(SoftVideo* v) {
         g_va.rm_config(g_va.dpy, v->config);
     v->context = v->config = 0;
     v->nsurf               = 0;
+    v->used                = 0;
     v->va                  = false;
 }
 
@@ -1088,7 +1089,7 @@ static bool vp9_again(SoftVideo* v, int slot, const MediaPacket* p) {
  */
 static bool vp9_one(SoftVideo* v, Str data, const MediaPacket* p, bool show) {
     Vp9Frame f;
-    if (!vp9_parse(&v->vp, data, &f) || f.profile)
+    if (!vp9_parse(&v->vp, data, &f) || f.profile || !f.sub_x || !f.sub_y)
         return false;
     if (f.existing >= 0)
         return !show || vp9_again(v, f.existing, p);
