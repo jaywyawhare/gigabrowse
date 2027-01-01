@@ -42,7 +42,14 @@ static void before_scripts(void) {
 }
 
 /**
- * Run the scripts that come, all in one realm.
+ * A thread that ends at once.
+ * @param arg (void*)
+ * @return (void*)
+ */
+static void* brief(void* arg) { return arg; }
+
+/**
+ * Run the scripts that come, all in one realm; "thread" starts one and lets it end.
  * @param c (IpcChannel*)
  * @return (void)
  */
@@ -51,7 +58,12 @@ static void run_scripts(IpcChannel* c) {
     JSContext* cx = js_context_new(rt);
     IpcIncoming in;
     while (ipc_recv(c, &in, -1) == IPC_GOT) {
-        const Job* j  = in.body;
+        const Job* j = in.body;
+        if (str_eq(j->text, S("thread")) && os_thread(brief, NULL, 0)) {
+            usleep(200000);
+            ipc_send(c, MSG_RESULT, 0, &(Result){.ok = true, .text = S("started")});
+            continue;
+        }
         Arena a       = {0};
         JSValue v     = js_eval(cx, j->text, S("test"), 1, JS_EVAL_SCRIPT);
         const bool ok = !js_is_exception(v);
@@ -194,6 +206,7 @@ static SbProcess* start(SbKind kind, Str store) {
  */
 static void test_scripts(void) {
     static const char* const rows[][2] = {
+        {"thread", "started"},
         {"1 + 2 * 3", "7"},
         {"var a = []; for (let i = 0; i < 300000; i++) a.push({i}); a.length", "300000"},
         {"a.reduce((s, o) => s + o.i, 0)", "44999850000"},

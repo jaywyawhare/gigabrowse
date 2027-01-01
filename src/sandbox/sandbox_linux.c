@@ -285,6 +285,9 @@ static const Call calls_no_code[] = {{SYS_mmap, NO_CODE}, {SYS_mprotect, NO_CODE
 static const Call calls_jit[]     = {{SYS_mmap, NO_LIVE_CODE}, {SYS_mprotect, NO_LIVE_CODE}};
 
 static const Call calls_threads[] = {
+#ifdef __ANDROID__
+    {SYS_set_tid_address, ANY},
+#endif
     {SYS_clone, THREAD},        {SYS_clone3, NEVER},
     {SYS_set_robust_list, ANY}, {SYS_rseq, ANY},
     {SYS_rt_sigprocmask, ANY},  {SYS_rt_sigaction, ANY},
@@ -314,11 +317,8 @@ static const Call calls_open[] = {
 
 static const Call calls_phone[] = {{SYS_getpid, ANY}};
 
-static const Call calls_gpu[] = {{SYS_ioctl, ANY},
-                                 {SYS_fcntl, ANY},
-                                 {SYS_fstat, ANY},
-                                 {SYS_lseek, ANY},
-                                 {SYS_uname, ANY},
+static const Call calls_gpu[] = {{SYS_ioctl, ANY},      {SYS_fcntl, ANY}, {SYS_fstat, ANY},
+                                 {SYS_lseek, ANY},      {SYS_uname, ANY},
 #ifdef SYS_newfstatat
                                  {SYS_newfstatat, ANY},
 #endif
@@ -401,10 +401,10 @@ static const CallList kind_calls[SB_KINDS][4] = {
                          LIST(calls_network)},
     [SB_MEDIA]        = {LIST(calls_base), LIST(calls_no_code)},
     [SB_PDF]          = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads)},
-    [SB_GPU] = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads), LIST(calls_gpu)},
-    [SB_VIDEO]        = {LIST(calls_base), LIST(calls_no_code)},
-    [SB_PHONE]        = {LIST(calls_base), LIST(calls_no_code), LIST(calls_phone)},
-    [SB_PAC]          = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads)},
+    [SB_GPU]   = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads), LIST(calls_gpu)},
+    [SB_VIDEO] = {LIST(calls_base), LIST(calls_no_code)},
+    [SB_PHONE] = {LIST(calls_base), LIST(calls_no_code), LIST(calls_phone)},
+    [SB_PAC]   = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads)},
 };
 
 #if defined(__aarch64__)
