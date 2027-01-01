@@ -2,6 +2,7 @@
 #include "../../src/shell/media_nal.h"
 #include "../../src/shell/shell.h"
 #include "../image/vp8_samples.h"
+#include "../media/h264_samples.h"
 #include "../media/hevc_samples.h"
 #include "../media/make.h"
 #include "../test.h"
@@ -157,14 +158,15 @@ static void compare(void* ud, MediaFrame* f) {
 }
 
 /**
- * HEVC pictures are those of the reference decoder, from the start and after a seek.
- * @param bytes (Str)
+ * VA-API pictures are those of the reference decoder, from the start and after a seek.
+ * @param codec (MediaCodec)
+ * @param bytes (Str) of pictures shown 98x66 out of larger coded ones
  * @param sums (const u32*) of the pictures in the order they are shown
  * @param n (int)
  * @return (void)
  */
-static void test_hevc(Str bytes, const u32* sums, int n) {
-    if (!media_can(CODEC_HEVC))
+static void test_coded(MediaCodec codec, Str bytes, const u32* sums, int n) {
+    if (!media_can(codec))
         return;
     const MediaPlatform* m = media_platform();
     Seen seen              = {sums, n, 0, 0};
@@ -391,9 +393,12 @@ int main(int argc, char** argv) {
     test_vp8();
     test_nal_length();
     test_vp9();
-    test_hevc(str_n((const char*)hevc8_data, sizeof hevc8_data), hevc8_sums, ARRAY_LEN(hevc8_sums));
-    test_hevc(str_n((const char*)hevc10_data, sizeof hevc10_data), hevc10_sums,
-              ARRAY_LEN(hevc10_sums));
+    test_coded(CODEC_H264, str_n((const char*)h264_data, sizeof h264_data), h264_sums,
+               ARRAY_LEN(h264_sums));
+    test_coded(CODEC_HEVC, str_n((const char*)hevc8_data, sizeof hevc8_data), hevc8_sums,
+               ARRAY_LEN(hevc8_sums));
+    test_coded(CODEC_HEVC, str_n((const char*)hevc10_data, sizeof hevc10_data), hevc10_sums,
+               ARRAY_LEN(hevc10_sums));
     test_sink();
     test_graph();
     for (int i = 1; i < argc; i++)

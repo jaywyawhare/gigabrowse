@@ -169,6 +169,23 @@ static void sps_order(Bits* b, H264Sps* s) {
 }
 
 /**
+ * Read the cropping window of a set and turn it into luma samples.
+ * @param b (Bits*)
+ * @param s (H264Sps*) with its chroma format and frame_only
+ * @return (void)
+ */
+static void sps_window(Bits* b, H264Sps* s) {
+    const u32 unit_x = s->chroma == 1 || s->chroma == 2 ? 2 : 1;
+    const u32 unit_y = (s->chroma == 1 ? 2 : 1) * (2u - s->frame_only);
+    if (!bits_get(b, 1))
+        return;
+    for (int i = 0; i < 4; i++) {
+        const u32 side = bits_ue(b);
+        s->crop[i]     = MIN(side, 16384) * (i < 2 ? unit_x : unit_y);
+    }
+}
+
+/**
  * Read an H.264 sequence parameter set.
  * @param nal (Str) with its header byte
  * @param s (H264Sps*)
@@ -198,14 +215,12 @@ bool h264_sps(Str nal, H264Sps* s) {
     if (!s->frame_only)
         s->mbaff = (u8)bits_get(&b, 1);
     s->direct8 = (u8)bits_get(&b, 1);
-    if (bits_get(&b, 1))
-        for (int i = 0; i < 4; i++)
-            s->crop[i] = bits_ue(&b);
+    sps_window(&b, s);
     const bool ok = raw.n >= 4 && log2_frame <= 12 && s->log2_poc <= 12 && s->poc_type < 3 &&
                     s->mb_w >= 1 && s->mb_w <= 1024 && s->mb_h >= 1 && s->mb_h <= 1024;
     buf_free(&raw);
     s->mb_h *= 2u - s->frame_only;
-    return ok;
+    return ok && s->crop[0] + s->crop[1] < s->mb_w * 16 && s->crop[2] + s->crop[3] < s->mb_h * 16;
 }
 
 /**

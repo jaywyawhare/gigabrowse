@@ -19,6 +19,45 @@ static void real_sets(void) {
     CHECK(s.mb_w == 40 && s.mb_h == 23 && s.poc_type == 2 && s.frame_only && s.refs == 1);
     CHECK(!p.cabac && !p.t8 && !p.weighted && p.deblock && p.refs[0] == 0);
     CHECK(h264_size(sps, &w, &h) && w == 640 && h == 360);
+    CHECK(!s.crop[0] && !s.crop[1] && !s.crop[2] && s.crop[3] == 8);
+}
+
+/**
+ * Read a set of 112x80 in coded macroblocks with a cropping window.
+ * @param crop (const u32[4]) left, right, top, bottom as coded, in units of two samples
+ * @param s (H264Sps*)
+ * @return (bool)
+ */
+static bool cropped(const u32 crop[4], H264Sps* s) {
+    Out o = {0};
+    put(&o, 0x6742001E, 32);
+    ue(&o, 0);
+    ue(&o, 0);
+    ue(&o, 2);
+    ue(&o, 1);
+    put(&o, 0, 1);
+    ue(&o, 6);
+    ue(&o, 4);
+    put(&o, 7, 3);
+    for (int i = 0; i < 4; i++)
+        ue(&o, crop[i]);
+    put(&o, 0, 1);
+    const bool ok = h264_sps(done(&o), s);
+    buf_free(&o.b);
+    return ok;
+}
+
+/**
+ * The window is given in luma samples, and one that leaves no picture is refused.
+ * @return (void)
+ */
+static void window(void) {
+    H264Sps s;
+    CHECK(cropped((const u32[]){3, 4, 2, 5}, &s));
+    CHECK(s.crop[0] == 6 && s.crop[1] == 8 && s.crop[2] == 4 && s.crop[3] == 10);
+    CHECK(!cropped((const u32[]){28, 28, 0, 0}, &s));
+    CHECK(!cropped((const u32[]){0, 0, 0, 40}, &s));
+    CHECK(!cropped((const u32[]){0x40000000, 0x40000000, 0, 0}, &s));
 }
 
 /**
@@ -163,6 +202,7 @@ static void extremes(void) {
  */
 int main(void) {
     real_sets();
+    window();
     slice_header();
     references();
     order();

@@ -113,13 +113,9 @@ bool h264_size(Str sps, int* w, int* h) {
     H264Sps s;
     if (!h264_sps(sps, &s))
         return false;
-    if (s.crop[0] > 8192 || s.crop[1] > 8192 || s.crop[2] > 8192 || s.crop[3] > 8192)
-        return false;
-    const u32 cx = s.chroma == 1 || s.chroma == 2 ? 2 : 1;
-    const u32 cy = (s.chroma == 1 ? 2 : 1) * (2u - s.frame_only);
-    *w           = (int)(s.mb_w * 16) - (int)((s.crop[0] + s.crop[1]) * cx);
-    *h           = (int)(s.mb_h * 16) - (int)((s.crop[2] + s.crop[3]) * cy);
-    return *w > 0 && *h > 0;
+    *w = (int)(s.mb_w * 16 - s.crop[0] - s.crop[1]);
+    *h = (int)(s.mb_h * 16 - s.crop[2] - s.crop[3]);
+    return true;
 }
 
 /**

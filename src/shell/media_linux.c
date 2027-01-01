@@ -678,6 +678,19 @@ static void h264_fill(SoftVideo* v) {
 }
 
 /**
+ * Set the part of the decoded surfaces that is shown, from a cropping window in luma samples.
+ * @param v (SoftVideo*) with the size of the surfaces
+ * @param crop (const u32[4]) left, right, top, bottom; smaller than the surfaces
+ * @return (void)
+ */
+static void set_window(SoftVideo* v, const u32 crop[4]) {
+    v->crop_x = (int)crop[0];
+    v->crop_y = (int)crop[2];
+    v->out_w  = v->w - (int)(crop[0] + crop[1]);
+    v->out_h  = v->h - (int)(crop[2] + crop[3]);
+}
+
+/**
  * Read the H.264 parameter sets that are kept.
  * @param v (SoftVideo*)
  * @return (bool)
@@ -688,6 +701,7 @@ static bool h264_sets(SoftVideo* v) {
         return false;
     v->w = (int)v->seq.mb_w * 16;
     v->h = (int)v->seq.mb_h * 16;
+    set_window(v, v->seq.crop);
     h264_fill(v);
     return true;
 }
@@ -1567,13 +1581,10 @@ static bool hevc_shape(SoftVideo* v, const HevcSps* sps) {
         v->hevc->dpb.n       = 0;
         v->hevc->dpb.running = false;
     }
-    v->w      = (int)sps->w;
-    v->h      = (int)sps->h;
-    v->deep   = deep;
-    v->crop_x = (int)sps->crop[0];
-    v->crop_y = (int)sps->crop[2];
-    v->out_w  = (int)(sps->w - sps->crop[0] - sps->crop[1]);
-    v->out_h  = (int)(sps->h - sps->crop[2] - sps->crop[3]);
+    v->w    = (int)sps->w;
+    v->h    = (int)sps->h;
+    v->deep = deep;
+    set_window(v, sps->crop);
     if (v->va || va_begin(v, deep ? VA_PROFILE_HEVC_10 : VA_PROFILE_HEVC))
         return true;
     va_end(v);
