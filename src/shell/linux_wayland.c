@@ -175,7 +175,11 @@ static void open_window(PWin* p, const Rect* frame) {
         unsetenv("XDG_ACTIVATION_TOKEN");
     }
     p->w->dpr = (f32)q->buffer_scale;
-    UNUSED(frame);
+    if (g_wl.out_w > 0 && g_wl.out_h > 0) {
+        const f32 k = (f32)q->buffer_scale;
+        p->frame.w  = MIN(p->frame.w, (f32)g_wl.out_w / k * (frame ? 1 : .9f));
+        p->frame.h  = MIN(p->frame.h, (f32)g_wl.out_h / k * (frame ? 1 : .88f));
+    }
 }
 
 /**
