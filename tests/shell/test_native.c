@@ -1,6 +1,11 @@
 #include "../../src/shell/native.h"
 #include "ext_app.h"
 #include <fcntl.h>
+#ifdef __linux__
+#include <dlfcn.h>
+#include <grp.h>
+#include <pwd.h>
+#endif
 #include <signal.h>
 #include <sys/stat.h>
 
@@ -194,6 +199,98 @@ static void test_damaged(void) {
     buf_free(&b);
 }
 
+#ifdef __linux__
+typedef struct FakeUsers {
+    const char* group;
+    char* member;
+    gid_t primary;
+    gid_t other;
+} FakeUsers;
+
+static const FakeUsers* fake;
+static int fake_at;
+
+/**
+ * Stand in for the account of this user while `fake` is set.
+ * @param uid (uid_t)
+ * @return (struct passwd*)
+ */
+struct passwd* getpwuid(uid_t uid) {
+    static struct passwd p;
+    if (!fake)
+        return ((struct passwd * (*)(uid_t)) dlsym(RTLD_NEXT, "getpwuid"))(uid);
+    p = (struct passwd){.pw_name = "me", .pw_uid = uid, .pw_gid = fake->primary};
+    return &p;
+}
+
+/**
+ * Stand in for the group of a file while `fake` is set.
+ * @param gid (gid_t)
+ * @return (struct group*)
+ */
+struct group* getgrgid(gid_t gid) {
+    static struct group g;
+    static char* members[2];
+    if (!fake)
+        return ((struct group * (*)(gid_t)) dlsym(RTLD_NEXT, "getgrgid"))(gid);
+    members[0] = fake->member;
+    g          = (struct group){.gr_name = (char*)fake->group, .gr_gid = gid, .gr_mem = members};
+    return &g;
+}
+
+/**
+ * Start the list of accounts anew.
+ * @return (void)
+ */
+void setpwent(void) { fake_at = 0; }
+
+/**
+ * Close the list of accounts.
+ * @return (void)
+ */
+void endpwent(void) {}
+
+/**
+ * List one other account while `fake` is set.
+ * @return (struct passwd*)
+ */
+struct passwd* getpwent(void) {
+    static struct passwd p;
+    if (!fake || fake_at++)
+        return NULL;
+    p = (struct passwd){.pw_name = "you", .pw_uid = getuid() + 1, .pw_gid = fake->other};
+    return &p;
+}
+
+/**
+ * A file that a group may write to is trusted when that group is the user's private one only.
+ * @param file (const char*)
+ * @return (void)
+ */
+static void test_group(const char* file) {
+    struct stat is;
+    Buf real = {0};
+    CHECK(!chmod(file, 0770) && !stat(file, &is));
+    const gid_t gid   = is.st_gid;
+    FakeUsers private = {"me", NULL, gid, gid + 1};
+    FakeUsers wrong[] = {{"users", NULL, gid, gid + 1},
+                         {"me", "you", gid, gid + 1},
+                         {"me", NULL, gid, gid},
+                         {"me", NULL, gid + 1, gid + 2}};
+    fake              = &private;
+    CHECK(gid == 0 || native_sound(file, true, &real));
+    private.member = "me";
+    CHECK(gid == 0 || native_sound(file, true, &real));
+    for (size_t i = 0; gid && i < ARRAY_LEN(wrong); i++) {
+        fake = &wrong[i];
+        CHECK(!native_sound(file, true, &real));
+    }
+    fake = NULL;
+    CHECK(!chmod(file, 0700));
+    buf_free(&real);
+}
+#endif
+
 /**
  * Only files that others cannot change are trusted.
  * @return (void)
@@ -214,6 +311,9 @@ static void test_sound(void) {
     CHECK(!chmod(file, 0700) && !chmod(dir, 0777) && !native_sound(file, true, &real));
     CHECK(!chmod(dir, 0700) && native_sound(file, true, &real));
     CHECK(!native_sound(dir, false, &real) && !native_sound("/dev/null", false, &real));
+#ifdef __linux__
+    test_group(file);
+#endif
     buf_free(&real);
 }
 

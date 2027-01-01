@@ -4,12 +4,15 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <grp.h>
 #include <math.h>
 #include <poll.h>
+#include <pwd.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -61,6 +64,33 @@ struct NativeRun {
 static atomic_int g_runs;
 static atomic_bool g_hurry;
 
+#ifndef __APPLE__
+/**
+ * Tell whether a group is the user's private one: primary, named after them, and nobody else's.
+ * @param gid (gid_t)
+ * @return (bool)
+ */
+static bool private_group(gid_t gid) {
+    const struct passwd* me = getpwuid(getuid());
+    char name[256];
+    if (!me || me->pw_gid != gid || strlen(me->pw_name) >= sizeof name)
+        return false;
+    snprintf(name, sizeof name, "%s", me->pw_name);
+    const struct group* g = getgrgid(gid);
+    if (!g || strcmp(g->gr_name, name))
+        return false;
+    for (char** m = g->gr_mem; *m; m++)
+        if (strcmp(*m, name))
+            return false;
+    bool shared = false;
+    setpwent();
+    for (const struct passwd* p; !shared && (p = getpwent());)
+        shared = p->pw_gid == gid && p->pw_uid != getuid();
+    endpwent();
+    return !shared;
+}
+#endif
+
 /**
  * Tell whether nobody but this user, the system and its administrators can change a file or what
  * is in a folder.
@@ -75,7 +105,7 @@ static bool only_ours(const struct stat* is) {
 #ifdef __APPLE__
     const bool group = is->st_gid == 0 || is->st_gid == 80;
 #else
-    const bool group = is->st_gid == 0 || is->st_gid == getuid();
+    const bool group = is->st_gid == 0 || (is->st_mode & S_IWGRP && private_group(is->st_gid));
 #endif
     return !(is->st_mode & S_IWOTH) && (!(is->st_mode & S_IWGRP) || group);
 }
