@@ -139,18 +139,22 @@ static void on_picture(void* ud, MediaFrame* f) {
     const f64 at     = time_of(r);
     const bool going = !r->paused && !r->stopped && !r->failed && at > r->seen + CLOSE_S;
     const bool key   = r->key_due;
-    if (going && !r->pictures) {
+    const bool first = going && !r->pictures;
+    r->key_due &= !going;
+    r->seen   = going ? at : r->seen;
+    void* enc = going ? r->pictures : NULL;
+    pthread_mutex_unlock(&r->lock);
+    if (first) {
         MediaEncode want = {.codec = CODEC_H264, .w = MAX(f->w & ~1, 16), .h = MAX(f->h & ~1, 16)};
         want.bits =
             r->o.video_bits ? r->o.video_bits : (int)CLAMP((f64)want.w * want.h * 3.5, 4e5, 1.2e7);
-        r->pictures = m->picture_encoder(&want, on_coded, r);
-        if (!r->pictures)
+        enc = m->picture_encoder(&want, on_coded, r);
+        pthread_mutex_lock(&r->lock);
+        r->pictures = enc;
+        if (!enc)
             fail(r);
+        pthread_mutex_unlock(&r->lock);
     }
-    void* enc = going ? r->pictures : NULL;
-    r->key_due &= !enc;
-    r->seen = enc ? at : r->seen;
-    pthread_mutex_unlock(&r->lock);
     if (enc)
         m->picture_encode(enc, f, MAX(at, 0), key);
 }
@@ -223,7 +227,6 @@ LiveRecorder* live_record(LiveSource* video, LiveSource* audio, const RecordOpti
     LiveRecorder* r  = xcalloc(1, sizeof *r);
     r->o             = *o;
     r->mux.type      = o->type;
-    r->begun         = now_ms();
     r->key_due       = true;
     r->seen          = -1;
     r->fragment      = o->slice > 0 ? MIN(o->slice, FRAGMENT_S) : FRAGMENT_S;
@@ -242,11 +245,12 @@ LiveRecorder* live_record(LiveSource* video, LiveSource* audio, const RecordOpti
         r->frames               = r->mux.fmt[MEDIA_AUDIO]->frames;
     }
     pthread_mutex_init(&r->lock, NULL);
+    r->begun = now_ms();
     for (int k = 0; k < MEDIA_KINDS; k++)
-        if (s[k]) {
-            r->src[k] = live_ref(s[k]);
+        r->src[k] = s[k] ? live_ref(s[k]) : NULL;
+    for (int k = MEDIA_KINDS; k-- > 0;)
+        if (s[k])
             r->ear[k] = live_listen(s[k], &(LiveListener){r, on_picture, on_sound, NULL});
-        }
     return r;
 }
 

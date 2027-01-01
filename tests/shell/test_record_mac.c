@@ -55,7 +55,7 @@ static void* standin(Permission what, int w, int h, LiveSource** to) {
 typedef struct Found {
     int packets[MEDIA_KINDS], keys;
     f64 end[MEDIA_KINDS];
-    f64 loud;
+    f64 loud, hole;
     int tone;
 } Found;
 
@@ -98,6 +98,11 @@ static MediaFormat* read_file(Str b, Found* out) {
         crossings += (pcm[i * channels] < 0) != (pcm[(i + 1) * channels] < 0);
     }
     out->tone = crossings / 2;
+    i64 still = 0;
+    for (i64 i = 0; i < n - rate / 10; i++) {
+        still     = fabsf(pcm[i * channels]) < .05f ? still + 1 : 0;
+        out->hole = MAX(out->hole, (f64)still / rate);
+    }
     if (n > 0)
         free(pcm);
     return video;
@@ -117,15 +122,20 @@ static void round_trip(RecordType type, bool video, f64 slice) {
     File f                = {.lock = PTHREAD_MUTEX_INITIALIZER};
     const RecordOptions o = {
         .type = type, .slice = slice, .piece = piece, .failed = failed, .ud = &f};
+    const f64 asked = now_ms();
     LiveRecorder* r = live_record(film, tone, &o);
     CHECK(r != NULL);
     if (!r)
         return;
+    const f64 begun = now_ms();
     usleep(1000000);
     live_record_pause(r, true);
+    const f64 paused = now_ms();
     usleep(500000);
+    const f64 resumed = now_ms();
     live_record_pause(r, false);
     usleep(1000000);
+    const f64 stopped = now_ms();
     live_record_stop(r);
     CHECK(f.last && !f.failed);
     CHECK(slice > 0 ? f.pieces >= 4 : f.pieces == 1);
@@ -134,7 +144,9 @@ static void round_trip(RecordType type, bool video, f64 slice) {
     CHECK(video ? fmt && fmt->w == 640 && fmt->h == 360 && fmt->codec == CODEC_H264 : !fmt);
     CHECK(!video || (x.packets[MEDIA_VIDEO] >= 30 && x.keys >= 1));
     CHECK(x.packets[MEDIA_AUDIO] >= 60);
-    CHECK(x.end[MEDIA_AUDIO] > 1.5 && x.end[MEDIA_AUDIO] < 2.4);
+    CHECK(x.end[MEDIA_AUDIO] > (paused - begun + stopped - resumed) / 1000 - .5);
+    CHECK(x.end[MEDIA_AUDIO] < (paused - asked + stopped - resumed) / 1000 + .1);
+    CHECK(x.hole < .3);
     CHECK(x.loud > .2 && x.loud < .45);
     CHECK(abs(x.tone - 440) < 25);
     printf("%s: %zu bytes, %d pictures (%d key), %d packets of sound to %.2f s, %d Hz, %.2f loud\n",
@@ -153,6 +165,46 @@ static void round_trip(RecordType type, bool video, f64 slice) {
     live_unref(film);
     live_unref(tone);
     buf_free(&f.b);
+}
+
+static MediaPlatform slow_encoders;
+static const MediaPlatform* real_encoders;
+
+/**
+ * MediaPlatform.sound_encoder that takes its time, as on a busy machine.
+ * @param want (const MediaEncode*)
+ * @return (void*)
+ */
+static void* slow_sound(const MediaEncode* want) {
+    usleep(400000);
+    return real_encoders->sound_encoder(want);
+}
+
+/**
+ * MediaPlatform.picture_encoder that takes its time, as on a busy machine.
+ * @param want (const MediaEncode*)
+ * @param out (void (*)(void*, const MediaPacket*))
+ * @param ud (void*)
+ * @return (void*)
+ */
+static void* slow_pictures(const MediaEncode* want, void (*out)(void*, const MediaPacket*),
+                           void* ud) {
+    usleep(400000);
+    return real_encoders->picture_encoder(want, out, ud);
+}
+
+/**
+ * Encoders that are slow to start put neither time before the recording nor silence into it.
+ * @return (void)
+ */
+static void slow_start(void) {
+    real_encoders                 = media_platform();
+    slow_encoders                 = *real_encoders;
+    slow_encoders.sound_encoder   = slow_sound;
+    slow_encoders.picture_encoder = slow_pictures;
+    media_set_platform(&slow_encoders);
+    round_trip(RECORD_WEBM, true, 0);
+    media_set_platform(real_encoders);
 }
 
 /**
@@ -209,6 +261,7 @@ int main(void) {
     round_trip(RECORD_MP4, true, 0);
     round_trip(RECORD_WEBM, false, 0);
     round_trip(RECORD_MP4, false, .4);
+    slow_start();
     CHECK(!pretended.recording);
     TEST_DONE();
 }
