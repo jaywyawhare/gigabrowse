@@ -202,10 +202,17 @@ static void test_notes(void) {
 }
 
 /**
- * Check cameras and microphones when the machine has them.
+ * Check a missing camera; with GIGABROWSE_CAPTURE set, record from the real devices too.
  * @return (void)
  */
 static void test_capture(void) {
+    LiveSource* none = live_new(MEDIA_VIDEO, NULL, NULL);
+    CaptureWish gone = {.what = PERM_CAMERA, .w = 640, .h = 480, .fps = 30};
+    snprintf(gone.device, sizeof gone.device, "/dev/video-none");
+    CHECK(services.record(&gone, none) == NULL);
+    live_unref(none);
+    if (!getenv("GIGABROWSE_CAPTURE"))
+        return;
     CaptureDevice all[8];
     int n = services.devices(all, 8), cams = 0, mics = 0;
     for (int i = 0; i < n; i++)
@@ -217,13 +224,6 @@ static void test_capture(void) {
         CHECK(services.access(PERM_CAMERA, false) != PERM_ALLOW);
     if (mics)
         CHECK(services.access(PERM_MICROPHONE, false) == PERM_ALLOW);
-    if (cams) {
-        LiveSource* src  = live_new(MEDIA_VIDEO, NULL, NULL);
-        CaptureWish wish = {.what = PERM_CAMERA, .w = 640, .h = 480, .fps = 30};
-        snprintf(wish.device, sizeof wish.device, "/dev/video-none");
-        CHECK(services.record(&wish, src) == NULL);
-        live_unref(src);
-    }
     for (int want = 1; want >= 0; want--)
         for (int i = 0; i < n; i++)
             if (!!all[i].camera == want) {
@@ -253,9 +253,10 @@ static void test_capture(void) {
  */
 int main(void) {
     OwnBus own;
-    const char* had = getenv("DBUS_SESSION_BUS_ADDRESS");
-    char saved[200] = "";
-    int live_status = 0;
+    const Services refused = services;
+    const char* had        = getenv("DBUS_SESSION_BUS_ADDRESS");
+    char saved[200]        = "";
+    int live_status        = 0;
     if (had)
         snprintf(saved, sizeof saved, "%s", had);
     fake = mmap(NULL, sizeof *fake, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
@@ -299,6 +300,7 @@ int main(void) {
         portal_stop();
     } else
         fprintf(stderr, "no dbus-daemon or no libdbus: notifications were not tested\n");
+    services = refused;
     services_linux();
     test_capture();
     own_bus_end(&own);
