@@ -55,6 +55,7 @@ static struct {
     void (*fmt_set_i32)(AMediaFormat*, const char*, int32_t);
     void (*fmt_set_str)(AMediaFormat*, const char*, const char*);
     void (*fmt_set_buf)(AMediaFormat*, const char*, const void*, size_t);
+    bool (*fmt_buf)(AMediaFormat*, const char*, void**, size_t*);
     bool ready;
 } g_mc;
 
@@ -144,6 +145,8 @@ typedef struct SoftVideo {
     AImageReader* reader;
     bool surface;
     int w, h, stride, slice, color;
+    u8 layout[104];
+    size_t layout_n;
     MediaSets sets;
     bool started;
 } SoftVideo;
@@ -310,9 +313,14 @@ static void read_video_format(SoftVideo* v) {
         v->w = x;
     if (g_mc.fmt_i32(f, "height", &x) && x > 0)
         v->h = x;
-    v->stride = g_mc.fmt_i32(f, "stride", &x) && x > 0 ? x : v->w;
-    v->slice  = g_mc.fmt_i32(f, "slice-height", &x) && x > 0 ? x : v->h;
-    v->color  = g_mc.fmt_i32(f, "color-format", &x) ? x : 21;
+    v->stride   = g_mc.fmt_i32(f, "stride", &x) && x > 0 ? x : v->w;
+    v->slice    = g_mc.fmt_i32(f, "slice-height", &x) && x > 0 ? x : v->h;
+    v->color    = g_mc.fmt_i32(f, "color-format", &x) ? x : 21;
+    void* laid  = NULL;
+    size_t n    = 0;
+    v->layout_n = g_mc.fmt_buf(f, "image-data", &laid, &n) ? MIN(n, sizeof v->layout) : 0;
+    if (v->layout_n)
+        memcpy(v->layout, laid, v->layout_n);
     g_mc.fmt_drop(f);
 }
 
@@ -359,7 +367,10 @@ static bool take_picture(SoftVideo* v, bool show, f64 pts, f64 dur) {
     size_t n     = 0;
     uint8_t* buf = g_mc.out_buf(v->codec, (size_t)ix, &n);
     if (show && buf && info.size > 0) {
-        Surface* s    = yuv_surface(buf + info.offset, v->w, v->h, v->stride, v->slice, v->color);
+        Surface* s = media_laid_surface(buf + info.offset, (size_t)info.size,
+                                        str_n((const char*)v->layout, v->layout_n), v->w, v->h);
+        if (!s)
+            s = yuv_surface(buf + info.offset, v->w, v->h, v->stride, v->slice, v->color);
         MediaFrame* f = media_frame_make(s, fw, fh, pts, dur);
         v->out(v->ud, f);
     }
@@ -449,13 +460,14 @@ static bool start_with(SoftVideo* v, bool soft, bool surface) {
         drop_codec(v);
         return false;
     }
-    v->started = true;
-    v->surface = surface;
-    v->w       = v->fmt->w;
-    v->h       = v->fmt->h;
-    v->stride  = v->w;
-    v->slice   = v->h;
-    v->color   = 21;
+    v->started  = true;
+    v->surface  = surface;
+    v->w        = v->fmt->w;
+    v->h        = v->fmt->h;
+    v->stride   = v->w;
+    v->slice    = v->h;
+    v->color    = 21;
+    v->layout_n = 0;
     return true;
 }
 
@@ -839,6 +851,7 @@ static void load_android(void) {
                                      "AMediaFormat_setInt32",
                                      "AMediaFormat_setString",
                                      "AMediaFormat_setBuffer",
+                                     "AMediaFormat_getBuffer",
                                      NULL};
     g_aa.lib                      = media_dlopen("libaaudio.so", (void**)&g_aa.create, aa);
     g_mc.lib                      = media_dlopen("libmediandk.so", (void**)&g_mc.by_type, mc);

@@ -297,6 +297,51 @@ Surface* media_yuv_surface(const u8* y, const u8* u, const u8* v, int w, int h, 
 }
 
 /**
+ * Read a number of Android's description of a decoded picture.
+ * @param layout (Str)
+ * @param at (size_t)
+ * @return (u32)
+ */
+static u32 laid(Str layout, size_t at) {
+    u32 x;
+    memcpy(&x, layout.p + at, sizeof x);
+    return x;
+}
+
+/**
+ * Convert a picture that a MediaCodec describes as "image-data": where each of its three planes
+ * begins and how far apart its samples and rows are.
+ * @param src (const u8*) the decoder's buffer
+ * @param size (size_t)
+ * @param layout (Str) a MediaImage2
+ * @param w (int)
+ * @param h (int)
+ * @return (Surface*) NULL when the description is not of 8-bit 4:2:0 that lies inside the buffer
+ */
+Surface* media_laid_surface(const u8* src, size_t size, Str layout, int w, int h) {
+    enum { HEAD = 24, PLANE = 20, YUV = 1 };
+
+    const u8* at[3];
+    int row[3], col[3];
+    if (!src || layout.n < HEAD + 3 * PLANE || w < 1 || h < 1 || laid(layout, 0) != YUV ||
+        laid(layout, 4) < 3 || laid(layout, 20) != 8)
+        return NULL;
+    for (size_t i = 0; i < 3; i++) {
+        const size_t p   = HEAD + i * PLANE;
+        const u32 offset = laid(layout, p), sub = i ? 2 : 1;
+        col[i]             = (int)laid(layout, p + 4);
+        row[i]             = (int)laid(layout, p + 8);
+        const u64 last_row = (u32)(h - 1) / sub, last_col = (u32)(w - 1) / sub;
+        if (laid(layout, p + 12) != sub || laid(layout, p + 16) != sub || col[i] < 1 ||
+            row[i] < 1 || offset + last_row * (u32)row[i] + last_col * (u32)col[i] >= size)
+            return NULL;
+        at[i] = src + offset;
+    }
+    return media_yuv_surface(at[0], at[1], at[2], w, h, row[0], row[1], row[2], col[0], col[1],
+                             col[2]);
+}
+
+/**
  * Convert 16-bit PCM to float.
  * @param in (const i16*)
  * @param n (int)
