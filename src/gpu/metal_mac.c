@@ -589,6 +589,12 @@ Chip* chip_open(void) {
 }
 
 /**
+ * Tell whether several samples are drawn where a context asks for them.
+ * @return (bool)
+ */
+bool chip_smooth(void) { return true; }
+
+/**
  * Do a batch of commands and give them to the chip.
  * @param c (Chip*)
  * @param run (const GpuRun*)

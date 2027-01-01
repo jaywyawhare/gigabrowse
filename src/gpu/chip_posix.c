@@ -357,7 +357,8 @@ void gpu_run(IpcChannel* channel) {
         chip_batch(c, &run);
         const Str say = str_cut(buf_str(&c->say), GPU_SAY_MAX - 1);
         if (!ipc_send(channel, GPU_MSG_DONE, 0,
-                      &(GpuDone){.lost = c->lost, .slow = c->slow, .say = say}) ||
+                      &(GpuDone){
+                          .lost = c->lost, .slow = c->slow, .rough = !chip_smooth(), .say = say}) ||
             !ipc_flush(channel, 1000))
             break;
         c->say.n = 0;

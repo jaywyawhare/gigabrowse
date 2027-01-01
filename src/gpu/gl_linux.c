@@ -5,6 +5,7 @@
 Gl gl;
 
 static Chip* g_chip;
+static bool g_rough;
 
 /**
  * Load one name from a library; false when it is missing.
@@ -197,6 +198,7 @@ static bool load_gl(void) {
                                  {&gl.query_uiv, "glGetQueryObjectuiv"},
                                  {&gl.finish, "glFinish"},
                                  {&gl.get_integer, "glGetIntegerv"},
+                                 {&gl.get_string, "glGetString"},
                                  {&gl.get_error, "glGetError"},
                                  {&gl.depth_func, "glDepthFunc"},
                                  {&gl.cull_face, "glCullFace"},
@@ -259,15 +261,22 @@ static bool open_context(Chip* c) {
 }
 
 /**
- * Open the chip before the sandbox closes; Mesa is told to make no code: softpipe and no SSE.
+ * Open the chip with a software driver to fall back on; llvmpipe, which the sandbox stops, is none.
+ * @param driver (const char*) of Gallium
  * @return (void)
  */
-void gpu_before(void) {
-    setenv("GALLIUM_DRIVER", "softpipe", 1);
+void gl_open_chip(const char* driver) {
+    setenv("GALLIUM_DRIVER", driver, 1);
     setenv("GALLIUM_NOSSE", "1", 1);
     g_chip = xcalloc(1, sizeof *g_chip);
     if (!load_gl() || !open_context(g_chip))
         return;
+    const char* name = (const char*)gl.get_string(GL_RENDERER_);
+    if (!name || strstr(name, "llvmpipe")) {
+        g_chip->context = NULL;
+        return;
+    }
+    g_rough = strstr(name, "softpipe") != NULL;
     gl.get_integer(GL_MAX_SAMPLES_, &gl.most_samples);
     gl.gen_framebuffers(1, &g_chip->fbo);
     gl.gen_framebuffers(1, &g_chip->read_fbo);
@@ -278,6 +287,18 @@ void gpu_before(void) {
     gl.pixel_store_i(GL_PACK_ALIGNMENT_, 1);
     gl.disable(GL_DITHER_);
 }
+
+/**
+ * Open the chip before the sandbox closes; Mesa is told to make no code: softpipe and no SSE.
+ * @return (void)
+ */
+void gpu_before(void) { gl_open_chip("softpipe"); }
+
+/**
+ * Tell whether several samples are drawn where a context asks for them; softpipe draws one.
+ * @return (bool)
+ */
+bool chip_smooth(void) { return !g_rough && gl.most_samples > 1; }
 
 /**
  * Empty the object of a number before the number is taken again.

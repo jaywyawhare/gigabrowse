@@ -11,10 +11,11 @@ static const IpcMessage messages[] = {
     [GPU_MSG_RUN]   = IPC_MESSAGE(GpuRun, IPC_CHILD, IPC_NUM(GpuRun, bytes, GPU_ROOM_MAX),
                                   IPC_NUM(GpuRun, wait, 1)),
     [GPU_MSG_ALIVE] = IPC_MESSAGE(GpuAlive, IPC_BROKER, IPC_NUM(GpuAlive, yes, 1)),
-    [GPU_MSG_DONE]  = IPC_MESSAGE(GpuDone, IPC_BROKER, IPC_NUM(GpuDone, lost, 1),
-                                  IPC_NUM(GpuDone, slow, 1), IPC_STR(GpuDone, say, GPU_SAY_MAX)),
-    [GPU_MSG_WANT]  = IPC_MESSAGE(GpuWant, IPC_CHILD, IPC_NUM(GpuWant, out, 1),
-                                  IPC_NUM(GpuWant, bytes, GPU_ROOM_MAX))};
+    [GPU_MSG_DONE] =
+        IPC_MESSAGE(GpuDone, IPC_BROKER, IPC_NUM(GpuDone, lost, 1), IPC_NUM(GpuDone, slow, 1),
+                    IPC_NUM(GpuDone, rough, 1), IPC_STR(GpuDone, say, GPU_SAY_MAX)),
+    [GPU_MSG_WANT] = IPC_MESSAGE(GpuWant, IPC_CHILD, IPC_NUM(GpuWant, out, 1),
+                                 IPC_NUM(GpuWant, bytes, GPU_ROOM_MAX))};
 
 const IpcProtocol gpu_relay_protocol = {"graphics", messages, ARRAY_LEN(messages)};
 

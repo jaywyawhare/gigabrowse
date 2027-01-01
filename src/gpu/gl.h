@@ -89,6 +89,7 @@ enum {
     GL_POLYGON_OFFSET_FILL_       = 0x8037,
     GL_RGB10_A2_                  = 0x8059,
     GL_MAX_SAMPLES_               = 0x8D57,
+    GL_RENDERER_                  = 0x1F01,
     GL_RGBA8_                     = 0x8058,
     GL_TEXTURE_3D_                = 0x806F,
     GL_TEXTURE_WRAP_R_            = 0x8072,
@@ -363,6 +364,7 @@ typedef struct Gl {
     void (*query_uiv)(GlUint, GlEnum, GlUint*);
     void (*finish)(void);
     void (*get_integer)(GlEnum, GlInt*);
+    const u8* (*get_string)(GlEnum);
     GlEnum (*get_error)(void);
     void (*depth_func)(GlEnum);
     void (*cull_face)(GlEnum);
@@ -375,4 +377,6 @@ typedef struct Gl {
 } Gl;
 
 extern Gl gl;
+
+void gl_open_chip(const char* driver);
 #endif

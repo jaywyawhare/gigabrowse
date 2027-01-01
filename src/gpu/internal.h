@@ -32,7 +32,7 @@ typedef struct GpuAlive {
 } GpuAlive;
 
 typedef struct GpuDone {
-    bool lost, slow;
+    bool lost, slow, rough;
     Str say;
 } GpuDone;
 

@@ -302,6 +302,22 @@ static void test_layers(Browser* b) {
 }
 
 /**
+ * Edges are smoothed exactly where the context says that they are.
+ * @param b (Browser*)
+ * @return (void)
+ */
+static void test_smooth(Browser* b) {
+    Page* p = open_lab(b, "open.localhost");
+    CHECK_STR(ev(p, "begin(" RED "); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array("
+                    "[-1,-1,1,-.9,-1,.7]), gl.STATIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, 3);"
+                    "const a = new Uint8Array(64 * 64 * 4); gl.readPixels(0, 0, 64, 64, gl.RGBA,"
+                    "gl.UNSIGNED_BYTE, a); const part = a.some((v, i) => i % 4 == 0 && v > 0 && "
+                    "v < 255); String(part == gl.getContextAttributes().antialias)"),
+              S("true"));
+    page_free(p);
+}
+
+/**
  * A frame of a video fills a texture of the video's size, though it was decoded smaller.
  * @param b (Browser*)
  * @return (void)
@@ -925,6 +941,7 @@ int main(int argc, char** argv) {
     test_discreet(b);
     test_multi(b);
     test_layers(b);
+    test_smooth(b);
     test_video(b);
     test_loss(b);
     test_capture(b);

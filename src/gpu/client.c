@@ -13,7 +13,7 @@ struct Gpu {
     IpcChannel* relay;
     IpcShm in, out;
     Buf batch;
-    bool lost, busy, slow;
+    bool lost, busy, slow, rough;
     bool patient;
     bool waits, idle;
     f64 sent;
@@ -32,7 +32,7 @@ const IpcProtocol gpu_protocol = {
         [GPU_MSG_ALIVE] = IPC_MESSAGE(GpuAlive, IPC_CHILD, IPC_NUM(GpuAlive, yes, 1)),
         [GPU_MSG_DONE] =
             IPC_MESSAGE(GpuDone, IPC_CHILD, IPC_NUM(GpuDone, lost, 1), IPC_NUM(GpuDone, slow, 1),
-                        IPC_STR(GpuDone, say, GPU_SAY_MAX))},
+                        IPC_NUM(GpuDone, rough, 1), IPC_STR(GpuDone, say, GPU_SAY_MAX))},
     GPU_MSG_COUNT};
 
 static Gpu* (*g_open)(void);
@@ -144,6 +144,13 @@ bool gpu_lost(const Gpu* g) { return g->lost; }
 bool gpu_slow(const Gpu* g) { return g->slow; }
 
 /**
+ * Tell whether the chip smooths edges, as its last answer said.
+ * @param g (const Gpu*)
+ * @return (bool)
+ */
+bool gpu_smooth(const Gpu* g) { return !g->rough; }
+
+/**
  * Return the memory of the child.
  * @param g (const Gpu*)
  * @return (u64)
@@ -213,7 +220,8 @@ static void settle(Gpu* g, int ms) {
     g->idle          = g->waits && !g->batch.n;
     if (d->say.n)
         LOGE("gpu", STR_FMT, STR_ARG(d->say));
-    g->slow = d->slow;
+    g->slow  = d->slow;
+    g->rough = d->rough;
     if (d->lost)
         lose(g, "the chip gave up");
 }

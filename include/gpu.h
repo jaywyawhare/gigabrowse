@@ -14,6 +14,7 @@ void gpu_close(Gpu* g);
 void gpu_patient(Gpu* g);
 bool gpu_lost(const Gpu* g);
 bool gpu_slow(const Gpu* g);
+bool gpu_smooth(const Gpu* g);
 u32 gpu_new_id(Gpu* g);
 void gpu_drop_id(Gpu* g, u32 id);
 void gpu_put(Gpu* g, u32 op, void* fixed, size_t n, const void* data, size_t ndata);

@@ -27,6 +27,7 @@ void chip_mipmaps(Chip* c, const GpuFree* g);
 u32 chip_slices(const GpuTexture* g);
 bool chip_inside(const GpuTexture* g, u32 level, const u32 o[3], const u32 s[3]);
 Chip* chip_open(void);
+bool chip_smooth(void);
 void chip_drop(Chip* c, u32 number);
 void chip_perform(Chip* c, const GpuHead* h, const u8* data, const u8* next, const u8* end);
 bool chip_take_room(Chip* c, const GpuRoom* m);

@@ -930,7 +930,7 @@ JSValue gl_context_new(WCall* w, bool webgl2, const WVal* d, OffCanvas* off, u64
     gl->alpha         = d[WD_WebGLContextAttributes_alpha].b;
     gl->depth         = d[WD_WebGLContextAttributes_depth].b;
     gl->stencil       = d[WD_WebGLContextAttributes_stencil].b;
-    gl->antialias     = d[WD_WebGLContextAttributes_antialias].b;
+    gl->antialias     = d[WD_WebGLContextAttributes_antialias].b && gpu_smooth(share->gpu);
     gl->premultiplied = d[WD_WebGLContextAttributes_premultipliedAlpha].b;
     gl->preserve      = d[WD_WebGLContextAttributes_preserveDrawingBuffer].b;
     gl->power         = (u8)d[WD_WebGLContextAttributes_powerPreference].e;
