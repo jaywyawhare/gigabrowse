@@ -196,6 +196,12 @@ static void enter_text(const char* text) {
 static bool is_ready(void) { return front()->title && !strcmp(front()->title, "ready"); }
 
 /**
+ * Tell whether the long script of the page is over.
+ * @return (bool)
+ */
+static bool is_burned(void) { return front()->title && !strcmp(front()->title, "burned"); }
+
+/**
  * Tell whether the answer to the last request for /data is there.
  * @return (bool)
  */
@@ -363,8 +369,9 @@ static void speed(void) {
     WANT(&g_v->left, "Tasks over 50 ms");
     WANT(&g_v->left, "At ");
     TOOL("Record");
-    GIVES("const a = 'a'.repeat(1 << 24); for (let i = 0; i < 3; i++) a.lastIndexOf('ab'); 'done'",
-          "done");
+    in_page("const a = 'a'.repeat(1 << 24); for (let i = 0; i < 3; i++) a.lastIndexOf('ab'); "
+            "document.title = 'burned'");
+    CHECK(until(is_burned, 20000));
     TOOL("Stop");
     WANT(&g_v->left, "At ");
     TOOL("Record a reload");
