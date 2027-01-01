@@ -399,6 +399,24 @@ static Win* damage(Win* w) {
 }
 
 /**
+ * Check that a file which cannot be read is left alone; root can read every file.
+ * @param w (Win**)
+ * @return (void)
+ */
+static void unreadable(Win** w) {
+    app_save_session();
+    app_free();
+    chmod(at("archive"), 0);
+    *w = begin();
+    CHECK(archive_all()->n == 0);
+    win_close_tab(*w, tabs_find(*w, win_open(*w, S("https://after.example/"), true, -1)));
+    look(*w);
+    CHECK(app.closed.n == 1 && has("archive", "after"));
+    chmod(at("archive.unreadable-1"), 0600);
+    CHECK(has("archive.unreadable-1", "before"));
+}
+
+/**
  * Check that a full disk loses nothing, and that a file which cannot be read is left alone.
  * @param w (Win*)
  * @return (Win*)
@@ -423,16 +441,8 @@ static Win* no_room(Win* w) {
     signal(SIGXFSZ, handler);
     look(w);
     CHECK(!app.shelf.unsaved && has("archive", "during.example/2") && has("archive", "before"));
-    app_save_session();
-    app_free();
-    chmod(at("archive"), 0);
-    w = begin();
-    CHECK(archive_all()->n == 0);
-    win_close_tab(w, tabs_find(w, win_open(w, S("https://after.example/"), true, -1)));
-    look(w);
-    CHECK(app.closed.n == 1 && has("archive", "after"));
-    chmod(at("archive.unreadable-1"), 0600);
-    CHECK(has("archive.unreadable-1", "before"));
+    if (geteuid())
+        unreadable(&w);
     archive_clear();
     CHECK(!anywhere("before.example", false) && !anywhere("after.example", false));
     buf_free(&old);
