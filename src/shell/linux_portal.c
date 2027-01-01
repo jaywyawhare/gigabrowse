@@ -367,8 +367,7 @@ static void put_filter(DBusIter* options, Str accept) {
 }
 
 /**
- * Append the folder that the panel for a new file starts in; without one a desktop may offer the
- * root of the file system, where nothing can be saved.
+ * Append the folder that the panel for a new file starts in, so it never offers the root.
  * @param options (DBusIter*)
  * @param folder (const char*)
  * @return (void)

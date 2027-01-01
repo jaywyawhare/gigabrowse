@@ -238,8 +238,7 @@ static void pictures(Win* w) {
 }
 
 /**
- * Check that AltGr reaches a page as AltGraph and holds no Alt, unlike the right Alt of a layout
- * without it.
+ * Check that AltGr reaches a page as AltGraph and holds no Alt, unlike a plain right Alt.
  * @param w (Win*)
  * @return (void)
  */
@@ -548,8 +547,7 @@ static void shortcuts(void) {
 }
 
 /**
- * Read the folder and the name that are asked for and answer with the file there, as a desktop
- * does whose panel is accepted as it is.
+ * Answer a request to save with the file in the folder and of the name that were asked for.
  * @param c (DBusConnection*)
  * @param m (DBusMessage*) SaveFile
  * @return (void)
