@@ -10,6 +10,10 @@ static const Route routes[] = {
      "<!doctype html><title>a</title><style>p:hover{color:rgb(1,2,3)}p:focus{color:rgb(4,5,6)}"
      "</style><p id=p>first",
      0, 0, NULL, 0},
+    {"/sw.js", "text/javascript",
+     "onsync = e => e.waitUntil(self.clients.matchAll({ includeUncontrolled: true }).then(l => "
+     "l.forEach(c => c.postMessage(e.tag))))",
+     0, 0, NULL, 0},
     {"/b", "text/html", "<!doctype html><title>b</title><p id=p>second", 0, 0, NULL, 0},
     {0}};
 
@@ -285,6 +289,33 @@ static void slow_console(void) {
 }
 
 /**
+ * While a tool says there is no network, a page in a renderer gets no sync.
+ * @param one (Tool*) of the tab in front
+ * @return (void)
+ */
+static void offline(Tool* one) {
+    EVAL("window.got = ''; navigator.serviceWorker.register('/sw.js');"
+         "navigator.serviceWorker.onmessage = e => { got = e.data };"
+         "navigator.serviceWorker.startMessages(); navigator.serviceWorker.ready.then(r => { "
+         "window.reg = r }); 1",
+         "1");
+    rest(1000);
+    EVAL("typeof reg", "object");
+    call(one, "{\"id\":20,\"method\":\"Network.emulateNetworkConditions\",\"params\":{\"offline\":"
+              "true}}");
+    CHECK(heard(one, "\"id\":20", 6000));
+    EVAL("navigator.onLine", "false");
+    EVAL("reg.sync.register('t').then(() => {}); 1", "1");
+    rest(1500);
+    EVAL("got", "");
+    call(one, "{\"id\":21,\"method\":\"Network.emulateNetworkConditions\",\"params\":{\"offline\":"
+              "false}}");
+    CHECK(heard(one, "\"id\":21", 6000));
+    rest(1500);
+    EVAL("got", "t");
+}
+
+/**
  * :hover and :focus are forced on an element and let go again.
  * @param one (Tool*) of the tab in front
  * @return (void)
@@ -353,6 +384,7 @@ int main(int argc, char** argv) {
                "\"document.title\"}}");
     CHECK(heard(&two, "\"value\":\"b\"", 6000));
     forced(&one);
+    offline(&one);
     liar(&one, &two, a, b);
     any_bytes(a, one.c->sessions.p[0]->serial);
     call(&one, "{\"id\":2,\"method\":\"Runtime.evaluate\",\"params\":{\"expression\":\"6*7\"}}");

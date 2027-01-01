@@ -24,7 +24,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Android: video, sound, camera, microphone, location, notifications, TalkBack, picture-in-picture, media keys, including lock-screen seek, calls and recording are built, untested on a phone. Pages of each site and frames of other sites run in a renderer unless `BROWSER_PROCESSES=0` or `BROWSER_FRAMES=0`. Where a renderer cannot start, frames stay with the page. The network process starts only when Landlock holds; otherwise connections stay in the browser process.
 - Absent: protected video (DRM), translation, periodic background sync.
 - Payment Request has no payment handler: `canMakePayment()` says no and `show()` rejects. There are no `PaymentResponse` or update events.
-- Background Sync is one-off, and forgotten when the browser ends. It runs only while a page of the site is open. A lost network is not noticed in advance: a sync that fails is tried again after 30 seconds and after 5 minutes. The DevTools offline switch holds syncs back, but does not reach pages in renderer processes.
+- Background Sync is one-off, and forgotten when the browser ends. It runs only while a page of the site is open. A lost network is not noticed in advance: a sync that fails is tried again after 30 seconds and after 5 minutes. The DevTools offline switch holds syncs back.
 - Static service worker routes: `race-network-and-fetch-handler` asks the fetch listener only.
 - Push messages are off: no server is set.
 - Service workers do not see synchronous XMLHttpRequest. Push messages over 4 KB do not arrive.
