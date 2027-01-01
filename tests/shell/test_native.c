@@ -2,6 +2,7 @@
 #include "ext_app.h"
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/stat.h>
 
 #define ID "abcdefghijklmnopabcdefghijklmnop"
 #define APP "org.example.keys"
@@ -320,6 +321,16 @@ static const FxFile with[]    = {{"manifest.json", MANIFEST(",\"nativeMessaging\
 #define BARRED "Access to the specified native messaging host is forbidden."
 
 /**
+ * Return where this system's other browser has its manifests, below HOME.
+ * @return (const char*)
+ */
+static const char* chrome_hosts(void) {
+    static char dir[200];
+    snprintf(dir, sizeof dir, "%s/NativeMessagingHosts", os_app_folder("Chrome"));
+    return dir;
+}
+
+/**
  * Put a manifest with a name where the browser looks for it.
  * @param name (const char*)
  * @param id (const char*)
@@ -384,10 +395,10 @@ static void test_browser(void) {
     EVAL("window.r = '-'; chrome.runtime.sendNativeMessage('../x', 1).catch(e => r = e.message); 1",
          "1");
     EVAL("r", "Invalid native messaging host name specified.");
-    put_manifest(ID, "Library/Application Support/Google/Chrome/NativeMessagingHosts");
+    put_manifest(ID, chrome_hosts());
     EVAL(SEND("2"), "1");
     EVAL("r", BARRED);
-    put_manifest(e->id, "Library/Application Support/Google/Chrome/NativeMessagingHosts");
+    put_manifest(e->id, chrome_hosts());
     EVAL(SEND("2"), "1");
     rest(100);
     reply(BUTTON("Don\xE2\x80\x99t Allow"));
@@ -399,7 +410,7 @@ static void test_browser(void) {
     win_open(app.wins.p[0], S("about:extensions"), true, -1);
     rest(60);
     press(BUTTON("Allowed"));
-    CHECK(e->apps.p[0].yes);
+    CHECK(e->apps.n && e->apps.p[0].yes);
     go_to(id);
     EVAL(SEND("{a: [2, '\xC3\xA9']}"), "1");
     EVAL("r", "{\"echo\":{\"a\":[2,\"\xC3\xA9\"]}}");
@@ -440,8 +451,7 @@ static void test_browser(void) {
 static void test_swapped(void) {
     Ext* e = ext_find(str_c(exts.p[0]->id));
     apps_free(e);
-    put_named("org.example.second", e->id,
-              "Library/Application Support/Google/Chrome/NativeMessagingHosts");
+    put_named("org.example.second", e->id, chrome_hosts());
     const int id = own_page(e, "o.html")->id;
     EVAL(PORT, "1");
     EVAL("window.q = chrome.runtime.connectNative('org.example.second'); 1", "1");
@@ -497,6 +507,15 @@ static void test_kept(void) {
 }
 
 /**
+ * Tell whether / is ours or root's; in a user namespace nothing below it is trusted.
+ * @return (bool)
+ */
+static bool root_ours(void) {
+    struct stat is;
+    return !stat("/", &is) && (!is.st_uid || is.st_uid == getuid());
+}
+
+/**
  * Test how extensions talk with programs, or be such a program.
  * @param argc (int)
  * @param argv (char**)
@@ -510,18 +529,25 @@ int main(int argc, char** argv) {
     self = real.p;
     test_manifests();
     test_damaged();
+    const bool ours = root_ours();
     fx_folder(fx_dir);
     setenv("HOME", fx_dir, 1);
-    test_sound();
+    if (ours)
+        test_sound();
+    else
+        CHECK(!native_sound(self, true, &real));
     CHECK(scratch_free(fx_dir));
     test_runs();
-    fx_start(routes);
-    setenv("HOME", fx_dir, 1);
-    native_everywhere = true;
-    test_browser();
-    test_swapped();
-    test_kept();
-    fx_end();
+    if (ours) {
+        fx_start(routes);
+        setenv("HOME", fx_dir, 1);
+        native_everywhere = true;
+        test_browser();
+        test_swapped();
+        test_kept();
+        fx_end();
+    } else
+        fprintf(stderr, "/ is another user's here: no program is trusted, as it must not be\n");
     buf_free(&real);
     TEST_DONE();
 }
