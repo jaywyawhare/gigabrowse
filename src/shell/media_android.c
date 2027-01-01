@@ -328,23 +328,25 @@ static void read_video_format(SoftVideo* v) {
  * Take one decoded picture from MediaCodec, if one is ready.
  * @param v (SoftVideo*)
  * @param show (bool)
- * @param pts (f64)
  * @param dur (f64)
- * @return (bool) true when a picture was taken or none was ready
+ * @param wait (i64) microseconds to wait for one
+ * @return (int) 1 when one was taken, 0 when none was ready, -1 when the decoder failed
  */
-static bool take_picture(SoftVideo* v, bool show, f64 pts, f64 dur) {
+static int take_picture(SoftVideo* v, bool show, f64 dur, i64 wait) {
     AMediaCodecBufferInfo info;
-    const ssize_t ix = g_mc.out_ix(v->codec, &info, 20000);
+    const ssize_t ix = g_mc.out_ix(v->codec, &info, wait);
     if (ix == AMEDIACODEC_INFO_TRY_AGAIN_LATER)
-        return true;
-    if (ix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+        return 0;
+    if (ix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED)
         read_video_format(v);
-        return take_picture(v, show, pts, dur);
-    }
+    if (ix == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED ||
+        ix == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED)
+        return take_picture(v, show, dur, wait);
     if (ix < 0)
-        return false;
-    const int fw = v->fmt->w > 0 ? v->fmt->w : v->w;
-    const int fh = v->fmt->h > 0 ? v->fmt->h : v->h;
+        return -1;
+    const f64 pts = (f64)info.presentationTimeUs / 1e6;
+    const int fw  = v->fmt->w > 0 ? v->fmt->w : v->w;
+    const int fh  = v->fmt->h > 0 ? v->fmt->h : v->h;
     if (v->surface) {
         g_mc.release(v->codec, (size_t)ix, true);
         AImage* im = NULL;
@@ -362,7 +364,7 @@ static bool take_picture(SoftVideo* v, bool show, f64 pts, f64 dur) {
             }
             g_im.image_drop(im);
         }
-        return true;
+        return 1;
     }
     size_t n     = 0;
     uint8_t* buf = g_mc.out_buf(v->codec, (size_t)ix, &n);
@@ -375,7 +377,7 @@ static bool take_picture(SoftVideo* v, bool show, f64 pts, f64 dur) {
         v->out(v->ud, f);
     }
     g_mc.release(v->codec, (size_t)ix, false);
-    return true;
+    return 1;
 }
 
 /**
@@ -531,7 +533,11 @@ static bool video_decode(void* dec, const MediaPacket* p, bool show) {
         return media_soft_decode(v->soft, v->fmt, v->out, v->ud, p, show);
     Buf annex = {0};
     media_sets_annexb(&v->sets, v->fmt->codec, p, &annex);
-    const ssize_t ix = g_mc.in_ix(v->codec, 8000);
+    ssize_t ix = g_mc.in_ix(v->codec, 0);
+    for (int i = 0; ix < 0 && i < 50; i++) {
+        take_picture(v, show, p->dur, 2000);
+        ix = g_mc.in_ix(v->codec, 2000);
+    }
     if (ix < 0 || !annex.n) {
         buf_free(&annex);
         return false;
@@ -545,10 +551,11 @@ static bool video_decode(void* dec, const MediaPacket* p, bool show) {
     memcpy(buf, annex.p, annex.n);
     const uint64_t ts = (uint64_t)(p->pts * 1e6);
     bool ok           = !g_mc.queue(v->codec, (size_t)ix, 0, annex.n, ts, p->key ? 1 : 0);
-    for (int i = 0; ok && i < 8; i++)
-        ok = take_picture(v, show, p->pts, p->dur);
+    int got           = ok ? take_picture(v, show, p->dur, 3000) : -1;
+    while (got > 0)
+        got = take_picture(v, show, p->dur, 0);
     buf_free(&annex);
-    return ok;
+    return got == 0;
 }
 
 /**
