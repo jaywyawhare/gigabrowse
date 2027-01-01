@@ -108,22 +108,6 @@ const char wgsl_prelude_half[] = "inline half w_length(half x){return abs(x);}\n
 bool em_packs(const Type* t) { return t->kind == TY_VEC && t->n == 3 && t->of->kind != TY_BOOL; }
 
 /**
- * Return how many elements an array has, now that the overrides have their values.
- * @param e (Emit*)
- * @param t (const Type*)
- * @return (u32)
- */
-u32 em_count(Emit* e, const Type* t) {
-    if (!t->late)
-        return t->count;
-    const Num* v   = ex_late(e->m, t->late);
-    const u64 size = t->size ? t->size : 1;
-    if (!v || v->i < 1 || (u64)v->i > UINT32_MAX / size)
-        wgsl_fail(e->m, t->late->tok, "the length of this array is not possible");
-    return (u32)v->i;
-}
-
-/**
  * Write the struct of a type, and those it needs, if they are not there yet.
  * @param e (Emit*)
  * @param t (const Type*)
@@ -228,7 +212,7 @@ void em_type(Emit* e, Buf* b, const Type* t) {
     case TY_ARRAY:
         buf_puts(b, S("A<"));
         em_type(e, b, t->of);
-        buf_printf(b, ",%u>", em_count(e, t));
+        buf_printf(b, ",%u>", wgsl_count(e->m, t));
         break;
     case TY_STRUCT:
         define(e, t);

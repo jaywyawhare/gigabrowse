@@ -380,5 +380,11 @@ void wgsl_reflect(WgslModule* m);
 void rf_closure(Decl* entry, Decls* fns, Decls* vars);
 void rf_ios(WgslModule* m, const Decl* entry, Ios* out);
 
+typedef void WgslWrite(WgslModule* m, const WgslEntry* entry, void* ud);
+
+bool wgsl_run(const WgslModule* from, const WgslEntry* entry, const WgslEmitIn* in,
+              WgslEmitOut* out, WgslWrite* write, void* ud, Buf* log);
+u32 wgsl_count(WgslModule* m, const Type* t);
+
 #define SAME(s, lit) str_eq((s), S(lit))
 #endif

@@ -316,8 +316,8 @@ static void check_bitcast(WgslModule* m, Expr* e) {
     ex_settle(m, e->args[0]);
     const Type* from = e->args[0]->t;
     const bool ok    = from->kind <= TY_VEC && to->kind <= TY_VEC &&
-                    ty_scalar(from)->kind != TY_BOOL && ty_scalar(to)->kind != TY_BOOL &&
-                    from->size == to->size;
+                       ty_scalar(from)->kind != TY_BOOL && ty_scalar(to)->kind != TY_BOOL &&
+                       from->size == to->size;
     if (!ok || !ty_is_scalar(ty_scalar(from)) || !ty_is_scalar(ty_scalar(to)))
         no_match(m, e);
     e->make = e->t = to;

@@ -91,7 +91,7 @@ static void index_text(Emit* e, Buf* b, const Expr* x) {
     const Type* t   = x->a->t->kind == TY_PTR || x->a->t->kind == TY_REF ? x->a->t->of : x->a->t;
     const Expr* i   = x->b;
     const bool many = t->kind == TY_ARRAY && t->endless;
-    const u32 n     = many ? 0 : t->kind == TY_ARRAY ? em_count(e, t) : t->n;
+    const u32 n     = many ? 0 : t->kind == TY_ARRAY ? wgsl_count(e->m, t) : t->n;
     if (i->v && !many) {
         buf_printf(b, "%u", (u32)MIN((u64)i->v->i, n - 1));
         return;

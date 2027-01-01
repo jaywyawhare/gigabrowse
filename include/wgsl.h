@@ -135,10 +135,28 @@ typedef struct WgslEmitIn {
     u32 max_invocations, max_size[3], max_storage;
 } WgslEmitIn;
 
+typedef enum WgslDescriptor {
+    WGSL_DESC_UNIFORM,
+    WGSL_DESC_STORAGE,
+    WGSL_DESC_TEXTURE,
+    WGSL_DESC_IMAGE,
+    WGSL_DESC_SAMPLER
+} WgslDescriptor;
+
+enum { WGSL_VK_TEXTURE = 32, WGSL_VK_SAMPLER = 160, WGSL_VK_STAGE = 192, WGSL_DESCS = 64 };
+
+typedef struct WgslDesc {
+    u16 binding, kind;
+} WgslDesc;
+
 typedef struct WgslEmitOut {
     u32 workgroup[3];
+    u32 ndesc;
+    WgslDesc desc[WGSL_DESCS];
 } WgslEmitOut;
 
 bool wgsl_emit(const WgslModule* m, const WgslEntry* e, const WgslEmitIn* in, Buf* msl,
                WgslEmitOut* out, Buf* log);
+bool wgsl_spirv(const WgslModule* m, const WgslEntry* e, const WgslEmitIn* in, Buf* spirv,
+                WgslEmitOut* out, Buf* log);
 #endif

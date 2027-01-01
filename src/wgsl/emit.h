@@ -34,7 +34,6 @@ void em_type(Emit* e, Buf* b, const Type* t);
 void em_member(Emit* e, Buf* b, const Type* t);
 void em_memory(Emit* e, Buf* b, const Decl* d);
 bool em_packs(const Type* t);
-u32 em_count(Emit* e, const Type* t);
 void em_number(Buf* b, const Type* t, Num x);
 void em_value(Emit* e, Buf* b, const Type* t, const Num* v);
 void em_val(Emit* e, Buf* b, const Expr* x);

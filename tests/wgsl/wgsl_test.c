@@ -112,7 +112,10 @@ static bool emit(const WgslModule* m, const WgslEntry* e, Buf* msl, WgslEmitOut*
                            .max_invocations = 256,
                            .max_size        = {256, 256, 64},
                            .max_storage     = 16384};
-    const bool ok       = wgsl_emit(m, e, &in, msl, out, &log);
+    Buf spirv           = {0};
+    wgsl_spirv(m, e, &in, &spirv, out, &log);
+    buf_free(&spirv);
+    const bool ok = wgsl_emit(m, e, &in, msl, out, &log);
     buf_free(&log);
     return ok;
 }

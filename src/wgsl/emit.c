@@ -1,56 +1,11 @@
 #include "emit.h"
-#include <math.h>
 #include <stdio.h>
 
-/**
- * Turn a number of script into one of an override's type.
- * @param m (WgslModule*)
- * @param d (const Decl*)
- * @param x (f64)
- * @return (Num*)
- */
-static Num* given(WgslModule* m, const Decl* d, f64 x) {
-    Num* v        = val_new(m, d->t);
-    const bool u  = d->t->kind == TY_U32;
-    const f64 low = u ? 0 : INT32_MIN, high = u ? UINT32_MAX : INT32_MAX;
-    if (d->t->kind == TY_BOOL) {
-        v->i = x != 0;
-    } else if (ty_is_int(d->t)) {
-        if (!isfinite(x) || trunc(x) < low || trunc(x) > high)
-            wgsl_fail(m, d->tok, "the value of this override is out of range");
-        v->i = (i64)trunc(x);
-    } else {
-        *v = val_check(m, d->t, (Num){.f = x}, d->tok);
-    }
-    return v;
-}
-
-/**
- * Give all overrides their values.
- * @param e (Emit*)
- * @param entry (const WgslEntry*)
- * @return (void)
- */
-static void settle_overrides(Emit* e, const WgslEntry* entry) {
-    WgslModule* m   = e->m;
-    const size_t n  = m->override_decls.n;
-    const Num** all = arena_array(&m->mem, const Num*, n + 1);
-    m->late_values  = all;
-    for (size_t i = 0; i < n; i++) {
-        const Decl* d = m->override_decls.p[i];
-        bool used     = false;
-        for (size_t k = 0; k < e->in->nconstants; k++)
-            if (e->in->constants[k].override == i)
-                all[i] = given(m, d, e->in->constants[k].value);
-        for (size_t k = 0; k < entry->overrides.n; k++)
-            used |= entry->overrides.p[k] == i;
-        if (!all[i] && d->init && used)
-            all[i] = ex_late(m, d->init);
-        if (!all[i] && used)
-            wgsl_fail(m, d->tok, "the override '" STR_FMT "' has no value",
-                      STR_ARG(str_cut(d->name, 60)));
-    }
-}
+typedef struct MslJob {
+    Emit e;
+    Buf* msl;
+    WgslEmitOut* out;
+} MslJob;
 
 /**
  * Tell whether a variable is memory that others see.
@@ -136,7 +91,7 @@ static void clear(Emit* e, Buf* b, const Type* t, Str path) {
                    STR_ARG(path));
     } else if (t->kind == TY_ARRAY) {
         const u32 id = ++e->ids;
-        buf_printf(b, "for(uint i%u=0;i%u<%u;i%u++){\n", id, id, em_count(e, t), id);
+        buf_printf(b, "for(uint i%u=0;i%u<%u;i%u++){\n", id, id, wgsl_count(e->m, t), id);
         buf_printf(&at, STR_FMT ".e[i%u]", STR_ARG(path), id);
         clear(e, b, t->of, buf_str(&at));
         buf_puts(b, S("}\n"));
@@ -163,20 +118,15 @@ static void clear(Emit* e, Buf* b, const Type* t, Str path) {
  */
 static void begin(Emit* e, Buf* b, const Decls* vars) {
     bool workgroup = false;
-    u64 bytes      = 0;
     for (size_t i = 0; i < vars->n; i++) {
         const Decl* d = vars->p[i];
         if (d->space != SP_WORKGROUP || d->kind != D_VAR)
             continue;
-        workgroup     = true;
-        const Type* t = d->t;
-        bytes += ((t->late ? t->size * em_count(e, t) : t->size) + 15) & ~(u64)15;
+        workgroup = true;
         buf_puts(b, S("threadgroup "));
         em_member(e, b, d->t);
         buf_printf(b, " w%u;\n", d->id);
     }
-    if (bytes > e->in->max_storage && workgroup)
-        wgsl_fail(e->m, e->m->fn->tok, "too much memory for one workgroup");
     buf_puts(b, S("G g;g.turns=0;g.z=z;\n"));
     for (size_t i = 0; i < vars->n; i++) {
         const Decl* d = vars->p[i];
@@ -504,27 +454,6 @@ static void finish(Emit* e, Buf* b, const Ios* ios, bool out, bool masked) {
 }
 
 /**
- * Work out the size of the workgroups.
- * @param e (Emit*)
- * @param out (WgslEmitOut*)
- * @return (void)
- */
-static void workgroup(Emit* e, WgslEmitOut* out) {
-    u64 all = 1;
-    for (int i = 0; i < 3; i++) {
-        Expr* w      = e->m->fn->attrs->workgroup[i];
-        const Num* v = w ? ex_late(e->m, w) : NULL;
-        const i64 n  = v ? v->i : 1;
-        if (n < 1 || n > e->in->max_size[i])
-            wgsl_fail(e->m, e->m->fn->tok, "this size of a workgroup is not possible");
-        out->workgroup[i] = (u32)n;
-        all *= (u64)n;
-    }
-    if (all > e->in->max_invocations)
-        wgsl_fail(e->m, e->m->fn->tok, "this workgroup is too large");
-}
-
-/**
  * Write the entry point itself.
  * @param e (Emit*)
  * @param b (Buf*)
@@ -625,29 +554,24 @@ static void prelude(Emit* e, Buf* msl) {
 
 /**
  * Write everything.
- * @param e (Emit*)
+ * @param m (WgslModule*) ready to be written
  * @param entry (const WgslEntry*)
- * @param msl (Buf*)
- * @param out (WgslEmitOut*)
+ * @param ud (void*) MslJob
  * @return (void)
  */
-static void write_all(Emit* e, const WgslEntry* entry, Buf* msl, WgslEmitOut* out) {
-    WgslModule* m = e->m;
-    settle_overrides(e, entry);
-    *out = (WgslEmitOut){0};
-    if (entry->stage == WGSL_COMPUTE)
-        workgroup(e, out);
-    rf_ios(m, m->fn, &m->ios);
-    rf_closure(m->fn, &m->fns, &m->vars);
+static void write_all(WgslModule* m, const WgslEntry* entry, void* ud) {
+    MslJob* job = ud;
+    Emit* e     = &job->e;
+    e->m        = m;
     shared(e, &e->code, &m->vars);
     for (size_t i = 0; i < m->fns.n; i++)
         em_function(e, &e->code, m->fns.p[i]);
-    entry_point(e, &e->code, out);
+    entry_point(e, &e->code, job->out);
     if (e->cut)
         wgsl_fail(m, m->fn->tok, "this shader is too long");
-    prelude(e, msl);
-    buf_puts(msl, buf_str(&e->types));
-    buf_puts(msl, buf_str(&e->code));
+    prelude(e, job->msl);
+    buf_puts(job->msl, buf_str(&e->types));
+    buf_puts(job->msl, buf_str(&e->code));
 }
 
 /**
@@ -662,34 +586,15 @@ static void write_all(Emit* e, const WgslEntry* entry, Buf* msl, WgslEmitOut* ou
  */
 bool wgsl_emit(const WgslModule* from, const WgslEntry* entry, const WgslEmitIn* in, Buf* msl,
                WgslEmitOut* out, Buf* log) {
-    WgslModule* m = xcalloc(1, sizeof *m);
-    Emit* e       = xcalloc(1, sizeof *e);
-    *m            = *from;
-    m->mem        = (Arena){0};
-    m->types.p    = xmalloc(from->types.cap * sizeof *m->types.p);
-    memcpy(m->types.p, from->types.p, from->types.n * sizeof *m->types.p);
-    m->fns = m->vars = m->bound = (Decls){0};
-    m->ios                      = (Ios){0};
-    m->work                     = 0;
-    m->depth                    = 0;
-    m->fn                       = from->entry_decls.p[entry - from->entries.p];
-    e->m                        = m;
-    e->in                       = in;
-    if (!setjmp(m->out))
-        write_all(e, entry, msl, out);
-    else
-        buf_printf(log, "%u:%u: " STR_FMT, m->error.line, m->error.column, STR_ARG(m->error.text));
-    const bool ok = !m->failed;
-    vec_free(&m->types);
-    vec_free(&m->fns);
-    vec_free(&m->vars);
-    vec_free(&m->ios);
-    arena_free(&m->mem);
-    buf_free(&e->types);
-    buf_free(&e->code);
-    vec_free(&e->structs);
-    vec_free(&e->tables);
-    free(e);
-    free(m);
+    MslJob* job   = xcalloc(1, sizeof *job);
+    job->e.in     = in;
+    job->msl      = msl;
+    job->out      = out;
+    const bool ok = wgsl_run(from, entry, in, out, write_all, job, log);
+    buf_free(&job->e.types);
+    buf_free(&job->e.code);
+    vec_free(&job->e.structs);
+    vec_free(&job->e.tables);
+    free(job);
     return ok;
 }
