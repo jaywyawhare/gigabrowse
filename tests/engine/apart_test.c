@@ -106,8 +106,11 @@ static bool rests(Page* p, bool is_short) {
     page_navigate(p, S("data:text/html,<p>next"));
     CHECK(page_run(p, 8000) && page_document_id(p) != id);
     if (is_short) {
+        Buf out = {0};
         on_short(NULL);
-        page_run(p, 100);
+        page_eval(p, S("setTimeout(() => 0)"), &out);
+        page_step(p, 50);
+        buf_free(&out);
     }
     CHECK(page_go(p, -1) && page_run(p, 8000));
     return page_document_id(p) == id;

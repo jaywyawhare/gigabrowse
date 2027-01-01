@@ -324,7 +324,7 @@ bool page_step(Page* p, f64 max_ms) {
         if (p->dead || !did || first || now - start >= max_ms)
             break;
     }
-    if (!worked)
+    if (!worked || b->memory_low)
         bfcache_trim(p, now);
     tidy(b, now, worked);
     if (!p->dead)
