@@ -312,6 +312,10 @@ static void second_start(Win* w) {
         return;
     }
     setenv("XDG_RUNTIME_DIR", dir, 1);
+    while (w->tabs.n > 1)
+        win_close_tab(w, 1);
+    CHECK(str_eq(str_c(win_tab(w)->url), S("about:newtab")));
+    n = w->tabs.n;
     CHECK(!plat_hand_over(dir, NULL, 0));
     links_start();
     open_start(dir);
@@ -326,7 +330,8 @@ static void second_start(Win* w) {
         rounds(20);
     CHECK(status == 0);
     rounds(50);
-    CHECK((int)(w->tabs.n - n) == 2);
+    CHECK((int)(w->tabs.n - n) == 1);
+    CHECK_STR(str_c(w->tabs.p[0]->url), S("https://second.example/"));
     CHECK_STR(str_c(win_tab(w)->url), S("https://third.example/"));
     CHECK(seen.raised == 2);
     open_stop();
