@@ -715,6 +715,7 @@ NetRequest* download_fetch(const Download* d, Str url, const Headers* h, const N
                      .headers    = &all,
                      .origin     = str_c(d->origin),
                      .top_origin = str_c(d->top),
+                     .barred     = d->top != NULL,
                      .mode       = MODE_NAVIGATE,
                      .cred       = CRED_INCLUDE,
                      .redirect   = first ? REDIR_FOLLOW : REDIR_ERROR,

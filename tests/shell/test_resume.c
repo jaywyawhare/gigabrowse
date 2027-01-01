@@ -27,6 +27,7 @@ typedef enum {
 } Mode;
 
 static atomic_int g_mode, g_asked, g_ranges;
+static atomic_int g_cookied;
 static int g_port, g_fd;
 static char g_body[2][SIZE];
 
@@ -100,7 +101,8 @@ static void* serve(void* ud) {
             if (strstr(head, "\r\n\r\n") || (k = read(fd, head + n, sizeof head - 1 - n)) <= 0)
                 break;
         }
-        head[n]           = 0;
+        head[n] = 0;
+        atomic_fetch_add(&g_cookied, strstr(head, "\r\nCookie: ") != NULL);
         const char* range = strstr(head, "\r\nRange: bytes=");
         bool same         = strstr(head, "\r\nIf-Range: \"one\"\r\n") != NULL;
         if (!strncmp(head, "GET /form", 9)) {
@@ -316,6 +318,30 @@ static void in_a_frame(const char* prof) {
 }
 
 /**
+ * Check that a frame's download sends no cookies that only a storage access grant would allow.
+ * @return (void)
+ */
+static void frame_grant(void) {
+    char url[64];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/granted", g_port);
+    Url u;
+    CHECK(url_parse(str_c(url), NULL, &u));
+    Net* net = browser_net(app.b);
+    cookies_set(net, &u, S("n=1; SameSite=None; Secure"), true);
+    net_set_storage_access(net, S("http://news.example"), &u, true);
+    url_free(&u);
+    atomic_store(&g_mode, SERVE);
+    static const char* const tops[] = {"", "http://news.example"};
+    for (int i = 0; i < 2; i++) {
+        atomic_store(&g_cookied, 0);
+        app_download_from(0, str_c(url), S(""), NULL, str_c(url), str_c(tops[i]));
+        run(vec_last(&app.prof.dls), INT64_MAX);
+        CHECK(vec_last(&app.prof.dls)->state == DL_DONE && atomic_load(&g_cookied) == !i);
+        unlink(vec_last(&app.prof.dls)->path);
+    }
+}
+
+/**
  * Check that a download which ran when the browser was closed, or died, can go on at the next
  * start, and that this is said once.
  * @param prof (const char*)
@@ -491,6 +517,7 @@ int main(void) {
     odd_files();
     next_start(prof);
     in_a_frame(prof);
+    frame_grant();
     while_judged(prof);
     app_free();
     form_answers(prof);
