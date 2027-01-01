@@ -228,6 +228,33 @@ static void pictures(Win* w) {
 }
 
 /**
+ * Check that AltGr reaches a page as AltGraph and holds no Alt, unlike the right Alt of a layout
+ * without it.
+ * @param w (Win*)
+ * @return (void)
+ */
+static void alt_graph(Win* w) {
+    InEvent e = {.kind = IN_KEY, .win = number_of(w), .code = 100, .down = true, .level3 = true};
+    w->focus = FOCUS_PAGE;
+    fake.b.n = 0, fake.n = 0;
+    in_push(e);
+    rounds(30);
+    CHECK(!in_mods().alt);
+    CHECK_STR(buf_str(&fake.b), S("key:AltGraph/AltRight/225"));
+    e.down = false;
+    in_push(e);
+    e.down   = true;
+    e.level3 = false;
+    in_push(e);
+    rounds(30);
+    CHECK(in_mods().alt);
+    e.down = false;
+    in_push(e);
+    rounds(30);
+    CHECK(!in_mods().alt);
+}
+
+/**
  * Type into the address field, with an input method as well.
  * @param w (Win*)
  * @return (void)
@@ -528,6 +555,7 @@ int main(void) {
     CHECK(w->key);
     pictures(w);
     typing(w);
+    alt_graph(w);
     questions(w);
     fingers(w);
     second_start(w);

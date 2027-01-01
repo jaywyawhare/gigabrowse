@@ -306,8 +306,8 @@ static void script_mouse(PWin* p, const InEvent* e) {
  * @return (int)
  */
 static int count_click(const InEvent* e) {
-    bool again = click.win == e->win && click.button == e->code && e->t - click.t < CLICK_MS &&
-                 fabsf(e->x - click.x) < CLICK_FAR && fabsf(e->y - click.y) < CLICK_FAR;
+    bool again   = click.win == e->win && click.button == e->code && e->t - click.t < CLICK_MS &&
+                   fabsf(e->x - click.x) < CLICK_FAR && fabsf(e->y - click.y) < CLICK_FAR;
     click.n      = again ? click.n + 1 : 1;
     click.win    = e->win;
     click.button = e->code;
@@ -544,7 +544,7 @@ static void go_back(PWin* p) {
  * @return (bool) whether it was handed over
  */
 static bool lend_page(PWin* p) {
-    Tab* t = win_tab(p->w);
+    Tab* t   = win_tab(p->w);
     Buf text = {0};
     bool uris, ok;
     if (lending || !g_screen || !g_screen->lend || !p->w->page_down || !t || !t->page ||
@@ -611,10 +611,13 @@ static void key(PWin* p, const InEvent* e) {
                .repeat = e->repeat};
     if (k.vk < 0)
         return;
+    if (e->level3 && k.vk == 61)
+        k.vk = VK_ALT_GRAPH;
     Mods after = e->script ? e->m : held;
     bool* mod  = mod_of(k.vk, &after);
-    if (mod) {
-        *mod = e->down;
+    if (mod || k.vk == VK_ALT_GRAPH) {
+        if (mod)
+            *mod = e->down;
         if (!e->script)
             held = after;
         keys_changed(p->w, k.vk, after, e->down);

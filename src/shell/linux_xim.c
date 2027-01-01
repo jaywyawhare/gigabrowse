@@ -129,9 +129,9 @@ void* xim_open(Window w, long id) {
                                              &q->call[0], "preeditDoneCallback", &q->call[1],
                                              "preeditDrawCallback", &q->call[2],
                                              "preeditCaretCallback", &q->call[3], NULL);
-        q->ic      = g_x.XCreateIC(xim.im, "inputStyle",
-                                   (unsigned long)(XIMPreeditCallbacks | XIMStatusNothing),
-                                   "clientWindow", w, "focusWindow", w, "preeditAttributes", list, NULL);
+        q->ic = g_x.XCreateIC(xim.im, "inputStyle",
+                              (unsigned long)(XIMPreeditCallbacks | XIMStatusNothing),
+                              "clientWindow", w, "focusWindow", w, "preeditAttributes", list, NULL);
         g_x.XFree(list);
     }
     if (!q->ic)
@@ -198,9 +198,9 @@ void xim_caret(void* ic, Rect r, bool reset) {
  * @param e (XPlaceEvent*) of the key
  * @param text (Buf*) gets the text, NUL-terminated
  * @param plain (char[16]) gets what it types without Control, Alt and Super
- * @return (void)
+ * @return (unsigned long) the keysym of the key without those modifiers
  */
-void xim_type(void* ic, XPlaceEvent* e, Buf* text, char plain[16]) {
+unsigned long xim_type(void* ic, XPlaceEvent* e, Buf* text, char plain[16]) {
     const Ic* q = ic;
     char s[512];
     unsigned long sym = 0;
@@ -224,6 +224,7 @@ void xim_type(void* ic, XPlaceEvent* e, Buf* text, char plain[16]) {
         buf_put_cp(&b, (u32)(sym - 0x01000000));
     snprintf(plain, 16, "%.*s", (int)MIN(b.n, (size_t)15), b.n ? b.p : "");
     buf_free(&b);
+    return sym;
 }
 
 /**

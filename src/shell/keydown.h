@@ -2,6 +2,8 @@
 #define SHELL_KEYDOWN_H
 #include "shell.h"
 
+enum { VK_ALT_GRAPH = 108 };
+
 typedef struct KeyIn {
     int vk;
     Mods m;

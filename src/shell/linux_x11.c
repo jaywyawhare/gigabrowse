@@ -831,8 +831,8 @@ static void key_event(PWin* p, XPlaceEvent* e) {
         in_push((InEvent){.kind = IN_COMMIT, .win = p->id, .text = text.p});
         return;
     }
-    xim_type(((XWin*)p->on)->ic, e, &text, k.plain);
-    k.text = text.p;
+    k.level3 = xim_type(((XWin*)p->on)->ic, e, &text, k.plain) == KEY_LEVEL3;
+    k.text   = text.p;
     in_push(k);
 }
 

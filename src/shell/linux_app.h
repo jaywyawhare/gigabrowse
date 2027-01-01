@@ -106,11 +106,14 @@ typedef enum {
 
 typedef enum { OPEN_LINK, OPEN_WINDOW, OPEN_PRIVATE } OpenHow;
 
+enum { KEY_LEVEL3 = 0xfe03 };
+
 typedef struct InEvent {
     InKind kind;
     long win;
     int code, clicks;
     bool down, repeat, script;
+    bool level3;
     f32 x, y, dx, dy;
     Mods m;
     f64 t;
@@ -229,4 +232,5 @@ void xkb_mods(u32 depressed, u32 latched, u32 locked, u32 group);
 Mods xkb_held(void);
 void xkb_type(int evdev, bool compose, Buf* text, char plain[16]);
 bool xkb_repeats(int evdev);
+bool xkb_level3(int evdev);
 #endif

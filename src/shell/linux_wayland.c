@@ -738,7 +738,8 @@ static void push_key(int key, bool down, bool repeat) {
     InEvent e = {
         .kind = IN_KEY, .win = p->id, .code = key, .down = down, .repeat = repeat, .m = xkb_held()};
     xkb_type(key, down, &text, e.plain);
-    e.text = text.p;
+    e.level3 = xkb_level3(key);
+    e.text   = text.p;
     in_push(e);
 }
 

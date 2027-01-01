@@ -114,6 +114,7 @@ static const struct {
     [105] = {"F13", 124},
     [106] = {"F16", 127},
     [107] = {"F14", 125},
+    [108] = {"AltRight", 225},
     [109] = {"F10", 121},
     [110] = {"ContextMenu", 93},
     [111] = {"F12", 123},
@@ -140,13 +141,13 @@ static const struct {
  */
 static const char* named_key(int vk) {
     static const char* const names[128] = {
-        [36] = "Enter",        [48] = "Tab",        [51] = "Backspace", [53] = "Escape",
-        [54] = "Meta",         [55] = "Meta",       [56] = "Shift",     [57] = "CapsLock",
-        [58] = "Alt",          [59] = "Control",    [60] = "Shift",     [61] = "Alt",
-        [62] = "Control",      [63] = "Fn",         [71] = "Clear",     [76] = "Enter",
-        [110] = "ContextMenu", [114] = "Help",      [115] = "Home",     [116] = "PageUp",
-        [117] = "Delete",      [119] = "End",       [121] = "PageDown", [123] = "ArrowLeft",
-        [124] = "ArrowRight",  [125] = "ArrowDown", [126] = "ArrowUp"};
+        [36] = "Enter",      [48] = "Tab",          [51] = "Backspace",  [53] = "Escape",
+        [54] = "Meta",       [55] = "Meta",         [56] = "Shift",      [57] = "CapsLock",
+        [58] = "Alt",        [59] = "Control",      [60] = "Shift",      [61] = "Alt",
+        [62] = "Control",    [63] = "Fn",           [71] = "Clear",      [76] = "Enter",
+        [108] = "AltGraph",  [110] = "ContextMenu", [114] = "Help",      [115] = "Home",
+        [116] = "PageUp",    [117] = "Delete",      [119] = "End",       [121] = "PageDown",
+        [123] = "ArrowLeft", [124] = "ArrowRight",  [125] = "ArrowDown", [126] = "ArrowUp"};
     if (vk < 0 || vk > 127)
         return NULL;
     if (!os_brand.meta_keys && (vk == 71 || vk == 114))

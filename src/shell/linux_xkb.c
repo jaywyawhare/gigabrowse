@@ -183,6 +183,13 @@ void xkb_type(int evdev, bool compose, Buf* text, char plain[16]) {
 }
 
 /**
+ * Tell whether a key is AltGr in the layout that is in use.
+ * @param evdev (int)
+ * @return (bool)
+ */
+bool xkb_level3(int evdev) { return xkb.map && xkb.sym(xkb.state, (u32)evdev + 8) == KEY_LEVEL3; }
+
+/**
  * Tell whether a key repeats while it is held.
  * @param evdev (int)
  * @return (bool)
