@@ -266,17 +266,18 @@ static void test_card(Page* p) {
     Surface* seen = surface_new(400, 300);
     page_settle(p);
     page_paint(p, seen);
-    surface_free(seen);
     const MouseInfo m = {.x = 60, .y = 60, .button = 0, .buttons = 1, .detail = 1};
     bool found        = false;
     for (int i = 0; i < 300 && !found; i++) {
         if (i % 50 == 0) {
+            page_paint(p, seen);
             page_mouse_button(p, &m, true);
             page_mouse_button(p, &(MouseInfo){.x = 60, .y = 60, .detail = 1}, false);
         }
         run_for(p, 10);
         found = page_fill_at(p, &spot);
     }
+    surface_free(seen);
     CHECK(found && !spot.barred && spot.card && spot.foreign);
     CHECK(page_fill(p, &spot, card) == 1);
     page_eval(p, S("heard.length = 0; f.contentWindow.postMessage('say(cc.value)', '*')"), &b);
