@@ -2080,6 +2080,20 @@ Element* page_context_table(Page* top) { return NULL; }
 bool page_host_call(Page* p, HostTopic what, Str bytes, bool acted, Buf* out) { return false; }
 
 /**
+ * Stand in for page_host_wait.
+ * @param p (Page*) not used
+ * @param what (HostTopic) not used
+ * @param bytes (Str) not used
+ * @param acted (bool) not used
+ * @param ms (int) not used
+ * @param out (Buf*) not used
+ * @return (bool) false
+ */
+bool page_host_wait(Page* p, HostTopic what, Str bytes, bool acted, int ms, Buf* out) {
+    return false;
+}
+
+/**
  * Stand in for page_host_ask.
  * @param p (Page*)
  * @param what (HostTopic)
