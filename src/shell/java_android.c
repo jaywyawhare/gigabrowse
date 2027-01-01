@@ -433,8 +433,8 @@ void java_key_text(const AInputEvent* ev, u32* types, u32* plain) {
     JNIEnv* e = g.a->env;
     if ((*e)->PushLocalFrame(e, LOCALS) != 0)
         return;
-    jobject map    = java_ask_class(e, "android/view/KeyCharacterMap", "load",
-                                    "(I)Landroid/view/KeyCharacterMap;", AInputEvent_getDeviceId(ev));
+    jobject map = java_ask_class(e, "android/view/KeyCharacterMap", "load",
+                                 "(I)Landroid/view/KeyCharacterMap;", AInputEvent_getDeviceId(ev));
     const int code = AKeyEvent_getKeyCode(ev), meta = AKeyEvent_getMetaState(ev);
     *types = (u32)java_ask_int(e, map, "get", "(II)I", code, meta & SHIFT);
     *plain = (u32)java_ask_int(e, map, "get", "(II)I", code, meta & AMETA_SHIFT_ON);
@@ -1299,13 +1299,13 @@ static bool mime_of_ext(JNIEnv* e, Str ext, Buf* out) {
     Buf low = {0};
     for (size_t i = 0; i < ext.n; i++)
         buf_putc(&low, (char)ch_lower((u8)ext.p[i]));
-    jobject map = java_ask_class(e, "android/webkit/MimeTypeMap", "getSingleton",
-                            "()Landroid/webkit/MimeTypeMap;");
-    const bool ok =
-        java_from_text(e,
-                  java_ask(e, map, "getMimeTypeFromExtension",
-                           "(Ljava/lang/String;)Ljava/lang/String;", java_text(e, buf_str(&low))),
-                  out);
+    jobject map   = java_ask_class(e, "android/webkit/MimeTypeMap", "getSingleton",
+                                   "()Landroid/webkit/MimeTypeMap;");
+    const bool ok = java_from_text(e,
+                                   java_ask(e, map, "getMimeTypeFromExtension",
+                                            "(Ljava/lang/String;)Ljava/lang/String;",
+                                            java_text(e, buf_str(&low))),
+                                   out);
     buf_free(&low);
     return ok && out->n;
 }
@@ -1337,9 +1337,8 @@ static void mime_of_name(JNIEnv* e, Str name, Buf* out) {
  * @return (bool)
  */
 static bool cursor_text(JNIEnv* e, jobject cursor, const char* column, Buf* out) {
-    const jint at =
-        java_ask_int(e, cursor, "getColumnIndex", "(Ljava/lang/String;)I",
-                     java_text(e, str_c(column)));
+    const jint at = java_ask_int(e, cursor, "getColumnIndex", "(Ljava/lang/String;)I",
+                                 java_text(e, str_c(column)));
     return at >= 0 &&
            java_from_text(e, java_ask(e, cursor, "getString", "(I)Ljava/lang/String;", at), out);
 }
@@ -1356,8 +1355,8 @@ static bool copy_uri(JNIEnv* e, jobject activity, jobject uri, const char* path)
     jobject resolver =
         java_ask(e, activity, "getContentResolver", "()Landroid/content/ContentResolver;");
     jobject pfd = java_ask(e, resolver, "openFileDescriptor",
-                      "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;", uri,
-                      java_text(e, S("r")));
+                           "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+                           uri, java_text(e, S("r")));
     jobject in  = NULL;
     const int from = pfd ? java_ask_int(e, pfd, "detachFd", "()I") : -1;
     const int to   = os_open(path, OS_WRITE | OS_CREATE | OS_EMPTY);
@@ -1365,8 +1364,8 @@ static bool copy_uri(JNIEnv* e, jobject activity, jobject uri, const char* path)
     if (to >= 0 && from >= 0)
         ok = copy_fd(from, to);
     else if (to >= 0) {
-        in = java_ask(e, resolver, "openInputStream",
-                      "(Landroid/net/Uri;)Ljava/io/InputStream;", uri);
+        in = java_ask(e, resolver, "openInputStream", "(Landroid/net/Uri;)Ljava/io/InputStream;",
+                      uri);
         ok = in && copy_in(e, in, to);
     }
     if (from >= 0)
@@ -1392,8 +1391,8 @@ static bool copy_to_uri(JNIEnv* e, jobject activity, jobject uri, const char* pa
     jobject resolver =
         java_ask(e, activity, "getContentResolver", "()Landroid/content/ContentResolver;");
     jobject pfd = java_ask(e, resolver, "openFileDescriptor",
-                      "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;", uri,
-                      java_text(e, S("w")));
+                           "(Landroid/net/Uri;Ljava/lang/String;)Landroid/os/ParcelFileDescriptor;",
+                           uri, java_text(e, S("w")));
     jobject out = NULL;
     const int to   = pfd ? java_ask_int(e, pfd, "detachFd", "()I") : -1;
     const int from = os_open(path, OS_READ);
@@ -1401,10 +1400,9 @@ static bool copy_to_uri(JNIEnv* e, jobject activity, jobject uri, const char* pa
     if (from >= 0 && to >= 0)
         ok = copy_fd(from, to);
     else if (from >= 0) {
-        out =
-            java_ask(e, resolver, "openOutputStream",
-                     "(Landroid/net/Uri;)Ljava/io/OutputStream;", uri);
-        ok = out && copy_out(e, from, out);
+        out = java_ask(e, resolver, "openOutputStream", "(Landroid/net/Uri;)Ljava/io/OutputStream;",
+                       uri);
+        ok  = out && copy_out(e, from, out);
     }
     if (from >= 0)
         os_close(from);
@@ -1428,11 +1426,11 @@ static bool copy_to_uri(JNIEnv* e, jobject activity, jobject uri, const char* pa
 static void uri_name(JNIEnv* e, jobject activity, jobject uri, Buf* out) {
     jobject resolver =
         java_ask(e, activity, "getContentResolver", "()Landroid/content/ContentResolver;");
-    jobject cursor =
-        java_ask(e, resolver, "query",
-            "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/"
-            "String;)Landroid/database/Cursor;",
-            uri, NULL, NULL, NULL, NULL);
+    jobject cursor = java_ask(
+        e, resolver, "query",
+        "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/"
+        "String;)Landroid/database/Cursor;",
+        uri, NULL, NULL, NULL, NULL);
     if (cursor && java_ask_int(e, cursor, "moveToFirst", "()Z"))
         cursor_text(e, cursor, "_display_name", out);
     if (cursor)
@@ -1456,11 +1454,15 @@ static bool keep_uri(JNIEnv* e, jobject activity, jobject uri, const char* dir) 
         return false;
     uri_name(e, activity, uri, &raw);
     safe_name(buf_str(&raw), &name);
-    buf_printf(&path, "%s/%d-" STR_FMT, dir, pick.n, STR_ARG(buf_str(&name)));
+    buf_printf(&path, "%s/%d", dir, pick.n);
+    buf_putc(&path, 0);
+    os_make_dirs(path.p);
+    path.n--;
+    buf_printf(&path, "/" STR_FMT, STR_ARG(buf_str(&name)));
     buf_putc(&path, 0);
     ok = copy_uri(e, activity, uri, path.p);
     if (ok)
-        pick.paths[pick.n++] = str_dupz(buf_str(&path));
+        pick.paths[pick.n++] = str_dupz(str_c(path.p));
     buf_free(&name);
     buf_free(&raw);
     buf_free(&path);
@@ -1481,12 +1483,12 @@ static bool copy_tree(JNIEnv* e, jobject activity, jobject tree, jstring doc, co
         java_ask(e, activity, "getContentResolver", "()Landroid/content/ContentResolver;");
     jobject kids =
         java_ask_class(e, "android/provider/DocumentsContract", "buildChildDocumentsUriUsingTree",
-                  "(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", tree, doc);
-    jobject cursor =
-        java_ask(e, resolver, "query",
-            "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/"
-            "String;)Landroid/database/Cursor;",
-            kids, NULL, NULL, NULL, NULL);
+                       "(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", tree, doc);
+    jobject cursor = java_ask(
+        e, resolver, "query",
+        "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/"
+        "String;)Landroid/database/Cursor;",
+        kids, NULL, NULL, NULL, NULL);
     bool ok = os_make_dirs(dir);
     while (ok && cursor && java_ask_int(e, cursor, "moveToNext", "()Z") &&
            (*e)->PushLocalFrame(e, LOCALS) == 0) {
@@ -1502,8 +1504,8 @@ static bool copy_tree(JNIEnv* e, jobject activity, jobject tree, jstring doc, co
         else {
             jobject uri =
                 java_ask_class(e, "android/provider/DocumentsContract", "buildDocumentUriUsingTree",
-                          "(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", tree,
-                          java_text(e, buf_str(&id)));
+                               "(Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;", tree,
+                               java_text(e, buf_str(&id)));
             ok = uri && copy_uri(e, activity, uri, path.p);
         }
         buf_free(&id);
@@ -1531,12 +1533,11 @@ static bool load_pick(JNIEnv* e, jobject activity) {
     jobject parent = java_ask(e, activity, "getClassLoader", "()Ljava/lang/ClassLoader;");
     jobject loader = buf && parent
                          ? java_make(e, "dalvik/system/InMemoryDexClassLoader",
-                                "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V", buf, parent)
+                                     "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V", buf, parent)
                          : NULL;
-    jclass cls =
-        loader ? java_ask(e, loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;",
-                          java_text(e, S("io.github.jaywyawhare.gigabrowse.Pick")))
-                            : NULL;
+    jclass cls = loader ? java_ask(e, loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;",
+                                   java_text(e, S("io.github.jaywyawhare.gigabrowse.Pick")))
+                        : NULL;
     JNINativeMethod native = {"done", "(IILandroid/content/Intent;)V", (void*)pick_done};
     jobject frag           = NULL;
     jobject fm = NULL, have = NULL, tx = NULL;
@@ -1546,7 +1547,7 @@ static bool load_pick(JNIEnv* e, jobject activity) {
         return false;
     fm   = java_ask(e, activity, "getFragmentManager", "()Landroid/app/FragmentManager;");
     have = java_ask(e, fm, "findFragmentByTag", "(Ljava/lang/String;)Landroid/app/Fragment;",
-               java_text(e, S("pick")));
+                    java_text(e, S("pick")));
     if (have)
         frag = have;
     else {
@@ -1554,8 +1555,8 @@ static bool load_pick(JNIEnv* e, jobject activity) {
         frag           = init && !java_threw(e) ? (*e)->NewObject(e, cls, init) : NULL;
         tx             = java_ask(e, fm, "beginTransaction", "()Landroid/app/FragmentTransaction;");
         java_ask(e, tx, "add",
-            "(Landroid/app/Fragment;Ljava/lang/String;)Landroid/app/FragmentTransaction;", frag,
-            java_text(e, S("pick")));
+                 "(Landroid/app/Fragment;Ljava/lang/String;)Landroid/app/FragmentTransaction;",
+                 frag, java_text(e, S("pick")));
         if (!java_tell(e, tx, "commitNow", "()V"))
             return false;
     }
@@ -1610,7 +1611,7 @@ static void put_accept(JNIEnv* e, jobject i, Str accept) {
     if (arr)
         java_ask(e, i, "putExtra",
                  "(Ljava/lang/String;[Ljava/lang/String;)Landroid/content/Intent;",
-            java_text(e, S("android.intent.extra.MIME_TYPES")), arr);
+                 java_text(e, S("android.intent.extra.MIME_TYPES")), arr);
 }
 
 /**
@@ -1632,7 +1633,7 @@ static void do_pick(JNIEnv* e, jobject activity, void* ud) {
         i        = intent(e, "android.intent.action.CREATE_DOCUMENT");
         mime_of_name(e, str_c(a->name), &mime);
         java_ask(e, i, "setType", "(Ljava/lang/String;)Landroid/content/Intent;",
-            java_text(e, buf_str(&mime)));
+                 java_text(e, buf_str(&mime)));
         put_extra(e, i, "android.intent.extra.TITLE", str_c(a->name ? a->name : "file"));
         buf_free(&mime);
         java_ask(e, i, "addFlags", "(I)Landroid/content/Intent;",
@@ -1642,17 +1643,16 @@ static void do_pick(JNIEnv* e, jobject activity, void* ud) {
         put_accept(e, i, a->accept);
         if (a->multiple)
             java_ask(e, i, "putExtra", "(Ljava/lang/String;Z)Landroid/content/Intent;",
-                java_text(e, S("android.intent.extra.ALLOW_MULTIPLE")), JNI_TRUE);
+                     java_text(e, S("android.intent.extra.ALLOW_MULTIPLE")), JNI_TRUE);
         java_ask(e, i, "addFlags", "(I)Landroid/content/Intent;", GRANT_READ);
     }
     if (a->kind == PICK_TREE)
         java_ask(e, i, "addFlags", "(I)Landroid/content/Intent;", GRANT_READ | GRANT_KEEP);
     if (a->kind != PICK_TREE)
         java_ask(e, i, "addCategory", "(Ljava/lang/String;)Landroid/content/Intent;",
-            java_text(e, S("android.intent.category.OPENABLE")));
-    if (i &&
-        java_tell(e, pick.frag, "startActivityForResult", "(Landroid/content/Intent;I)V", i,
-                  PICK_REQ)) {
+                 java_text(e, S("android.intent.category.OPENABLE")));
+    if (i && java_tell(e, pick.frag, "startActivityForResult", "(Landroid/content/Intent;I)V", i,
+                       PICK_REQ)) {
         pick.waiting = true;
         a->started   = true;
     }
@@ -1682,9 +1682,8 @@ static void pick_done(JNIEnv* e, jclass k, jint req, jint result, jobject data) 
         free(pick.save_uri);
         pick.save_uri = NULL;
         if (uri && text_of(e, uri, &text) && text.n) {
-            jobject resolver =
-                java_ask(e, g.a->clazz, "getContentResolver",
-                         "()Landroid/content/ContentResolver;");
+            jobject resolver = java_ask(e, g.a->clazz, "getContentResolver",
+                                        "()Landroid/content/ContentResolver;");
             jint flags = java_ask_int(e, data, "getFlags", "()I") & (GRANT_READ | GRANT_WRITE);
             if (!flags)
                 flags = GRANT_READ | GRANT_WRITE;
@@ -1710,7 +1709,7 @@ static void pick_done(JNIEnv* e, jclass k, jint req, jint result, jobject data) 
     dir.n--;
     if (pick.kind == PICK_TREE) {
         jstring id = java_ask_class(e, "android/provider/DocumentsContract", "getTreeDocumentId",
-                               "(Landroid/net/Uri;)Ljava/lang/String;", uri);
+                                    "(Landroid/net/Uri;)Ljava/lang/String;", uri);
         if (uri && id && copy_tree(e, g.a->clazz, uri, id, dir.p))
             pick.paths[pick.n++] = str_dupz(buf_str(&dir));
     } else {
@@ -1742,10 +1741,10 @@ static void pick_done(JNIEnv* e, jclass k, jint req, jint result, jobject data) 
  */
 static void do_save_copy(JNIEnv* e, jobject activity, void* ud) {
     const SaveCopy* s = ud;
-    jobject uri =
-        s->uri ? java_ask_class(e, "android/net/Uri", "parse",
-                                "(Ljava/lang/String;)Landroid/net/Uri;", java_text(e, str_c(s->uri)))
-               : NULL;
+    jobject uri       = s->uri ? java_ask_class(e, "android/net/Uri", "parse",
+                                                "(Ljava/lang/String;)Landroid/net/Uri;",
+                                                java_text(e, str_c(s->uri)))
+                               : NULL;
     if (uri)
         copy_to_uri(e, activity, uri, s->path);
 }
@@ -1854,21 +1853,20 @@ bool java_pick_save(Buf* path) {
  * @return (jobject) or NULL
  */
 static jobject media_uri_of(JNIEnv* e, jobject resolver, jobject collection, const char* path) {
-    jobject cursor =
-        java_ask(e, resolver, "query",
-            "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/"
-            "String;)Landroid/database/Cursor;",
-            collection, NULL, java_text(e, S("_data=?")), one_text(e, str_c(path)), NULL);
+    jobject cursor = java_ask(
+        e, resolver, "query",
+        "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/"
+        "String;)Landroid/database/Cursor;",
+        collection, NULL, java_text(e, S("_data=?")), one_text(e, str_c(path)), NULL);
     jobject uri = NULL;
     if (cursor && java_ask_int(e, cursor, "moveToFirst", "()Z")) {
-        const jint at =
-            java_ask_int(e, cursor, "getColumnIndex", "(Ljava/lang/String;)I",
-                         java_text(e, S("_id")));
+        const jint at  = java_ask_int(e, cursor, "getColumnIndex", "(Ljava/lang/String;)I",
+                                      java_text(e, S("_id")));
         jmethodID get  = at >= 0 ? method(e, cursor, "getLong", "(I)J") : NULL;
         const jlong id = get ? (*e)->CallLongMethod(e, cursor, get, at) : 0;
         if (get && !java_threw(e) && id)
             uri = java_ask_class(e, "android/content/ContentUris", "withAppendedId",
-                            "(Landroid/net/Uri;J)Landroid/net/Uri;", collection, id);
+                                 "(Landroid/net/Uri;J)Landroid/net/Uri;", collection, id);
     }
     if (cursor)
         java_tell(e, cursor, "close", "()V");
@@ -1888,25 +1886,26 @@ static jobject media_uri_of(JNIEnv* e, jobject resolver, jobject collection, con
  */
 static jobject media_keep(JNIEnv* e, jobject activity, jobject resolver, jobject collection,
                           const char* path, Str name, Str mime) {
-    jobject values  = java_make(e, "android/content/ContentValues", "()V");
+    jobject values = java_make(e, "android/content/ContentValues", "()V");
     jobject pending =
         java_ask_class(e, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", 1);
     jobject uri;
     java_tell(e, values, "put", "(Ljava/lang/String;Ljava/lang/String;)V",
-         java_text(e, S("_display_name")), java_text(e, name));
+              java_text(e, S("_display_name")), java_text(e, name));
     java_tell(e, values, "put", "(Ljava/lang/String;Ljava/lang/String;)V",
               java_text(e, S("mime_type")), java_text(e, mime));
     java_tell(e, values, "put", "(Ljava/lang/String;Ljava/lang/String;)V",
-         java_text(e, S("relative_path")), java_text(e, S("Download/")));
+              java_text(e, S("relative_path")), java_text(e, S("Download/")));
     java_tell(e, values, "put", "(Ljava/lang/String;Ljava/lang/Integer;)V",
               java_text(e, S("is_pending")), pending);
     uri = java_ask(e, resolver, "insert",
-              "(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;", collection,
-              values);
+                   "(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
+                   collection, values);
     if (!uri || !copy_to_uri(e, activity, uri, path)) {
         if (uri)
             java_ask_int(e, resolver, "delete",
-                    "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I", uri, NULL, NULL);
+                         "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I", uri, NULL,
+                         NULL);
         return NULL;
     }
     values  = java_make(e, "android/content/ContentValues", "()V");
@@ -1914,9 +1913,9 @@ static jobject media_keep(JNIEnv* e, jobject activity, jobject resolver, jobject
     java_tell(e, values, "put", "(Ljava/lang/String;Ljava/lang/Integer;)V",
               java_text(e, S("is_pending")), pending);
     java_ask_int(e, resolver, "update",
-            "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/"
-            "String;)I",
-            uri, values, NULL, NULL);
+                 "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/"
+                 "String;)I",
+                 uri, values, NULL, NULL);
     return uri;
 }
 
@@ -1934,7 +1933,7 @@ static void do_open_file(JNIEnv* e, jobject activity, void* ud) {
     Buf mime          = {0};
     jobject collection =
         java_ask_class(e, "android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;",
-                  java_text(e, S("content://media/external/downloads")));
+                       java_text(e, S("content://media/external/downloads")));
     jobject resolver =
         java_ask(e, activity, "getContentResolver", "()Landroid/content/ContentResolver;");
     jobject uri, clip, view, chooser;
@@ -1943,20 +1942,21 @@ static void do_open_file(JNIEnv* e, jobject activity, void* ud) {
     if (!uri)
         uri = media_keep(e, activity, resolver, collection, path, str_c(base), buf_str(&mime));
     if (uri) {
-        clip = java_ask_class(e, "android/content/ClipData", "newRawUri",
-                         "(Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;",
-                         java_text(e, str_c(base)), uri);
+        clip =
+            java_ask_class(e, "android/content/ClipData", "newRawUri",
+                           "(Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;",
+                           java_text(e, str_c(base)), uri);
         view = intent(e, "android.intent.action.VIEW");
         java_ask(e, view, "setDataAndType",
-            "(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;", uri,
-            java_text(e, buf_str(&mime)));
+                 "(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;", uri,
+                 java_text(e, buf_str(&mime)));
         java_ask(e, view, "addFlags", "(I)Landroid/content/Intent;", GRANT_READ);
         if (clip)
             java_tell(e, view, "setClipData", "(Landroid/content/ClipData;)V", clip);
-        chooser =
-            java_ask_class(e, "android/content/Intent", "createChooser",
-                      "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;",
-                      view, NULL);
+        chooser = java_ask_class(
+            e, "android/content/Intent", "createChooser",
+            "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;", view,
+            NULL);
         if (chooser) {
             java_ask(e, chooser, "addFlags", "(I)Landroid/content/Intent;", GRANT_READ);
             if (clip)
