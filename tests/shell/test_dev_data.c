@@ -362,6 +362,11 @@ static void speed(void) {
     WANT(&g_v->right, "burn");
     WANT(&g_v->left, "Tasks over 50 ms");
     WANT(&g_v->left, "At ");
+    TOOL("Record");
+    GIVES("const a = 'a'.repeat(1 << 24); for (let i = 0; i < 3; i++) a.lastIndexOf('ab'); 'done'",
+          "done");
+    TOOL("Stop");
+    WANT(&g_v->left, "At ");
     TOOL("Record a reload");
     CHECK(until(is_ready, 6000));
     rest(300);

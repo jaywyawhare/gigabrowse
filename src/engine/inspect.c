@@ -11,7 +11,9 @@
  */
 void page_call_in(Page* p, Web* w, void (*fn)(Web* w, JSContext* cx, void* ud), void* ud) {
     engine_enter(p->b);
+    prof_enter(PROF_SCRIPT);
     web_tool_run(w, fn, ud);
+    prof_leave();
     engine_leave(p->b);
 }
 
