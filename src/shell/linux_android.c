@@ -719,6 +719,8 @@ static void tell_activity(const Win* w, bool dark, bool drawn) {
     const bool told = g.told, over = g.over, hidden = g.secret;
     if (secret || drawn)
         g.secret = secret;
+    if (over != dark)
+        g.fresh = true;
     g.told = true;
     g.over = dark;
     pthread_mutex_unlock(&g.lock);
