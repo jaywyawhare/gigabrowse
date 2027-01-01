@@ -725,6 +725,7 @@ static void rested(void) {
     CHECK(!kill((pid_t)p[0], SIGKILL));
     rest(100);
     command(CMD_BACK);
+    expect("location.pathname + ' ' + document.readyState", "/top complete");
     expect("window.mark", "undefined");
     in_frame("f.contentWindow", "typeof kept", "undefined");
 }
