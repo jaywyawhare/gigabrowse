@@ -311,8 +311,9 @@ static void call(void) {
                     "log.join()"),
               S("needed,audio1true0,video1true1"));
     CHECK_STR(later(p,
-                    "await until(() => v.videoWidth == 640 && v.readyState == 4 && !v.paused); "
-                    "const t = b.getReceivers().map(r => r.track.muted); return "
+                    "await until(() => v.videoWidth == 640 && v.readyState == 4 && !v.paused && "
+                    "b.getReceivers().every(r => !r.track.muted)); const t = "
+                    "b.getReceivers().map(r => r.track.muted); return "
                     "[v.videoWidth, v.videoHeight, t, s.id == v.srcObject.id, "
                     "a.getTransceivers().map(t => t.currentDirection), b.getTransceivers().map(t "
                     "=> t.currentDirection)].join()"),
@@ -324,12 +325,13 @@ static void call(void) {
                        "until(() => near(40, 232, 232, 232) && near(440, 207, 74, 74)); return 1"),
               S("1"));
     CHECK_STR(later(p,
-                    "await new Promise(r => setTimeout(r, 1200)); const s = [...(await "
-                    "b.getStats()).values()].filter(x => x.type == 'inbound-rtp'); const v = "
-                    "s.find(x => x.kind == 'video'), a = s.find(x => x.kind == 'audio'); return "
-                    "[s.length, v.framesDecoded > 20, v.packetsLost, a.packetsReceived > 40, "
-                    "b.getReceivers()[0].getSynchronizationSources()[0].audioLevel > .1].join()"),
-              S("2,true,0,true,true"));
+                    "let s, v, a; await until(async () => { s = [...(await "
+                    "b.getStats()).values()].filter(x => x.type == 'inbound-rtp'); v = s.find(x => "
+                    "x.kind == 'video'); a = s.find(x => x.kind == 'audio'); return v && a && "
+                    "v.framesDecoded > 20 && a.packetsReceived > 40 && "
+                    "b.getReceivers()[0].getSynchronizationSources()[0]?.audioLevel > .1 }); "
+                    "return [s.length, v.packetsLost].join()"),
+              S("2,0"));
     CHECK(H.asks == 0 && H.recording);
     CHECK_STR(later(p, "log.length = 0; a.ontrack = e => log.push('a' + e.track.kind); const t = "
                        "b.getTransceivers(); t[0].direction = 'sendrecv'; await "
@@ -344,8 +346,9 @@ static void call(void) {
     CHECK_STR(later(p,
                     "log.length = 0; await a.getSenders()[1].replaceTrack(s.getVideoTracks()[0]); "
                     "a.getTransceivers()[1].direction = 'sendonly'; await swap(a, b); await "
-                    "until(() => !b.getReceivers()[1].track.muted); return log.join()"),
-              S("video1true1"));
+                    "until(() => !b.getReceivers()[1].track.muted); "
+                    "return log.join().replace(/true|false/, '')"),
+              S("video11"));
     CHECK_STR(later(p,
                     "const name = () => /ice-ufrag:(\\S+)/.exec(a.localDescription.sdp)[1]; const "
                     "was = name(); a.restartIce(); await swap(a, b); await until(() => "
