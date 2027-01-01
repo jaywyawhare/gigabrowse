@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
     use_program(argv[0], "sandbox-probe-child");
     for (size_t i = 0; i < ARRAY_LEN(kinds); i++) {
         children[kinds[i]] = sandbox_start(kinds[i], S(""));
-        CHECK(children[kinds[i]] && sandbox_ready(children[kinds[i]], 10000));
+        CHECK(children[kinds[i]] && sandbox_ready(children[kinds[i]], SANDBOX_START_MS));
     }
     for (u32 i = 0; i < _dyld_image_count(); i++) {
         const struct mach_header_64* h = (const void*)_dyld_get_image_header(i);

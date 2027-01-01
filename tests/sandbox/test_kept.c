@@ -24,7 +24,7 @@ static int count_ready(void) {
     int n = 0;
     for (size_t i = 0; i < ARRAY_LEN(kinds); i++) {
         SbProcess* p = sandbox_start(kinds[i], S(""));
-        n += sandbox_can_start(kinds[i]) && p && sandbox_ready(p, 10000);
+        n += sandbox_can_start(kinds[i]) && p && sandbox_ready(p, SANDBOX_START_MS);
         sandbox_end(p);
     }
     return n;

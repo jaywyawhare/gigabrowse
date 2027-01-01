@@ -180,7 +180,7 @@ static Str work(SbProcess* p, Str text, Str store, u32* status, Buf* out) {
  */
 static SbProcess* start(SbKind kind, Str store) {
     SbProcess* p = sandbox_start(kind, store);
-    if (!p || !sandbox_ready(p, 10000)) {
+    if (!p || !sandbox_ready(p, SANDBOX_START_MS)) {
         sandbox_end(p);
         return NULL;
     }

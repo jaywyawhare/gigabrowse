@@ -259,7 +259,7 @@ static int measure(void) {
         const f64 t   = now_ms();
         SbProcess* p  = sandbox_start(SB_DECODER, S(""));
         const f64 t1  = now_ms();
-        const bool ok = p && sandbox_ready(p, 5000);
+        const bool ok = p && sandbox_ready(p, SANDBOX_START_MS);
         const f64 t2  = now_ms();
         if (!ok)
             return 1;
