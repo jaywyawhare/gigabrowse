@@ -29,7 +29,7 @@ struct Fetch {
     bool force_preflight;
     bool connect_only;
     bool blob_found;
-    bool discreet, withheld, save, apart, same_site, opaque_body, near_mixed, by_user;
+    bool discreet, withheld, save, apart, same_site, opaque_body, near_mixed, by_user, barred;
     u8 outside, near_ask;
     u32 near_from;
     bool at_door;
@@ -119,6 +119,7 @@ Fetch* fetch_new(Net* n, const NetFetch* in, NetRequest* r, Verdict* verdict) {
     f->same_site       = in->same_site;
     f->embed           = in->embed;
     f->opaque_body     = in->opaque_body;
+    f->barred          = in->barred;
     f->outside         = in->outside;
     f->near_ask        = in->near_ask;
     f->near_mixed      = in->near_mixed;
@@ -1583,8 +1584,8 @@ static CookieCtx cookie_ctx(Fetch* f) {
                        .cross_site    = cross,
                        .top_level_nav = nav && top,
                        .partition     = f->partition,
-                       .third_party =
-                           !granted && doc && third_party_refused(f->net, doc, &f->origin, u),
+                       .third_party   = !granted && doc &&
+                                        third_party_refused(f->net, doc, &f->origin, u, f->barred),
                        .safe_method = str_eq(f->method, S("GET")) || str_eq(f->method, S("HEAD")) ||
                                       str_eq(f->method, S("OPTIONS"))};
 }

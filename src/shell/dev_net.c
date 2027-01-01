@@ -1178,7 +1178,7 @@ static void get_cookies(DevCall* c) {
     }
     for (const Json* e = l ? l->child : NULL; e; e = e->next)
         if (url_parse(e->text, NULL, &u))
-            vec_push(&want.urls, (Goal){u, cookies_frame_refused(n, &u, buf_str(&origin))});
+            vec_push(&want.urls, (Goal){u, cookies_frame_refused(n, &u, buf_str(&origin), false)});
     if (!l && url_parse(str_c(c->t->url), NULL, &u))
         vec_push(&want.urls, (Goal){.url = u});
     buf_puts(&c->out, S("{\"cookies\":["));

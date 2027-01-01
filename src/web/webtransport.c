@@ -734,7 +734,7 @@ WEB_CTOR(WebTransport) {
     if (me->worker)
         web_worker_breaches(me, S(""), u.href);
     t->s = sock_open(me, me->worker ? web_worker_rules(me->worker) : NULL, u.href, NULL, 0,
-                     buf_str(&o), &cb, true);
+                     buf_str(&o), &cb, true, false);
     if (!t->s)
         web_post_task(me, refused, v, NULL, 0);
     url_free(&u);

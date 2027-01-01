@@ -25,6 +25,20 @@ static Route routes[] = {
      "<body style='margin:0;height:200px'><script>ondragover = e => { e.preventDefault(); "
      "top.document.querySelector('iframe').remove() }</script>",
      0, 0, NULL, 0},
+    {"/login", "text/html", "<script>there = 1</script>", 0, 0,
+     "Set-Cookie: n=1; SameSite=None; Secure; Max-Age=999\r\n", 0},
+    {"/grant", "text/html",
+     "<iframe name=open></iframe>"
+     "<iframe name=barred sandbox='allow-scripts allow-same-origin'></iframe>"
+     "<script>for (const f of document.querySelectorAll('iframe')) "
+     "f.src = `http://t.localhost:${location.port}/asks?${f.name}`</script>",
+     0, 0, NULL, 0},
+    {"/asks", "text/html",
+     "<script>const who = location.search.slice(1); (async () => { await fetch(`/fetch-${who}`); "
+     "await fetch(`/script-${who}?${document.cookie}`); "
+     "const s = new WebSocket(`ws://${location.host}/socket-${who}`); "
+     "s.onclose = () => location.href = `/nav-${who}` })()</script>",
+     0, 0, NULL, 0},
     {.path = NULL}};
 
 static struct {
@@ -392,6 +406,66 @@ static void test_pace(Browser* br) {
     buf_free(&b);
 }
 
+enum { BY_FETCH, BY_SCRIPT, BY_SOCKET, BY_NAV, WAYS };
+
+static _Atomic int came[2][WAYS], with_cookie[2][WAYS];
+
+/**
+ * Note which frame asked by which way, and whether it had its cookie (srv_seen).
+ * @param head (const char*)
+ * @return (void)
+ */
+static void note_grant(const char* head) {
+    static const char* const ways[]  = {"fetch", "script", "socket", "nav"};
+    static const char* const names[] = {"open", "barred"};
+    char want[32];
+    for (int who = 0; who < 2; who++)
+        for (int way = 0; way < WAYS; way++) {
+            snprintf(want, sizeof want, "GET /%s-%s", ways[way], names[who]);
+            if (!str_starts(str_c(head), str_c(want)))
+                continue;
+            came[who][way]++;
+            with_cookie[who][way] += way == BY_SCRIPT ? !strncmp(head + strlen(want), "?n=1", 4)
+                                                      : srv_cookies(head).n > 0;
+        }
+}
+
+/**
+ * After a yes to storage access, a frame in a renderer sends its cookies by every way, and one that
+ * its sandbox bars from asking sends them by none.
+ * @return (void)
+ */
+static void test_grant(void) {
+    char url[64], top[64];
+    Browser* b = browser_new(&(BrowserConfig){.insecure_test_mode = true});
+    browser_use_processes(b, true);
+    browser_split_frames(b, true);
+    Page* p = page_new(b, &host, 400, 300, 1);
+    snprintf(url, sizeof url, "http://t.localhost:%d/login", srv_port);
+    page_navigate(p, str_c(url));
+    CHECK(gives(p, "window.there", "1"));
+    snprintf(top, sizeof top, "http://a.localhost:%d", srv_port);
+    for (int ws = 0; ws < 2; ws++) {
+        Url u;
+        snprintf(url, sizeof url, "%s://t.localhost:%d", ws ? "ws" : "http", srv_port);
+        CHECK(url_parse(str_c(url), NULL, &u));
+        net_set_storage_access(browser_net(b), str_c(top), &u, true);
+        url_free(&u);
+    }
+    srv_seen = note_grant;
+    snprintf(url, sizeof url, "%s/grant", top);
+    page_navigate(p, str_c(url));
+    for (const f64 end = now_ms() + 20000; now_ms() < end && !(came[0][BY_NAV] && came[1][BY_NAV]);)
+        run_for(p, 20);
+    for (int way = 0; way < WAYS; way++) {
+        CHECK(came[0][way] == 1 && with_cookie[0][way] == 1);
+        CHECK(came[1][way] == 1 && with_cookie[1][way] == 0);
+    }
+    srv_seen = NULL;
+    page_free(p);
+    browser_free(b);
+}
+
 /**
  * Two browsers, as those of private windows are, have no process in common.
  * @param p (const Page*) of the first
@@ -455,6 +529,7 @@ int main(int argc, char** argv) {
     page_free(p);
     test_long(b);
     browser_free(b);
+    test_grant();
     sandbox_cool();
     TEST_DONE();
 }

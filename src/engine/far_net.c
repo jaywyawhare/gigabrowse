@@ -220,7 +220,7 @@ static void fetch(void* ud, u64 id, const NetFetch* f) {
     if (f->mode == MODE_NAVIGATE && page)
         away_about(page, &about);
     const u32 flags = f->force_preflight | f->keepalive << 1 | f->discreet << 2 | f->withheld << 3 |
-                      f->same_site << 4 | (u32)f->embed << 5;
+                      f->same_site << 4 | (u32)f->embed << 5 | (u32)f->barred << 7;
     const Str body  = far_send_parts(far_child.c, f->body);
     const u32 by    = v && v->p->serial != f->from ? f->from : 0;
     far_child_send(v, FM_FETCH,
@@ -262,6 +262,7 @@ static void do_socket(void* ud, const NetSocket* s) {
                                .code      = (u32)CLAMP(s->code, 0, 65535),
                                .binary    = s->binary,
                                .transport = s->transport,
+                               .barred    = s->barred,
                                .url       = s->what == NET_SOCKET_OPEN ? s->url : S(""),
                                .origin    = s->what == NET_SOCKET_OPEN ? s->origin : S(""),
                                .top       = s->what == NET_SOCKET_OPEN ? s->top : S(""),
@@ -320,12 +321,13 @@ static bool pump(void* ud, int timeout_ms) { return far_child_pump(timeout_ms); 
  * @param u (const Url*)
  * @param top (Str)
  * @param cross_site (bool)
+ * @param barred (bool)
  * @param out (Buf*)
  * @return (void)
  */
-static void cookies(void* ud, const Url* u, Str top, bool cross_site, Buf* out) {
-    far_child_ask(NULL, (FmAsk){.what = FAR_COOKIES, .n = cross_site, .a = u->href, .top = top},
-                  out);
+static void cookies(void* ud, const Url* u, Str top, bool cross_site, bool barred, Buf* out) {
+    const u32 n = (cross_site ? FAR_CROSS : 0) | (barred ? FAR_BARRED : 0);
+    far_child_ask(NULL, (FmAsk){.what = FAR_COOKIES, .n = n, .a = u->href, .top = top}, out);
 }
 
 /**
@@ -334,13 +336,14 @@ static void cookies(void* ud, const Url* u, Str top, bool cross_site, Buf* out) 
  * @param u (const Url*)
  * @param top (Str)
  * @param cross_site (bool)
+ * @param barred (bool)
  * @param line (Str)
  * @return (void)
  */
-static void set_cookie(void* ud, const Url* u, Str top, bool cross_site, Str line) {
+static void set_cookie(void* ud, const Url* u, Str top, bool cross_site, bool barred, Str line) {
     far_child_send(NULL, FM_TELL,
                    &(FmAsk){.what = FAR_SET_COOKIE,
-                            .n    = cross_site,
+                            .n    = (cross_site ? FAR_CROSS : 0) | (barred ? FAR_BARRED : 0),
                             .a    = u->href,
                             .top  = top,
                             .b    = str_sub(line, 0, 8192)});

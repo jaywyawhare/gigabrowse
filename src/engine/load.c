@@ -331,6 +331,7 @@ static void say_who_asks(const View* v, const Page* host, NetFetch* f) {
         f->cache = CACHE_RELOAD;
     near_limits(as, as->beyond, f);
     f->embed = page_embeds(v->p);
+    f->barred |= !page_may_ask_storage(v->p);
 }
 
 /**

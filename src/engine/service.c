@@ -100,6 +100,7 @@ NetRequest* browser_service_fetch(Browser* b, const ServiceAsk* a, const NetFetc
     Csp* c       = policy_of(a);
     bool reads   = !f.method.n || str_eq(f.method, S("GET")) || str_eq(f.method, S("HEAD"));
     f.top_origin = a->top;
+    f.barred     = true;
     f.outside    = browser_service_beyond(b, a);
     f.near_ask   = 0;
     f.discreet   = b->service.discreet && b->service.discreet(b->service.ud, a->top);

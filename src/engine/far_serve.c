@@ -429,11 +429,13 @@ bool far_fetch(FarProcess* pr, u32 number, const FmFetch* m) {
                              .withheld        = m->flags >> 3 & 1,
                              .same_site       = m->flags >> 4 & 1,
                              .embed           = m->flags >> 5 & 3,
+                             .barred          = m->flags >> 7 & 1,
                              .from            = f->p->serial};
     const NetCallbacks cb = {
         .ud = q, .headers = on_headers, .data = on_data, .done = on_done, .sent = on_sent};
     near_limits(f->p->v, f->p->v->beyond, &n);
     n.near_ask = 0;
+    n.barred |= !page_may_ask_storage(f->p);
     far_asking = m->by;
     q->r       = net_fetch(pr->b->net, &n, &cb);
     far_asking = 0;
@@ -622,6 +624,19 @@ static bool is_across(Str url, Str top) {
 }
 
 /**
+ * Tell whether no document of a renderer may use what the user granted with storage access: what
+ * it says of itself is not taken alone, and what has no page of its own never may.
+ * @param pr (const FarProcess*)
+ * @return (bool)
+ */
+bool far_all_barred(const FarProcess* pr) {
+    for (size_t i = 0; i < pr->pages.n; i++)
+        if (page_may_ask_storage(pr->pages.p[i]->p))
+            return false;
+    return true;
+}
+
+/**
  * Do what a renderer asks about cookies and stored data.
  * @param pr (FarProcess*)
  * @param number (u32) of the page
@@ -635,11 +650,12 @@ bool far_serve(FarProcess* pr, u32 number, const FmAsk* q) {
         Url u;
         if (!far_speaks_for(pr, q->a) || !far_has_tab(pr, q->top) || !url_parse(q->a, NULL, &u))
             return false;
-        const bool across = q->n || is_across(q->a, q->top);
+        const bool across = q->n & FAR_CROSS || is_across(q->a, q->top);
+        const bool barred = q->n & FAR_BARRED || far_all_barred(pr);
         if (q->what == FAR_COOKIES)
-            cookies_frame_get(pr->b->net, &u, q->top, across, &out);
+            cookies_frame_get(pr->b->net, &u, q->top, across, barred, &out);
         else
-            cookies_frame_set(pr->b->net, &u, q->top, across, str_sub(q->b, 0, 8192));
+            cookies_frame_set(pr->b->net, &u, q->top, across, barred, str_sub(q->b, 0, 8192));
         url_free(&u);
     } else if (q->what == FAR_DB_READ || q->what == FAR_DB_LIST || q->what == FAR_DB_WRITE ||
                q->what == FAR_DB_DROP) {

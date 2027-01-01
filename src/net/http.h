@@ -590,7 +590,7 @@ Exceptions* exceptions_new(const char* profile);
 void exceptions_forget_grants(Exceptions* x);
 void exceptions_free(Exceptions* x);
 bool third_party(const Origin* top, const Url* u);
-bool third_party_refused(Net* n, const Origin* top, const Origin* from, const Url* u);
+bool third_party_refused(Net* n, const Origin* top, const Origin* from, const Url* u, bool barred);
 
 struct NetRequest {
     Net* net;

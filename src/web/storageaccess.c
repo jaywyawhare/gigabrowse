@@ -9,7 +9,8 @@ bool web_cookies_refused(Page* p) {
     Url u;
     if (!url_parse(page_origin(p), NULL, &u))
         return false;
-    bool r = cookies_frame_refused(browser_net(page_browser(p)), &u, page_top_origin(p));
+    bool r = cookies_frame_refused(browser_net(page_browser(p)), &u, page_top_origin(p),
+                                   !page_may_ask_storage(p));
     url_free(&u);
     return r;
 }

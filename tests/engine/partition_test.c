@@ -33,6 +33,9 @@ static Route routes[] = {
      0, NULL, 0},
     {"/nested", "text/html", nested, 0, 0, NULL, 0},
     {"/embeds", "text/html", embeds, 0, 0, "Content-Security-Policy: sandbox allow-scripts\r\n", 0},
+    {"/sw.js", "text/javascript",
+     "onmessage = async e => e.source.postMessage('got ' + await (await fetch('/cookies')).text())",
+     0, 0, NULL, 0},
     {"/kept.js", "text/javascript", "window.kept = 1", 0, 0, "Cache-Control: max-age=999\r\n", 0},
     {.path = NULL}};
 
@@ -447,6 +450,86 @@ static void t_exception(const char* dir) {
 #define ASK "await document.requestStorageAccess(); return 'yes'"
 #define STATE "return (await navigator.permissions.query({name: 'storage-access'})).state"
 
+static _Atomic int sockets, sockets_with_cookies;
+
+/**
+ * Count the WebSocket handshakes, and those that carry a cookie (srv_seen).
+ * @param head (const char*)
+ * @return (void)
+ */
+static void count_sockets(const char* head) {
+    if (!strstr(head, "GET /socket"))
+        return;
+    sockets_with_cookies += srv_cookies(head).n > 0;
+    sockets++;
+}
+
+#define SOCKET                                                                                     \
+    "const s = new WebSocket('ws://' + location.host + '/socket'); "                               \
+    "await new Promise(r => s.onclose = r); return 'closed'"
+#define WORKER(kind, before, after)                                                                \
+    "const js = `" before                                                                          \
+    "fetch('${location.origin}/cookies').then(r => r.text()).then(t => " after                     \
+    "`; const w = new " kind "(URL.createObjectURL(new Blob([js], {type: "                         \
+    "'text/javascript'}))); return await new Promise(r => (w.port || w).onmessage = e => "         \
+    "r(e.data))"
+#define DEDICATED WORKER("Worker", "", "postMessage('got ' + t))")
+#define SHARED WORKER("SharedWorker", "onconnect = c => ", "c.ports[0].postMessage('got ' + t))")
+
+/**
+ * Let sockets of the frame's site have its cookies too: a grant is kept by scheme, and a page can
+ * ask only with that of its own.
+ * @return (void)
+ */
+static void allow_sockets(void) {
+    Buf top = {0}, at = {0};
+    Url u;
+    buf_printf(&top, "http://a.localhost:%d", srv_port);
+    buf_printf(&at, "ws://t.localhost:%d", srv_port);
+    CHECK(url_parse(buf_str(&at), NULL, &u));
+    net_set_storage_access(browser_net(B), buf_str(&top), &u, true);
+    url_free(&u);
+    buf_free(&top);
+    buf_free(&at);
+}
+
+/**
+ * Check what a frame of a site with storage access sends of its cookies by each way there is.
+ * @param t (Page*) the frame
+ * @param may (bool) no policy and no sandbox bars it
+ * @return (void)
+ */
+static void sends(Page* t, bool may) {
+    const char* own = may ? "n=1" : "";
+    CHECK_STR(later(t, HAS), may ? S("true") : S("false"));
+    CHECK_STR(ev(t, "document.cookie"), str_c(own));
+    CHECK_STR(later(t, SENT), str_c(own));
+    CHECK_STR(later(t, DEDICATED), may ? S("got n=1") : S("got "));
+    srv_seen = count_sockets;
+    sockets = sockets_with_cookies = 0;
+    CHECK_STR(later(t, SOCKET), S("closed"));
+    CHECK(sockets == 1 && sockets_with_cookies == may);
+    srv_seen = NULL;
+    ev(t, "location.href = '/cookies?again'");
+    CHECK(page_run(page_top(t), 8000));
+    CHECK_STR(ev(t, TEXT), str_c(own));
+}
+
+/**
+ * Check that workers which serve more than one document never use a storage access grant.
+ * @param t (Page*) a frame that may
+ * @return (void)
+ */
+static void shared_send_none(Page* t) {
+    CHECK_STR(later(t, SHARED), S("got "));
+    CHECK_STR(later(t, "await navigator.serviceWorker.register('/sw.js'); "
+                       "const r = await navigator.serviceWorker.ready; "
+                       "const got = new Promise(y => navigator.serviceWorker.onmessage = y); "
+                       "navigator.serviceWorker.startMessages(); r.active.postMessage(1); "
+                       "return (await got).data"),
+              S("got "));
+}
+
 /**
  * Check the Storage Access API: no question without a click, one question, and what a yes gives.
  * @return (void)
@@ -475,6 +558,7 @@ static void t_storage_access(void) {
     CHECK_STR(ev(t, "document.cookie"), S("n=1"));
     CHECK_STR(later(t, SENT), S("n=1"));
     CHECK_STR(ev(frame(p, "t.localhost", "/cookies"), TEXT), S(""));
+    allow_sockets();
     static const char* const barred[] = {"f.allow = \"storage-access 'none'\"",
                                          "f.sandbox = 'allow-scripts allow-same-origin'"};
     go(p, "a.localhost", "/plain");
@@ -483,7 +567,11 @@ static void t_storage_access(void) {
         CHECK_STR(later(t, STATE), S("denied"));
         CHECK_STR(later(t, ASK), S("NotAllowedError"));
         CHECK_STR(later(frame_as(p, "www.a.localhost", "/plain", barred[i]), ASK), S("yes"));
+        sends(frame_as(p, "t.localhost", "/cookies", barred[i]), false);
     }
+    t = frame_as(p, "t.localhost", "/cookies", "f.allow = 'storage-access'");
+    sends(t, true);
+    shared_send_none(t);
     CHECK(asked == 1);
     go(p, "b.localhost", "/plain");
     t      = frame(p, "t.localhost", "/plain");

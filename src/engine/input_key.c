@@ -58,7 +58,8 @@ static void send_pings(View* v, Element* e, Str to) {
                                   .priority        = -1,
                                   .outside         = v->beyond,
                                   .origin          = v->site->ser,
-                                  .top_origin      = page_top_origin(v->p)},
+                                  .top_origin      = page_top_origin(v->p),
+                                  .barred          = !page_may_ask_storage(v->p)},
                       &(NetCallbacks){0});
             headers_free(&h);
             sent++;

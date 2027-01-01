@@ -519,12 +519,13 @@ bool web_cookies(Web* me, Buf* out, Str line) {
         return false;
     bool ok = str_starts(u.scheme, S("http"));
     if (ok) {
-        bool cross = cross_site_ancestor(p, &u);
-        Net* n     = browser_net(page_browser(p));
+        bool cross  = cross_site_ancestor(p, &u);
+        Net* n      = browser_net(page_browser(p));
+        bool barred = !page_may_ask_storage(p);
         if (out)
-            cookies_frame_get(n, &u, page_top_origin(p), cross, out);
+            cookies_frame_get(n, &u, page_top_origin(p), cross, barred, out);
         else
-            cookies_frame_set(n, &u, page_top_origin(p), cross, line);
+            cookies_frame_set(n, &u, page_top_origin(p), cross, barred, line);
         if (!out)
             web_kept(me);
     }

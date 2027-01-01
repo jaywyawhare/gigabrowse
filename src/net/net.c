@@ -943,12 +943,14 @@ bool net_unbring_cookies(Net* n) {
  * @param n (Net*)
  * @param u (const Url*)
  * @param top (Str)
+ * @param barred (bool) the frame may not use what the user granted with storage access
  * @return (bool)
  */
-bool cookies_frame_refused(Net* n, const Url* u, Str top) {
+bool cookies_frame_refused(Net* n, const Url* u, Str top, bool barred) {
     Origin t;
     origin_parse(top, &t);
-    bool r = t.present && third_party_refused(n, &t, &(Origin){.present = true, .url = *u}, u);
+    bool r =
+        t.present && third_party_refused(n, &t, &(Origin){.present = true, .url = *u}, u, barred);
     origin_free(&t);
     return r;
 }
@@ -1012,17 +1014,18 @@ bool net_site_kept(Net* n, Str storage_key) {
  * @param u (const Url*)
  * @param top (Str)
  * @param cross_site (bool)
+ * @param barred (bool) the frame may not use what the user granted with storage access
  * @param out (Buf*)
  * @return (void)
  */
-void cookies_frame_get(Net* n, const Url* u, Str top, bool cross_site, Buf* out) {
+void cookies_frame_get(Net* n, const Url* u, Str top, bool cross_site, bool barred, Buf* out) {
     CookieCtx c = {.url         = u,
                    .safe_method = true,
                    .cross_site  = cross_site,
                    .partition   = top,
-                   .third_party = cookies_frame_refused(n, u, top)};
+                   .third_party = cookies_frame_refused(n, u, top, barred)};
     if (n->away)
-        n->away->cookies_get(n->away->ud, u, top, cross_site, out);
+        n->away->cookies_get(n->away->ud, u, top, cross_site, barred, out);
     else
         cookie_jar_get(n->jar, &c, out);
 }
@@ -1033,18 +1036,19 @@ void cookies_frame_get(Net* n, const Url* u, Str top, bool cross_site, Buf* out)
  * @param u (const Url*)
  * @param top (Str)
  * @param cross_site (bool)
+ * @param barred (bool) the frame may not use what the user granted with storage access
  * @param line (Str)
  * @return (void)
  */
-void cookies_frame_set(Net* n, const Url* u, Str top, bool cross_site, Str line) {
+void cookies_frame_set(Net* n, const Url* u, Str top, bool cross_site, bool barred, Str line) {
     CookieCtx c = {.url         = u,
                    .safe_method = true,
                    .cross_site  = cross_site,
                    .partition   = top,
-                   .third_party = cookies_frame_refused(n, u, top),
+                   .third_party = cookies_frame_refused(n, u, top, barred),
                    .long_lived  = !net_protection(n, top)};
     if (n->away)
-        n->away->cookies_set(n->away->ud, u, top, cross_site, line);
+        n->away->cookies_set(n->away->ud, u, top, cross_site, barred, line);
     else if (cookie_jar_set(n->jar, &c, line))
         net_wake(n);
 }

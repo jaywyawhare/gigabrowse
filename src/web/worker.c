@@ -1340,6 +1340,7 @@ static NetRequest* start_fetch(Web* w, const CspWorker* who, const NetFetch* f,
     if (!c->referrer_policy.n)
         c->referrer_policy = w->worker->policy;
     c->priority = -1;
+    c->barred |= w->worker->shared;
     w->background++;
     if (r->service && str_eq(c->dest, S("script")) && !fetch_script(w, r))
         return (NetRequest*)r;

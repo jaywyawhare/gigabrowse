@@ -298,15 +298,16 @@ bool third_party(const Origin* top, const Url* u) {
  * @param top (const Origin*)
  * @param from (const Origin*) who asks
  * @param u (const Url*)
+ * @param barred (bool) the document may not use what the user granted with storage access
  * @return (bool)
  */
-bool third_party_refused(Net* n, const Origin* top, const Origin* from, const Url* u) {
+bool third_party_refused(Net* n, const Origin* top, const Origin* from, const Url* u, bool barred) {
     if (!third_party(top, u))
         return false;
     if (top->opaque || !atomic_load(&n->exceptions->any))
         return true;
     return net_protection(n, top->url.href) &&
-           !(origin_same_site(from, u) &&
+           !(!barred && origin_same_site(from, u) &&
              net_storage_access(n, top->url.href, u) == ACCESS_GRANTED);
 }
 

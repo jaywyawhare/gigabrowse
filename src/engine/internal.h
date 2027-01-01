@@ -1018,6 +1018,8 @@ static inline bool sandboxed(const Page* p, u32 flag) {
     return (p->sandbox && !(p->sandbox & flag)) || (p->csp_sandbox && !(p->csp_sandbox & flag));
 }
 
+bool page_next_feature_open(Page* p, Str feature, Str url);
+
 /**
  * Copy a string that drop_own frees; a null one stays null.
  * @param s (Str)

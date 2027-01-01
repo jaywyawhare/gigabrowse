@@ -181,6 +181,7 @@ void ws_away(Net* n, const Cmd* c) {
     if (c->type != CMD_WS_RESUME)
         n->away->socket(n->away->ud, &(NetSocket){.id        = w->id,
                                                   .transport = w->wt,
+                                                  .barred    = w->reach.barred,
                                                   .what      = all[c->type],
                                                   .url       = w->url.href,
                                                   .origin    = buf_str(&w->origin_s),
@@ -366,8 +367,9 @@ static CookieCtx cookie_ctx(const WsConn* w) {
                        .cross_site  = cross,
                        .safe_method = true,
                        .partition   = w->x.partition,
-                       .third_party = w->top.present &&
-                                      third_party_refused(w->net, &w->top, &w->origin, &w->url)};
+                       .third_party =
+                           w->top.present && third_party_refused(w->net, &w->top, &w->origin,
+                                                                 &w->url, w->reach.barred)};
 }
 
 /**

@@ -227,6 +227,7 @@ typedef struct NetFetch {
     u8 embed;
     bool apart;
     bool direct;
+    bool barred;
 } NetFetch;
 
 NetRequest* net_fetch(Net* n, const NetFetch* f, const NetCallbacks* cb);
@@ -350,8 +351,9 @@ Str net_mime_sniff(Str content_type, Str bytes, bool nosniff, const char* contex
 
 void cookies_get(Net* n, const Url* u, bool http_only_too, Buf* out);
 void cookies_set(Net* n, const Url* u, Str cookie_line, bool from_http);
-void cookies_frame_get(Net* n, const Url* u, Str top, bool cross_site, Buf* out);
-void cookies_frame_set(Net* n, const Url* u, Str top, bool cross_site, Str cookie_line);
+void cookies_frame_get(Net* n, const Url* u, Str top, bool cross_site, bool barred, Buf* out);
+void cookies_frame_set(Net* n, const Url* u, Str top, bool cross_site, bool barred,
+                       Str cookie_line);
 void net_clear_data(Net* n, bool cookies, bool cache);
 
 typedef struct CookieInfo {
@@ -426,7 +428,7 @@ StorageAccess net_storage_access(Net* n, Str top, const Url* embedded);
 void net_set_storage_access(Net* n, Str top, const Url* embedded, bool allow);
 #define NET_BARE "null 0 "
 
-bool cookies_frame_refused(Net* n, const Url* u, Str top);
+bool cookies_frame_refused(Net* n, const Url* u, Str top, bool barred);
 bool net_keep_site(Net* n, const Url* u);
 bool net_site_kept(Net* n, Str storage_key);
 void net_set_resume(Net* n, bool on);
@@ -460,6 +462,7 @@ typedef struct WsReach {
     u8 outside, near_ask;
     bool near_mixed;
     u32 near_from;
+    bool barred;
 } WsReach;
 
 WsConn* ws_connect_within(Net* n, Str url, const Str* protocols, int nprotocols, Str origin,
@@ -511,7 +514,7 @@ typedef struct NetSocket {
     Str url, origin, top, protocols;
     Str data;
     int code;
-    bool binary, transport;
+    bool binary, transport, barred;
 } NetSocket;
 
 typedef enum {
@@ -537,8 +540,8 @@ typedef struct NetElsewhere {
     void (*cancel)(void* ud, u64 id);
     void (*read)(void* ud, u64 id, i64 n);
     bool (*pump)(void* ud, int timeout_ms);
-    void (*cookies_get)(void* ud, const Url* u, Str top, bool cross_site, Buf* out);
-    void (*cookies_set)(void* ud, const Url* u, Str top, bool cross_site, Str line);
+    void (*cookies_get)(void* ud, const Url* u, Str top, bool cross_site, bool barred, Buf* out);
+    void (*cookies_set)(void* ud, const Url* u, Str top, bool cross_site, bool barred, Str line);
     void (*store_load)(void* ud, Str key, Buf* out);
     void (*store_save)(void* ud, Str key, Str bytes);
     void (*socket)(void* ud, const NetSocket* s);

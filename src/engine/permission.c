@@ -78,12 +78,11 @@ static bool attribute_list(Str allow, Str feature, Str* list) {
 /**
  * Tell whether an address has the origin of a document; a star stands for all hosts below one.
  * @param address (Str)
- * @param who (const Page*)
+ * @param site (const Site*) of the document
  * @return (bool)
  */
-static bool names_origin(Str address, const Page* who) {
-    const Site* site = who->v->site;
-    ptrdiff_t star   = str_find(address, S("://*."));
+static bool names_origin(Str address, const Site* site) {
+    ptrdiff_t star = str_find(address, S("://*."));
     if (site->opaque)
         return false;
     if (star > 0) {
@@ -105,12 +104,11 @@ static bool names_origin(Str address, const Page* who) {
 /**
  * Tell whether a frame still shows the site that its src names, in a sandbox or not.
  * @param at (Str) the address that src stands for
- * @param who (const Page*)
+ * @param now (const Url*) of the document
  * @return (bool)
  */
-static bool at_src(Str at, const Page* who) {
+static bool at_src(Str at, const Url* now) {
     Url u;
-    const Url* now = &who->v->url;
     if (!url_parse(at, NULL, &u))
         return false;
     bool http = str_starts(at, S("http"));
@@ -129,14 +127,14 @@ static bool at_src(Str at, const Page* who) {
  * Tell whether a list of origins in a policy of p includes a document.
  * @param list (Str)
  * @param p (const Page*) whose policy it is
- * @param who (const Page*)
+ * @param who (const Site*) of the document
  * @return (bool)
  */
-static bool list_has(Str list, const Page* p, const Page* who) {
+static bool list_has(Str list, const Page* p, const Site* who) {
     Str one;
     bool quoted;
     while (next_origin(&list, &one, &quoted)) {
-        if (str_eq(one, S("*")) || (str_eq(one, S("self")) && site_same(p->v->site, who->v->site)))
+        if (str_eq(one, S("*")) || (str_eq(one, S("self")) && site_same(p->v->site, who)))
             return true;
         if (str_eq(one, S("none")) || str_eq(one, S("self")))
             continue;
@@ -150,10 +148,10 @@ static bool list_has(Str list, const Page* p, const Page* who) {
  * Tell whether the header of a document leaves a feature to another document.
  * @param p (const Page*)
  * @param feature (Str)
- * @param who (const Page*)
+ * @param who (const Site*) of the other document
  * @return (bool)
  */
-static bool header_gives(const Page* p, Str feature, const Page* who) {
+static bool header_gives(const Page* p, Str feature, const Site* who) {
     Str list;
     return !header_list(p->v->features, feature, &list) || list_has(list, p, who);
 }
@@ -163,9 +161,11 @@ static bool header_gives(const Page* p, Str feature, const Page* who) {
  * @param p (const Page*) a frame
  * @param feature (Str)
  * @param open (bool) all frames have it, unless the page says otherwise
+ * @param who (const Site*) of the document in the frame
+ * @param at (const Url*) its address
  * @return (bool)
  */
-static bool frame_gets(const Page* p, Str feature, bool open) {
+static bool frame_gets(const Page* p, Str feature, bool open, const Site* who, const Url* at) {
     const Page* up   = p->parent;
     const Element* f = p->frame_el;
     Str list;
@@ -174,17 +174,37 @@ static bool frame_gets(const Page* p, Str feature, bool open) {
     if (attribute_list(el_get(f, ATOM("allow")), feature, &list)) {
         Str src = el_get(f, A_src);
         if (list.n && !str_eq(list, S("'src'")))
-            return list_has(list, up, p);
+            return list_has(list, up, who);
         if (!src.n || el_has(f, A_srcdoc))
-            return site_same(up->v->site, p->v->site);
+            return site_same(up->v->site, who);
         Arena a   = {0};
-        Str at    = view_url_of(up->v, &a, src);
-        bool same = at_src(at, p);
+        Str named = view_url_of(up->v, &a, src);
+        bool same = at_src(named, at);
         arena_free(&a);
         return same;
     }
-    return open || site_same(up->v->site, p->v->site) ||
+    return open || site_same(up->v->site, who) ||
            (str_eq(feature, S("fullscreen")) && el_has(f, ATOM("allowfullscreen")));
+}
+
+/**
+ * Tell whether the pages around a frame leave a feature to the document in it.
+ * @param p (const Page*)
+ * @param feature (Str)
+ * @param open (bool) as for frame_gets
+ * @param who (const Site*) of the document in p
+ * @param at (const Url*) its address
+ * @return (bool)
+ */
+static bool handed_down(const Page* p, Str feature, bool open, const Site* who, const Url* at) {
+    for (const Page* f = p; f->parent; f = f->parent) {
+        const Site* site = f == p ? who : f->v->site;
+        const Url* url   = f == p ? at : &f->v->url;
+        if (!header_gives(f->parent, feature, f->parent->v->site) ||
+            !header_gives(f->parent, feature, site) || !frame_gets(f, feature, open, site, url))
+            return false;
+    }
+    return true;
 }
 
 /**
@@ -195,13 +215,27 @@ static bool frame_gets(const Page* p, Str feature, bool open) {
  * @return (bool)
  */
 static bool has_feature(Page* p, Str feature, bool open) {
-    if (!p || p->dead || !header_gives(p, feature, p))
+    return p && !p->dead && header_gives(p, feature, p->v->site) &&
+           handed_down(p, feature, open, p->v->site, &p->v->url);
+}
+
+/**
+ * Tell whether the document that a frame is about to load may use a feature that all have unless it
+ * is taken away; what that document says of itself is not known yet.
+ * @param p (Page*)
+ * @param feature (Str)
+ * @param url (Str) what it loads
+ * @return (bool)
+ */
+bool page_next_feature_open(Page* p, Str feature, Str url) {
+    Url u;
+    if (p->dead || !url_parse(url, NULL, &u))
         return false;
-    for (const Page* f = p; f->parent; f = f->parent)
-        if (!header_gives(f->parent, feature, f->parent) || !header_gives(f->parent, feature, f) ||
-            !frame_gets(f, feature, open))
-            return false;
-    return true;
+    Site* who = site_of_url(&u);
+    bool r    = handed_down(p, feature, true, who, &u);
+    site_unref(who);
+    url_free(&u);
+    return r;
 }
 
 /**

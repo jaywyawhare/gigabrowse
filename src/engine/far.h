@@ -269,7 +269,7 @@ typedef struct FmFetch {
 typedef struct FmSocket {
     u64 id;
     u32 what, code;
-    bool binary, transport;
+    bool binary, transport, barred;
     Str url, origin, top, protocols, data;
 } FmSocket;
 
@@ -369,6 +369,9 @@ typedef enum {
     FAR_REVEAL,
     FAR_TELLS
 } FarTell;
+
+#define FAR_CROSS 1u
+#define FAR_BARRED 2u
 
 typedef struct FmAsk {
     u32 what, n;
@@ -769,6 +772,7 @@ void far_keep_sites(Browser* b);
 void far_notes_free(Map* m);
 void far_forget(Browser* b, Str site);
 bool far_serve(FarProcess* pr, u32 number, const FmAsk* q);
+bool far_all_barred(const FarProcess* pr);
 bool far_socket(FarProcess* pr, const FmSocket* q);
 bool far_own_key(const FarProcess* pr, Str key, Buf* out);
 bool far_dbs(FarProcess* pr, const FmAsk* q, Buf* out);

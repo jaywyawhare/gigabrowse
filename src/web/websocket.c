@@ -11,6 +11,7 @@ struct Sock {
     struct Sock* up;
     bool dead;
     atomic_size_t queued;
+    bool barred;
     Str url, origin;
     VEC(Str) protos;
     CspWorker who;
@@ -110,7 +111,7 @@ static void to_home_closed(void* ud, int code, Str r, bool clean) {
  */
 static Sock* sock_service(const Sock* s, const WsCallbacks* cb) {
     Str top;
-    WsReach reach = {0};
+    WsReach reach = {.barred = true};
     Str dest      = s->transport ? S("webtransport") : S("");
     Net* net      = sw_socket(s->via, s->service, s->url, dest, &top, &reach.outside);
     if (!net)
@@ -189,7 +190,7 @@ static void mail_run(Web* w, void* p) {
     } else if (m->kind == M_START) {
         WsCallbacks cb = {s, to_home_open, to_home_msg, to_home_closed, to_home_error};
         s->up = w ? sock_open(w, &s->who, s->url, s->protos.p, (int)s->protos.n, s->origin, &cb,
-                              s->transport)
+                              s->transport, s->barred)
                   : sock_service(s, &cb);
         if (!s->up) {
             to_home_error(s);
@@ -249,10 +250,11 @@ static void post(Sock* s, bool home, int kind, Str b, Str extra, int code, bool 
  * @param origin (Str)
  * @param cb (const WsCallbacks*)
  * @param transport (bool) a WebTransport session
+ * @param barred (bool) a worker below may not use what the user granted with storage access
  * @return (Sock*)
  */
 Sock* sock_open(Web* w, const CspWorker* who, Str url, const Str* protos, int n, Str origin,
-                const WsCallbacks* cb, bool transport) {
+                const WsCallbacks* cb, bool transport, bool barred) {
     Net* net = web_net(w);
     if (!net && !w->worker)
         return NULL;
@@ -265,9 +267,10 @@ Sock* sock_open(Web* w, const CspWorker* who, Str url, const Str* protos, int n,
             return NULL;
         }
         WsReach reach = page_reach(w->page);
-        Str top       = page_top_origin(w->page);
-        s->c          = transport ? wt_connect_within(net, url, origin, top, &reach, cb)
-                                  : ws_connect_within(net, url, protos, n, origin, top, &reach, cb);
+        reach.barred |= barred;
+        Str top = page_top_origin(w->page);
+        s->c    = transport ? wt_connect_within(net, url, origin, top, &reach, cb)
+                            : ws_connect_within(net, url, protos, n, origin, top, &reach, cb);
         return s;
     }
     s->home      = web_inbox_ref(web_inbox(w));
@@ -275,6 +278,7 @@ Sock* sock_open(Web* w, const CspWorker* who, Str url, const Str* protos, int n,
     s->service   = web_worker_service(w->worker);
     s->who       = *who;
     s->transport = transport;
+    s->barred    = barred || web_worker_shared(w->worker);
     csp_ref(who->csp);
     s->url    = arena_str(&s->ar, url);
     s->origin = arena_str(&s->ar, origin);
@@ -590,7 +594,7 @@ WEB_CTOR(WebSocket) {
         web_worker_breaches(me, S(""), x->url);
     if (!insecure_blocked(me, x->url))
         x->s = sock_open(me, me->worker ? web_worker_rules(me->worker) : NULL, x->url, protos,
-                         (int)n, buf_str(&o), &cb, false);
+                         (int)n, buf_str(&o), &cb, false, false);
     if (!x->s)
         web_post_task(me, refused, v, NULL, 0);
     buf_free(&o);

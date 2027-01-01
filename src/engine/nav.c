@@ -484,6 +484,8 @@ void nav_start(Nav* n) {
                   .origin          = n->site ? n->site->ser : (Str){0},
                   .top_origin      = p->parent ? partition_of(p, n->bare) : (Str){0},
                   .from            = p->serial};
+    f.barred   = (p->sandbox && !(p->sandbox & SB_STORAGE)) ||
+                 !page_next_feature_open(p, S("storage-access"), n->url);
     limit_frame(n, &f);
     NetCallbacks cb = {.ud = n, .headers = on_headers, .data = on_data, .done = on_done};
     web_client_id(n->client);

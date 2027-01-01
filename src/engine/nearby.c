@@ -70,7 +70,7 @@ void near_limits(const View* v, u8 beyond, NetFetch* f) {
 WsReach page_reach(Page* p) {
     NetFetch f = {0};
     near_limits(p->v, p->v->beyond, &f);
-    return (WsReach){f.outside, f.near_ask, f.near_mixed, f.near_from};
+    return (WsReach){f.outside, f.near_ask, f.near_mixed, f.near_from, !page_may_ask_storage(p)};
 }
 
 /**
