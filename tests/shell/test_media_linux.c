@@ -5,6 +5,7 @@
 #include "../media/h264_samples.h"
 #include "../media/hevc_samples.h"
 #include "../media/make.h"
+#include "../media/vp9_samples.h"
 #include "../test.h"
 #include "audio.h"
 #include "media.h"
@@ -119,7 +120,7 @@ static void hush(void* ud, f32* out, int n) {
 }
 
 /**
- * VP9 is claimed only when VA-API has it; otherwise the decoder is refused.
+ * VP9 is claimed only when VA-API has it, and a key frame of 10 bits (profile 2) is refused.
  * @return (void)
  */
 static void test_vp9(void) {
@@ -129,14 +130,18 @@ static void test_vp9(void) {
     f->h                   = 64;
     void* d                = m->video_open(f, NULL, NULL);
     CHECK(media_can(CODEC_VP9) == (d != NULL));
-    if (d)
+    static const char deep[] = "\x92\x49\x83\x42\x20\x01\xf8\x01\xf9\x00\x03\x20\x00\x00\x80\x00";
+    MediaPacket p            = {.data = (char*)deep, .n = sizeof deep - 1};
+    if (d) {
+        CHECK(!m->video_decode(d, &p, false));
         m->video_close(d);
+    }
     media_format_unref(f);
 }
 
 typedef struct Seen {
     const u32* sums;
-    int n, got, wrong;
+    int n, got, wrong, w, h;
 } Seen;
 
 /**
@@ -153,47 +158,86 @@ static void compare(void* ud, MediaFrame* f) {
         for (int x = 0; x < f->s->w; x++)
             sum = (sum ^ f->s->px[y * f->s->stride + x]) * 16777619u;
     seen->got++;
-    seen->wrong += i < 0 || i >= seen->n || f->s->w != 98 || f->s->h != 66 || sum != seen->sums[i];
+    seen->wrong +=
+        i < 0 || i >= seen->n || f->s->w != seen->w || f->s->h != seen->h || sum != seen->sums[i];
     media_frame_unref(f);
 }
 
 /**
- * VA-API pictures are those of the reference decoder, from the start and after a seek.
+ * Give a decoder the packets of a file, from the key packet numbered from on.
+ * @param dec (void**) made from the file's track when NULL
+ * @param bytes (Str)
+ * @param from (int) key packets to leave out
+ * @param seen (Seen*)
+ * @return (int) packets the decoder refused
+ */
+static int feed(void** dec, Str bytes, int from, Seen* seen) {
+    const MediaPlatform* m = media_platform();
+    MediaFile* f;
+    MediaDemuxer* d = demux_bytes(bytes, &f);
+    CHECK(d);
+    if (d && !*dec)
+        *dec = m->video_open(media_demux_track(d, 0), compare, seen);
+    CHECK(*dec);
+    int failed    = 0;
+    MediaPacket p = {0};
+    for (int keys = 0; d && *dec && media_demux_next(d, &p) == MEDIA_OK; media_packet_free(&p)) {
+        keys += p.key;
+        if (keys > from)
+            failed += !m->video_decode(*dec, &p, true);
+    }
+    media_demux_free(d);
+    media_file_unref(f);
+    return failed;
+}
+
+/**
+ * Pictures are those of the reference decoder, from the start and after a seek.
  * @param codec (MediaCodec)
- * @param bytes (Str) of pictures shown 98x66 out of larger coded ones
+ * @param bytes (Str)
  * @param sums (const u32*) of the pictures in the order they are shown
  * @param n (int)
+ * @param w (int)
+ * @param h (int)
  * @return (void)
  */
-static void test_coded(MediaCodec codec, Str bytes, const u32* sums, int n) {
+static void test_pictures(MediaCodec codec, Str bytes, const u32* sums, int n, int w, int h) {
     if (!media_can(codec))
         return;
     const MediaPlatform* m = media_platform();
-    Seen seen              = {sums, n, 0, 0};
+    Seen seen              = {sums, n, 0, 0, w, h};
     void* dec              = NULL;
     for (int key = 0; key < 2; key++) {
-        MediaFile* f;
-        MediaDemuxer* d = demux_bytes(bytes, &f);
-        CHECK(d);
-        if (d && !dec)
-            dec = m->video_open(media_demux_track(d, 0), compare, &seen);
-        CHECK(dec);
-        int failed    = 0;
-        MediaPacket p = {0};
-        for (int keys = 0; d && dec && media_demux_next(d, &p) == MEDIA_OK; media_packet_free(&p)) {
-            keys += p.key;
-            if (keys > key)
-                failed += !m->video_decode(dec, &p, true);
-        }
+        const int failed = feed(&dec, bytes, key, &seen);
         CHECK(key ? failed <= 3 : !failed && seen.got == n);
         if (dec)
             m->video_wait(dec);
-        media_demux_free(d);
-        media_file_unref(f);
     }
     CHECK(seen.got >= n && !seen.wrong);
     if (dec)
         m->video_close(dec);
+}
+
+/**
+ * One VP9 decoder follows a stream whose pictures change their size at key frames.
+ * @return (void)
+ */
+static void test_vp9_sizes(void) {
+    if (!media_can(CODEC_VP9))
+        return;
+    const Str streams[] = {{(const char*)vp9_small, sizeof vp9_small},
+                           {(const char*)vp9_wide, sizeof vp9_wide},
+                           {(const char*)vp9_small, sizeof vp9_small}};
+    const Seen small    = {vp9_small_sums, ARRAY_LEN(vp9_small_sums), 0, 0, 98, 66};
+    const Seen wide     = {vp9_wide_sums, ARRAY_LEN(vp9_wide_sums), 0, 0, 544, 32};
+    Seen seen           = small;
+    void* dec           = NULL;
+    for (int i = 0; i < 3; i++) {
+        seen = i == 1 ? wide : small;
+        CHECK(!feed(&dec, streams[i], 0, &seen) && seen.got == seen.n && !seen.wrong);
+    }
+    if (dec)
+        media_platform()->video_close(dec);
 }
 
 /**
@@ -393,12 +437,17 @@ int main(int argc, char** argv) {
     test_vp8();
     test_nal_length();
     test_vp9();
-    test_coded(CODEC_H264, str_n((const char*)h264_data, sizeof h264_data), h264_sums,
-               ARRAY_LEN(h264_sums));
-    test_coded(CODEC_HEVC, str_n((const char*)hevc8_data, sizeof hevc8_data), hevc8_sums,
-               ARRAY_LEN(hevc8_sums));
-    test_coded(CODEC_HEVC, str_n((const char*)hevc10_data, sizeof hevc10_data), hevc10_sums,
-               ARRAY_LEN(hevc10_sums));
+    test_pictures(CODEC_H264, str_n((const char*)h264_data, sizeof h264_data), h264_sums,
+                  ARRAY_LEN(h264_sums), 98, 66);
+    test_pictures(CODEC_HEVC, str_n((const char*)hevc8_data, sizeof hevc8_data), hevc8_sums,
+                  ARRAY_LEN(hevc8_sums), 98, 66);
+    test_pictures(CODEC_HEVC, str_n((const char*)hevc10_data, sizeof hevc10_data), hevc10_sums,
+                  ARRAY_LEN(hevc10_sums), 98, 66);
+    test_pictures(CODEC_VP9, str_n((const char*)vp9_small, sizeof vp9_small), vp9_small_sums,
+                  ARRAY_LEN(vp9_small_sums), 98, 66);
+    test_pictures(CODEC_VP9, str_n((const char*)vp9_wide, sizeof vp9_wide), vp9_wide_sums,
+                  ARRAY_LEN(vp9_wide_sums), 544, 32);
+    test_vp9_sizes();
     test_sink();
     test_graph();
     for (int i = 1; i < argc; i++)

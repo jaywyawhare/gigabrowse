@@ -28,7 +28,7 @@ static void put(Out* o, u32 v, int n) {
  * @param v (u32)
  * @return (void)
  */
-static void ue(Out* o, u32 v) {
+static inline void ue(Out* o, u32 v) {
     int bits = 0;
     while ((v + 1ull) >> bits)
         bits++;

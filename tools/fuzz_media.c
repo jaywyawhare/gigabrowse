@@ -3,6 +3,7 @@
 #include "../src/media/demux.h"
 #include "../src/media/h264.h"
 #include "../src/media/hevc.h"
+#include "../src/media/vp9.h"
 #include "../tests/media/make.h"
 
 enum { PACKETS = 3000, SOUND_CAP = 8192, REAL_MAX = 60000 };
@@ -241,6 +242,22 @@ static void run_hevc(Str in) {
 }
 
 /**
+ * Read the input as a packet of VP9 and keep what its frames leave behind.
+ * @param in (Str)
+ * @return (void)
+ */
+static void run_vp9(Str in) {
+    Str part[VP9_FRAMES];
+    Vp9 state   = {0};
+    const int n = vp9_split(in, part);
+    for (int i = 0; i < n; i++) {
+        Vp9Frame f;
+        if (vp9_parse(&state, part[i], &f) && f.existing < 0)
+            vp9_keep(&state, &f);
+    }
+}
+
+/**
  * Read what the headers of codecs say, and MIME types.
  * @param in (Str)
  * @return (void)
@@ -258,6 +275,7 @@ static void run_codec(Str in) {
         h264_size(in, &a, &b);
     annexb_to_lengths(in, &out);
     run_hevc(in);
+    run_vp9(in);
     if (in.n >= 7 && adts_parse((const u8*)in.p, &adts) && adts.size < adts.header)
         panic("a frame of %d bytes", adts.size);
     if (in.n >= 4 && mp3_parse((const u8*)in.p, &mp3) && (mp3.size <= 0 || mp3.rate <= 0))
