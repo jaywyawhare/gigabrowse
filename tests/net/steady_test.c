@@ -59,6 +59,7 @@ int main(void) {
     CHECK(srv_count(&six, "/r") == 4 && srv_count(&four, "/r") == 0);
     visit(n, "http://b.test");
     CHECK(srv_count(&four, "/r") == 1);
+    shutdown(six.fd, SHUT_RDWR);
     os_sock_close(six.fd);
     for (int i = 0; i < 2; i++)
         visit(n, "http://a.test");
