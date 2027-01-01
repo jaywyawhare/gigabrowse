@@ -1,6 +1,7 @@
 #include "linux_app.h"
 #include "linux_bus.h"
 #include "links.h"
+#include "os.h"
 #include <poll.h>
 #include <stdio.h>
 
@@ -366,6 +367,25 @@ static void put_filter(DBusIter* options, Str accept) {
 }
 
 /**
+ * Append the folder that the panel for a new file starts in; without one a desktop may offer the
+ * root of the file system, where nothing can be saved.
+ * @param options (DBusIter*)
+ * @param folder (const char*)
+ * @return (void)
+ */
+static void put_folder(DBusIter* options, const char* folder) {
+    DBusIter pair, v, bytes;
+    g_dbus.message_iter_open_container(options, T_PAIR, NULL, &pair);
+    bus_put_text(&pair, "current_folder");
+    g_dbus.message_iter_open_container(&pair, T_VARIANT, "ay", &v);
+    g_dbus.message_iter_open_container(&v, T_ARRAY, "y", &bytes);
+    g_dbus.message_iter_append_fixed_array(&bytes, T_BYTE, &folder, (int)strlen(folder) + 1);
+    g_dbus.message_iter_close_container(&v, &bytes);
+    g_dbus.message_iter_close_container(&pair, &v);
+    g_dbus.message_iter_close_container(options, &pair);
+}
+
+/**
  * Tell whether the panel for files has been answered.
  * @return (bool)
  */
@@ -403,6 +423,8 @@ int portal_choose(PWin* p, const AskFile* f, const char* name, Str accept, void 
         bus_put_option(&options, "directory", T_BOOL, &yes);
     if (f->save && bus_clean(name))
         bus_put_option(&options, "current_name", T_STRING, &name);
+    if (f->save)
+        put_folder(&options, os_folder(OS_DOWNLOADS));
     if (str_trim(accept).n && accept.n < 4096)
         put_filter(&options, accept);
     g_dbus.message_iter_close_container(&it, &options);

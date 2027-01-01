@@ -3,6 +3,8 @@
 #include "fake_engine.c"
 #include "../scratch.h"
 #include "../test.h"
+#include "own_bus.h"
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -158,6 +160,13 @@ static bool handed(PWin* p, Str text, bool uris) {
     return true;
 }
 
+/**
+ * Name the window for the panel of the desktop.
+ * @param p (PWin*)
+ * @return (const char*)
+ */
+static const char* parent(PWin* p) { return ""; }
+
 static const Screen memory = {.name   = "memory",
                               .fd     = no_fd,
                               .pump   = pumped,
@@ -172,7 +181,8 @@ static const Screen memory = {.name   = "memory",
                               .own    = owned,
                               .read   = readout,
                               .caret  = caret_at,
-                              .lend   = handed};
+                              .lend   = handed,
+                              .parent = parent};
 
 /**
  * Let the loop run.
@@ -235,7 +245,7 @@ static void pictures(Win* w) {
  */
 static void alt_graph(Win* w) {
     InEvent e = {.kind = IN_KEY, .win = number_of(w), .code = 100, .down = true, .level3 = true};
-    w->focus = FOCUS_PAGE;
+    w->focus  = FOCUS_PAGE;
     fake.b.n = 0, fake.n = 0;
     in_push(e);
     rounds(30);
@@ -538,6 +548,99 @@ static void shortcuts(void) {
 }
 
 /**
+ * Read the folder and the name that are asked for and answer with the file there, as a desktop
+ * does whose panel is accepted as it is.
+ * @param c (DBusConnection*)
+ * @param m (DBusMessage*) SaveFile
+ * @return (void)
+ */
+static void save_there(DBusConnection* c, DBusMessage* m) {
+    static const char* const path = "/org/freedesktop/portal/desktop/request/test";
+    const char *folder = "", *name = "";
+    DBusIter in, options, pair, v, bytes, out, pairs, list;
+    g_dbus.message_iter_init(m, &in);
+    bus_get_text(&in);
+    bus_get_text(&in);
+    for (g_dbus.message_iter_recurse(&in, &options);
+         g_dbus.message_iter_get_arg_type(&options) == T_PAIR; g_dbus.message_iter_next(&options)) {
+        g_dbus.message_iter_recurse(&options, &pair);
+        const char* key = bus_get_text(&pair);
+        g_dbus.message_iter_recurse(&pair, &v);
+        if (!strcmp(key, "current_name"))
+            name = bus_get_text(&v);
+        else if (!strcmp(key, "current_folder")) {
+            int n = 0;
+            g_dbus.message_iter_recurse(&v, &bytes);
+            g_dbus.message_iter_get_fixed_array(&bytes, &folder, &n);
+        }
+    }
+    DBusMessage* r = g_dbus.message_new_method_return(m);
+    g_dbus.message_iter_init_append(r, &out);
+    g_dbus.message_iter_append_basic(&out, T_PATH, &path);
+    g_dbus.connection_send(c, r, NULL);
+    g_dbus.message_unref(r);
+
+    char url[600];
+    snprintf(url, sizeof url, "file://%s/%s", folder, name);
+    DBusMessage* s = g_dbus.message_new_signal(path, "org.freedesktop.portal.Request", "Response");
+    const u32 ok   = 0;
+    g_dbus.message_iter_init_append(s, &out);
+    g_dbus.message_iter_append_basic(&out, T_U32, &ok);
+    g_dbus.message_iter_open_container(&out, T_ARRAY, "{sv}", &pairs);
+    g_dbus.message_iter_open_container(&pairs, T_PAIR, NULL, &pair);
+    bus_put_text(&pair, "uris");
+    g_dbus.message_iter_open_container(&pair, T_VARIANT, "as", &v);
+    g_dbus.message_iter_open_container(&v, T_ARRAY, "s", &list);
+    bus_put_text(&list, url);
+    g_dbus.message_iter_close_container(&v, &list);
+    g_dbus.message_iter_close_container(&pair, &v);
+    g_dbus.message_iter_close_container(&pairs, &pair);
+    g_dbus.message_iter_close_container(&out, &pairs);
+    g_dbus.connection_send(c, s, NULL);
+    g_dbus.message_unref(s);
+    g_dbus.connection_flush(c);
+}
+
+/**
+ * Check that the panel of the desktop offers to save in the folder for downloads.
+ * @param w (Win*)
+ * @return (void)
+ */
+static void saving(Win* w) {
+    OwnBus own;
+    if (!own_bus_start(&own) || !bus_load()) {
+        fprintf(stderr, "no dbus-daemon: saving through the portal was not tested\n");
+        return;
+    }
+    bool* up = mmap(NULL, sizeof *up, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    const pid_t portal = fork();
+    if (!portal) {
+        DBusConnection* c = own_bus_name("org.freedesktop.portal.Desktop");
+        *up               = true;
+        while (g_dbus.connection_read_write(c, 1000))
+            for (DBusMessage* m; (m = g_dbus.connection_pop_message(c)) != NULL;) {
+                const char* call = g_dbus.message_get_member(m);
+                if (g_dbus.message_get_type(m) == T_CALL && call && !strcmp(call, "SaveFile"))
+                    save_there(c, m);
+                g_dbus.message_unref(m);
+            }
+        _exit(0);
+    }
+    CHECK(own_bus_waits(up));
+    portal_start();
+    Buf path = {0}, want = {0};
+    CHECK(plat_save_panel(w, "Start page.pdf", &path));
+    buf_printf(&want, "%s/Start page.pdf", os_folder(OS_DOWNLOADS));
+    CHECK_STR(buf_str(&path), buf_str(&want));
+    buf_free(&path);
+    buf_free(&want);
+    portal_stop();
+    kill(portal, SIGKILL);
+    waitpid(portal, NULL, 0);
+    own_bus_end(&own);
+}
+
+/**
  * Run the tests.
  * @return (int)
  */
@@ -563,6 +666,7 @@ int main(void) {
     leaving(w);
     readers(w);
     shortcuts();
+    saving(w);
     running = false;
     for (size_t i = 0; i < app.wins.n; i++)
         drop(app.wins.p[i]);
