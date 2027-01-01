@@ -30,9 +30,10 @@ typedef struct AxNode {
 static struct {
     pthread_mutex_t lock;
     VEC(AxNode) nodes;
+    VEC(AxNode) fresh;
     VEC(int) acts;
     WebAx web;
-    bool ready, dirty;
+    bool ready, dirty, reader, pumping;
     jobject host, talk, provider;
     f32 dpr;
     int left, top, ax_focus;
@@ -66,8 +67,8 @@ static const WebAx* page_items(Win* w) {
  * @return (int) its id
  */
 static int add_node(AxNode n) {
-    n.id = (int)g_ax.nodes.n + 1;
-    vec_push(&g_ax.nodes, n);
+    n.id = (int)g_ax.fresh.n + 1;
+    vec_push(&g_ax.fresh, n);
     return n.id;
 }
 
@@ -111,19 +112,25 @@ static void add_chrome(Win* w, HitId h, int parent) {
 }
 
 /**
- * Build the snapshot of the window that shows.
+ * Build the snapshot of the window that shows. The lock is taken only to put it in place:
+ * collecting a page asks its renderer, and what the renderer asks for meanwhile may need the thread
+ * that reads.
  * @return (void)
  */
 static void snap(void) {
-    PWin* p = android_shown();
-    pthread_mutex_lock(&g_ax.lock);
-    g_ax.nodes.n = 0;
+    PWin* p      = android_shown();
+    g_ax.fresh.n = 0;
     if (p && p->w) {
         AxNode root = {.parent = 0, .r = {0, 0, p->w->w, p->w->h}};
         snprintf(root.name, sizeof root.name, "%s", APP_NAME);
         add_node(root);
         add_chrome(p->w, (HitId){0}, 1);
     }
+    pthread_mutex_lock(&g_ax.lock);
+    const size_t n = g_ax.fresh.n;
+    g_ax.nodes.n   = 0;
+    for (size_t i = 0; i < n; i++)
+        vec_push(&g_ax.nodes, g_ax.fresh.p[i]);
     android_view(&g_ax.dpr, &g_ax.left, &g_ax.top);
     g_ax.dirty = false;
     pthread_mutex_unlock(&g_ax.lock);
@@ -366,6 +373,8 @@ static void do_bind(JNIEnv* e, jobject activity, void* ud) {
         {"performAction", "(IILandroid/os/Bundle;)Z", (void*)on_act}};
     jobject host, talk, provider;
     UNUSED(ud);
+    jobject manager = java_service(e, activity, "accessibility");
+    g_ax.reader     = manager && java_ask_int(e, manager, "isEnabled", "()Z");
     if (g_ax.ready || !java_dex(e, activity))
         return;
     if ((*e)->RegisterNatives(e, java_cls(e, "Talk"), talk_n, 2) ||
@@ -455,11 +464,14 @@ static void do_ax_say(JNIEnv* e, jobject activity, void* ud) {
  * @return (void)
  */
 void ax_android_pump(void) {
-    bool changed;
+    if (g_ax.pumping)
+        return;
+    g_ax.pumping = true;
     java_ui(do_bind, NULL);
-    changed = g_ax.dirty;
-    snap();
-    if (changed && g_ax.ready)
+    const bool changed = g_ax.dirty;
+    if (g_ax.reader)
+        snap();
+    if (changed && g_ax.reader && g_ax.ready)
         java_ui(do_ax_changed, NULL);
     for (;;) {
         int id = 0, focus = 0;
@@ -475,6 +487,7 @@ void ax_android_pump(void) {
             break;
         take_act(id, focus);
     }
+    g_ax.pumping = false;
 }
 
 /**
