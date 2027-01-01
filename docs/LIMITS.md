@@ -10,7 +10,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - The script compiler needs executable memory. `JS_JIT=0` turns it off, `JS_WASM=0` for WebAssembly; `make JIT=0` never maps such memory. On Linux and Android each compiled function takes whole pages, so the 64 MB for scripts holds at most 16384 of them (4096 with 16 KB pages); the rest stay interpreted.
 - A space lock that shares sign-ins with an unlocked space only hides. The lock does not protect against a program acting as this one. Downloads, bookmarks, favorites and earlier history stay visible.
 - A locked space pauses its videos. Sound without a picture goes on, and so does a tab that uses a camera or microphone.
-- After a yes to `document.requestStorageAccess()`, shared and service workers and WebSockets still go without the cookies. A file that a frame saves is asked for without them too, even when the frame may ask.
+- After a yes to `document.requestStorageAccess()`, shared and service workers, and the WebSockets they open, still go without the cookies. A file that a frame saves is asked for without them too, even when the frame may ask.
 - Typed `data:` and `file:` pages are drawn in the browser process, as are all pages on Windows: a crash in one closes the browser.
 - "Connect a Phone" with the KDE Connect app can be attacked by somebody in the same network while pairing. Pair only where you trust everybody. It was never tried with real phones.
 - The question before a page reaches your local network does not cover opening such an address in a tab (a link, a form, a redirect), nor the addresses a call is given: connection checks go to them without asking.

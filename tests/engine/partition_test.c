@@ -474,24 +474,17 @@ static void count_sockets(const char* head) {
     "'text/javascript'}))); return await new Promise(r => (w.port || w).onmessage = e => "         \
     "r(e.data))"
 #define DEDICATED WORKER("Worker", "", "postMessage('got ' + t))")
+#define WORKER_SOCKET                                                                              \
+    "const js = `const s = new WebSocket('ws://${location.host}/socket'); "                        \
+    "s.onclose = () => postMessage('closed')`; const w = new Worker(URL.createObjectURL(new "      \
+    "Blob([js], {type: 'text/javascript'}))); return await new Promise(r => w.onmessage = e => "   \
+    "r(e.data))"
+#define SHARED_SOCKET                                                                              \
+    "const js = `onconnect = c => { const s = new WebSocket('ws://${location.host}/socket'); "     \
+    "s.onclose = () => c.ports[0].postMessage('closed') }`; const w = new SharedWorker("           \
+    "URL.createObjectURL(new Blob([js], {type: 'text/javascript'}))); "                            \
+    "return await new Promise(r => w.port.onmessage = e => r(e.data))"
 #define SHARED WORKER("SharedWorker", "onconnect = c => ", "c.ports[0].postMessage('got ' + t))")
-
-/**
- * Let sockets of the frame's site have its cookies too: a grant is kept by scheme, and a page can
- * ask only with that of its own.
- * @return (void)
- */
-static void allow_sockets(void) {
-    Buf top = {0}, at = {0};
-    Url u;
-    buf_printf(&top, "http://a.localhost:%d", srv_port);
-    buf_printf(&at, "ws://t.localhost:%d", srv_port);
-    CHECK(url_parse(buf_str(&at), NULL, &u));
-    net_set_storage_access(browser_net(B), buf_str(&top), &u, true);
-    url_free(&u);
-    buf_free(&top);
-    buf_free(&at);
-}
 
 /**
  * Check what a frame of a site with storage access sends of its cookies by each way there is.
@@ -509,6 +502,8 @@ static void sends(Page* t, bool may) {
     sockets = sockets_with_cookies = 0;
     CHECK_STR(later(t, SOCKET), S("closed"));
     CHECK(sockets == 1 && sockets_with_cookies == may);
+    CHECK_STR(later(t, WORKER_SOCKET), S("closed"));
+    CHECK(sockets == 2 && sockets_with_cookies == 2 * may);
     srv_seen = NULL;
     ev(t, "location.href = '/cookies?again'");
     CHECK(page_run(page_top(t), 8000));
@@ -522,6 +517,11 @@ static void sends(Page* t, bool may) {
  */
 static void shared_send_none(Page* t) {
     CHECK_STR(later(t, SHARED), S("got "));
+    srv_seen = count_sockets;
+    sockets = sockets_with_cookies = 0;
+    CHECK_STR(later(t, SHARED_SOCKET), S("closed"));
+    CHECK(sockets == 1 && !sockets_with_cookies);
+    srv_seen = NULL;
     CHECK_STR(later(t, "await navigator.serviceWorker.register('/sw.js'); "
                        "const r = await navigator.serviceWorker.ready; "
                        "const got = new Promise(y => navigator.serviceWorker.onmessage = y); "
@@ -558,7 +558,6 @@ static void t_storage_access(void) {
     CHECK_STR(ev(t, "document.cookie"), S("n=1"));
     CHECK_STR(later(t, SENT), S("n=1"));
     CHECK_STR(ev(frame(p, "t.localhost", "/cookies"), TEXT), S(""));
-    allow_sockets();
     static const char* const barred[] = {"f.allow = \"storage-access 'none'\"",
                                          "f.sandbox = 'allow-scripts allow-same-origin'"};
     go(p, "a.localhost", "/plain");

@@ -26,7 +26,7 @@ static Str party(const Url* u) {
 }
 
 /**
- * Append the map key of a grant.
+ * Append the map key of a grant; ws and wss count as the http and https that they start as.
  * @param top (const Url*)
  * @param embedded (const Url*)
  * @param out (Buf*)
@@ -35,7 +35,15 @@ static Str party(const Url* u) {
 static void grant_key(const Url* top, const Url* embedded, Buf* out) {
     url_site(top, out);
     buf_putc(out, ' ');
-    url_site(embedded, out);
+    Buf at = {0};
+    url_site(embedded, &at);
+    Str site = buf_str(&at);
+    if (str_starts(site, S("ws"))) {
+        buf_puts(out, S("http"));
+        site = str_sub(site, 2, site.n);
+    }
+    buf_puts(out, site);
+    buf_free(&at);
 }
 
 /**
