@@ -784,6 +784,18 @@ bool page_modify_selection(Page* p, bool extend, Str direction, Str granularity)
 bool page_exec_command(Page* p, Str cmd, Str value);
 bool page_query_command(Page* p, Str cmd, int what, Buf* out);
 bool page_caret_rect(Page* p, Rect* r);
+
+typedef enum {
+    PAGE_TYPES_LINES,
+    PAGE_TYPES_TEXT,
+    PAGE_TYPES_ADDRESS,
+    PAGE_TYPES_EMAIL,
+    PAGE_TYPES_PHONE,
+    PAGE_TYPES_NUMBER,
+    PAGE_TYPES_PASSWORD
+} PageTypes;
+
+PageTypes page_typing_kind(Page* p);
 bool page_drag(Page* p, const MouseInfo* m, int phase, const Str* paths, int npaths, Str text);
 bool page_drag_files(Page* p, const MouseInfo* m, int phase, const struct ControlFile* files, int n,
                      Str text);

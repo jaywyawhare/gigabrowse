@@ -814,31 +814,22 @@ static void set_state(PWin* p, WinState s, bool on) {
  * @return (SoftKind)
  */
 static SoftKind kind_of(Win* w, const void** place) {
-    static const struct {
-        const char* name;
-        SoftKind kind;
-    } kinds[] = {{"email", SOFT_EMAIL},      {"tel", SOFT_PHONE},      {"url", SOFT_ADDRESS},
-                 {"number", SOFT_NUMBER},    {"numeric", SOFT_NUMBER}, {"decimal", SOFT_NUMBER},
-                 {"password", SOFT_PASSWORD}};
-
+    static const SoftKind kinds[] = {
+        [PAGE_TYPES_LINES] = SOFT_LINES,      [PAGE_TYPES_TEXT] = SOFT_TEXT,
+        [PAGE_TYPES_ADDRESS] = SOFT_ADDRESS,  [PAGE_TYPES_EMAIL] = SOFT_EMAIL,
+        [PAGE_TYPES_PHONE] = SOFT_PHONE,      [PAGE_TYPES_NUMBER] = SOFT_NUMBER,
+        [PAGE_TYPES_PASSWORD] = SOFT_PASSWORD};
     const Tab* t = win_tab(w);
     *place       = win_field(w);
     if (*place)
         return w->focus == FOCUS_ADDR ? SOFT_ADDRESS : SOFT_TEXT;
-    Page* page       = t && t->page ? page_with_focus(t->page) : NULL;
-    const Element* e = page ? page_focused(page) : NULL;
-    *place           = e;
-    if (!e)
+    if (!t || !t->page)
         return SOFT_LINES;
-    const Str type = el_get(e, A_type), mode = el_get(e, atom(S("inputmode")));
-    if (e->tag != T_input)
-        return SOFT_LINES;
-    if (str_ieq(type, S("password")))
-        return SOFT_PASSWORD;
-    for (size_t i = 0; i < ARRAY_LEN(kinds); i++)
-        if (str_ieq(mode.n ? mode : type, str_c(kinds[i].name)))
-            return kinds[i].kind;
-    return SOFT_TEXT;
+    const PageTypes types = page_typing_kind(t->page);
+    Page* at              = page_with_focus(t->page);
+    const Element* e      = at ? page_focused(at) : NULL;
+    *place                = e ? (const void*)e : (const char*)t->page + types;
+    return kinds[types];
 }
 
 /**

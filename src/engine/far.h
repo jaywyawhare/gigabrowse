@@ -500,6 +500,7 @@ typedef struct FmEntry {
 typedef struct FmState {
     bool loading, typed, dark, fullscreen, writes, chosen;
     bool code;
+    u32 types;
     u32 progress;
     u32 cursor, doc;
     u32 x, y, w, h;

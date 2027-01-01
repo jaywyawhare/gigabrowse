@@ -1157,6 +1157,7 @@ static void note_caret(FarView* v) {
     v->state.writes = page_focused(v->p) && page_caret_rect(v->p, &r);
     v->state.chosen = page_text_chosen(v->p);
     v->state.code   = v->state.writes && page_writes_code(v->p);
+    v->state.types  = v->state.writes ? page_typing_kind(v->p) : PAGE_TYPES_LINES;
     v->state.x      = far_bits(r.x);
     v->state.y      = far_bits(r.y);
     v->state.w      = far_bits(r.w);

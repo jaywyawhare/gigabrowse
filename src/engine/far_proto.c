@@ -120,7 +120,8 @@ static const IpcMessage messages[] = {
     [FM_STATE] = IPC_MESSAGE(
         FmState, IPC_CHILD, IPC_NUM(FmState, loading, 1), IPC_NUM(FmState, typed, 1),
         IPC_NUM(FmState, dark, 1), IPC_NUM(FmState, fullscreen, 1), IPC_NUM(FmState, writes, 1),
-        IPC_NUM(FmState, chosen, 1), IPC_NUM(FmState, code, 1), IPC_NUM(FmState, progress, 1000),
+        IPC_NUM(FmState, chosen, 1), IPC_NUM(FmState, code, 1),
+        IPC_NUM(FmState, types, PAGE_TYPES_PASSWORD), IPC_NUM(FmState, progress, 1000),
         IPC_NUM(FmState, cursor, 255), BITS(FmState, doc), BITS(FmState, x), BITS(FmState, y),
         BITS(FmState, w), BITS(FmState, h)),
     [FM_RESULT]    = IPC_MESSAGE(FmResult, IPC_CHILD, BITS(FmResult, number), BITS(FmResult, a),

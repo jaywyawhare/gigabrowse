@@ -307,9 +307,23 @@ static void test_code(Page* p) {
     surface_free(seen);
     CHECK(page_writes_code(p));
     CHECK(page_login_at(p, &s) && s.code && s.barred);
+    CHECK(page_typing_kind(p) == PAGE_TYPES_TEXT);
     CHECK(page_code_paste(p, &s, S("123456"), S("")));
     page_eval(p, S("heard.length = 0; f.contentWindow.postMessage('say(otp.value)', '*')"), &b);
     CHECK(gives(p, "'' + heard", "123456"));
+    page_eval(p,
+              S("heard.length = 0; f.contentWindow.postMessage(`otp.type = 'password'; otp.blur(); "
+                "otp.focus(); say('made')`, '*')"),
+              &b);
+    CHECK(gives(p, "'' + heard", "made"));
+    seen = surface_new(400, 300);
+    for (int i = 0; i < 300 && page_typing_kind(p) != PAGE_TYPES_PASSWORD; i++) {
+        run_for(p, 10);
+        page_paint(p, seen);
+    }
+    surface_free(seen);
+    CHECK(page_typing_kind(p) == PAGE_TYPES_PASSWORD);
+    page_eval(p, S("heard.length = 0; f.contentWindow.postMessage(`otp.type = 'text'`, '*')"), &b);
     buf_free(&b);
 }
 

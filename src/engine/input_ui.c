@@ -685,6 +685,35 @@ bool page_caret_rect(Page* p, Rect* r) {
 }
 
 /**
+ * Tell what kind of text the focused field of a page takes, for a keyboard on the screen.
+ * @param p (Page*)
+ * @return (PageTypes)
+ */
+PageTypes page_typing_kind(Page* p) {
+    static const struct {
+        const char* name;
+        PageTypes kind;
+    } kinds[] = {{"email", PAGE_TYPES_EMAIL},      {"tel", PAGE_TYPES_PHONE},
+                 {"url", PAGE_TYPES_ADDRESS},      {"number", PAGE_TYPES_NUMBER},
+                 {"numeric", PAGE_TYPES_NUMBER},   {"decimal", PAGE_TYPES_NUMBER},
+                 {"password", PAGE_TYPES_PASSWORD}};
+
+    if (p->far)
+        return (PageTypes)far_typing(p)->far->state.types;
+    Page* at         = page_with_focus(p);
+    const Element* e = at ? page_focused(at) : NULL;
+    if (!e || e->tag != T_input)
+        return PAGE_TYPES_LINES;
+    const Str type = el_get(e, A_type), mode = el_get(e, atom(S("inputmode")));
+    if (str_ieq(type, S("password")))
+        return PAGE_TYPES_PASSWORD;
+    for (size_t i = 0; i < ARRAY_LEN(kinds); i++)
+        if (str_ieq(mode.n ? mode : type, str_c(kinds[i].name)))
+            return kinds[i].kind;
+    return PAGE_TYPES_TEXT;
+}
+
+/**
  * Fill a one pixel line at the bottom of r on the canvas ud.
  * @param ud (void*)
  * @param r (Rect)
