@@ -98,16 +98,17 @@ static bool tar_file(Str tar, const char* name, Str* out) {
 }
 
 /**
- * Read a named file out of a Debian package.
+ * Read a named file out of a member of a Debian package.
  * @param path (const char*)
+ * @param member (const char*)
  * @param name (const char*)
  * @param out (Buf*)
  * @return (bool)
  */
-static bool deb_file(const char* path, const char* name, Buf* out) {
+static bool deb_file(const char* path, const char* member, const char* name, Buf* out) {
     Buf deb = {0}, tar = {0};
     Str data, plain;
-    bool ok = file_read(path, &deb) && ar_member(buf_str(&deb), "data.tar.gz", &data) &&
+    bool ok = file_read(path, &deb) && ar_member(buf_str(&deb), member, &data) &&
               inflate_gzip(data, &tar, 64u << 20) && tar_file(buf_str(&tar), name, &plain);
     if (ok) {
         buf_puts(out, plain);
@@ -178,6 +179,8 @@ static void check_narrow(Str profile) {
     for (size_t i = 0; i < ARRAY_LEN(gone); i++)
         CHECK(!has(child, gone[i]));
     CHECK(has(child, "/etc/glvnd"));
+    CHECK(has(child, "/usr/{,local/}share/fonts/{,**} r,"));
+    CHECK(has(main_one, "/proc/pressure/memory rw,"));
 }
 
 /**
@@ -231,14 +234,18 @@ static void check_deb(const char* outdir) {
     snprintf(deb, sizeof deb, "%s/" APP_PROGRAM "_" APP_VERSION "_amd64.deb", outdir);
     if (!os_exists(deb))
         snprintf(deb, sizeof deb, "%s/" APP_PROGRAM "_" APP_VERSION "_arm64.deb", outdir);
-    CHECK(deb_file(deb, "etc/apparmor.d/" APP_PROGRAM, &profile));
+    Buf hook = {0};
+    CHECK(deb_file(deb, "control.tar.gz", "postinst", &hook));
+    CHECK(hook.n > 4 && !memcmp(hook.p, "\177ELF", 4));
+    buf_free(&hook);
+    CHECK(deb_file(deb, "data.tar.gz", "etc/apparmor.d/" APP_PROGRAM, &profile));
     check_profile(buf_str(&profile));
-    CHECK(deb_file(deb, "usr/share/polkit-1/actions/" APP_ID ".policy", &policy));
+    CHECK(deb_file(deb, "data.tar.gz", "usr/share/polkit-1/actions/" APP_ID ".policy", &policy));
     check_policy(buf_str(&policy));
-    CHECK(deb_file(deb, "usr/lib/" APP_PROGRAM "/apparmor", &beside));
+    CHECK(deb_file(deb, "data.tar.gz", "usr/lib/" APP_PROGRAM "/apparmor", &beside));
     CHECK(has(buf_str(&beside), "/usr/share/hunspell"));
     buf_free(&beside);
-    CHECK(deb_file(deb, "usr/lib/" APP_PROGRAM "/" APP_ID ".policy", &beside));
+    CHECK(deb_file(deb, "data.tar.gz", "usr/lib/" APP_PROGRAM "/" APP_ID ".policy", &beside));
     check_policy(buf_str(&beside));
     buf_free(&profile);
     buf_free(&policy);
@@ -306,7 +313,7 @@ static void check_appdir(const char* outdir) {
  * @return (void)
  */
 static void test_packages(const char* pack, const char* dir) {
-    char bin[600], child[600], jit[600], gpu[600], net[600], outdir[600];
+    char bin[600], child[600], jit[600], gpu[600], net[600], hook[600], outdir[600];
     u8 machine       = 62;
     const char* arch = "x86_64";
     OsChild proc;
@@ -320,11 +327,12 @@ static void test_packages(const char* pack, const char* dir) {
     snprintf(jit, sizeof jit, "%s/browser-child-jit", dir);
     snprintf(gpu, sizeof gpu, "%s/browser-child-gpu", dir);
     snprintf(net, sizeof net, "%s/browser-child-net", dir);
+    snprintf(hook, sizeof hook, "%s/postinst", dir);
     snprintf(outdir, sizeof outdir, "%s/out", dir);
     CHECK(fake_elf(bin, machine) && fake_elf(child, machine) && fake_elf(jit, machine) &&
-          fake_elf(gpu, machine) && fake_elf(net, machine));
-    const bool spawned =
-        os_spawn((const char*[]){pack, bin, child, jit, gpu, net, outdir, NULL}, false, &proc);
+          fake_elf(gpu, machine) && fake_elf(net, machine) && fake_elf(hook, machine));
+    const bool spawned = os_spawn(
+        (const char*[]){pack, bin, child, jit, gpu, net, hook, outdir, NULL}, false, &proc);
     CHECK(spawned);
     CHECK(spawned && os_child_done(&proc, 20000, &code) && code == 0);
     check_deb(outdir);

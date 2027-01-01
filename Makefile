@@ -246,7 +246,7 @@ $(SUITE_RUN) $(SUITE_PROG): $(OUT)/%: $(OUT)/%.o $(SUITE_KIT) $(call libs,$(MAIN
 suite: $(OUT)/browser $(SUITE_RUN) $(SUITE_PROG)
 	@$(SUITE_RUN) --browser=$(OUT)/browser --dir=$(BUILD)/suite-$(CFG) -j$(SUITE_JOBS) $(SUITE_ARGS) $(SUITE_PROG) $(if $(SUITE),-- $(SUITE))
 # Generators (gen_*.c) and lint link base only (GENLIBS: what else one needs): they must run while the module that needs their output does not compile.
-GENS := $(filter gen_% lint harden winres,$(TOOLS))
+GENS := $(filter gen_% lint harden winres postinst,$(TOOLS))
 $(GENS:%=$(OUT)/%$(EXE)): $(OUT)/%$(EXE): $(OUT)/tools/%.o $(OUT)/libbase.a | langcheck
 	$(CC) $< $(GENLIBS) $(OUT)/libbase.a $(LDFLAGS) $(BASELIBS) -o $@
 $(OUT)/gen_uca: GENLIBS := $(OUT)/libunicode.a
@@ -364,8 +364,8 @@ package: $(OUT)/browser.exe
 	@for f in browser browser-child; do $(TOOLBIN)/llvm-strip -o $(OUT)/packed-$$f.exe $(OUT)/$$f.exe || exit 1; done
 	@$(HERE)/pack_zip $(OUT)/packed-browser.exe $(OUT)/packed-browser-child.exe $(BUILD)/dist
 else
-package: $(PACK) $(OUT)/pack_linux
-	@$(STRIP) -o $(OUT)/packed $< && $(STRIP) -o $(OUT)/packed-child $<-child && $(STRIP) -o $(OUT)/packed-child-jit $<-child-jit && $(STRIP) -o $(OUT)/packed-child-gpu $<-child-gpu && $(STRIP) -o $(OUT)/packed-child-net $<-child-net && $(OUT)/pack_linux $(OUT)/packed $(OUT)/packed-child $(OUT)/packed-child-jit $(OUT)/packed-child-gpu $(OUT)/packed-child-net $(BUILD)/dist
+package: $(PACK) $(dir $(PACK))postinst $(OUT)/pack_linux
+	@$(STRIP) -o $(OUT)/packed $< && $(STRIP) -o $(OUT)/packed-child $<-child && $(STRIP) -o $(OUT)/packed-child-jit $<-child-jit && $(STRIP) -o $(OUT)/packed-child-gpu $<-child-gpu && $(STRIP) -o $(OUT)/packed-child-net $<-child-net && $(STRIP) -o $(OUT)/packed-postinst $(dir $<)postinst && $(OUT)/pack_linux $(OUT)/packed $(OUT)/packed-child $(OUT)/packed-child-jit $(OUT)/packed-child-gpu $(OUT)/packed-child-net $(OUT)/packed-postinst $(BUILD)/dist
 endif
 # The app for Android: the browser as a library, which the system's own NativeActivity starts, and the programs of its children under names that are
 # unpacked with the libraries. APK_KEY is the key it is signed with; a new one is made where there is none, and updates have to have the same.

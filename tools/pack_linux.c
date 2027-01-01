@@ -158,6 +158,7 @@ static const char apparmor[] =
     "  /sys/bus/{,**} r,\n"
     "  /proc/ r,\n"
     "  /proc/{cpuinfo,meminfo,stat,uptime,version,mounts,filesystems} r,\n"
+    "  /proc/pressure/memory rw,\n"
     "  /proc/asound/{,**} r,\n"
     "  /proc/net/{,**} r,\n"
     "  /proc/sys/{,**} r,\n"
@@ -239,6 +240,7 @@ static const char apparmor[] =
     "  owner @{PROC}/@{pid}/{,**} rw,\n"
     "  /dev/{null,zero,urandom,random} rw,\n"
     "  /dev/dri/{,**} rw,\n"
+    "  /usr/{,local/}share/fonts/{,**} r,\n"
     "  /sys/devices/{,**} r,\n"
     "  /sys/class/{,**} r,\n"
     "  /usr/share/glvnd/{,**} r,\n"
@@ -464,9 +466,10 @@ static int libc_needed(Str program) {
  * @param f (const Files*)
  * @param arch (const char*) as Debian names it
  * @param libc (int) the 38 of the 2.38 that it needs
+ * @param postinst (Str) the program that dpkg runs after it has unpacked
  * @return (Buf)
  */
-static Buf deb(const Files* f, const char* arch, int libc) {
+static Buf deb(const Files* f, const char* arch, int libc, Str postinst) {
     char text[1500];
     size_t bytes = 0;
     Files c = {0}, d = {0};
@@ -492,6 +495,7 @@ static Buf deb(const Files* f, const char* arch, int libc) {
              arch, bytes / 1024, libc);
     add(&c, "control", 0644, copy(str_c(text)));
     add(&c, "conffiles", 0644, copy(S("/" PROFILE "\n")));
+    add(&c, "postinst", 0755, copy(postinst));
     for (size_t i = 0; i < f->v.n; i++) {
         const Entry* e = &f->v.p[i];
         char path[200];
@@ -581,43 +585,39 @@ static void app_dir(const char* out, const Files* f) {
  * @return (int)
  */
 int main(int argc, char** argv) {
-    Buf program = {0}, child = {0}, jitchild = {0}, gpuchild = {0}, netchild = {0};
-    Files f = {0};
+    enum { PROGRAM_FILE, CHILD, JITCHILD, GPUCHILD, NETCHILD, POSTINST, INPUTS };
+
+    Buf in[INPUTS] = {0};
+    Files f        = {0};
     char name[200], prefix[80];
-    if (argc != 7 || strlen(argv[6]) > 1000) {
-        fprintf(stderr, "usage: pack_linux BINARY CHILD JITCHILD GPUCHILD NETCHILD DIRECTORY\n");
+    if (argc != INPUTS + 2 || strlen(argv[INPUTS + 1]) > 1000) {
+        fprintf(stderr,
+                "usage: pack_linux BINARY CHILD JITCHILD GPUCHILD NETCHILD POSTINST DIRECTORY\n");
         return 2;
     }
-    if (!file_read(argv[1], &program) || program.n < 64)
-        die("cannot read", argv[1]);
-    if (!file_read(argv[2], &child) || child.n < 64)
-        die("cannot read", argv[2]);
-    if (!file_read(argv[3], &jitchild) || jitchild.n < 64)
-        die("cannot read", argv[3]);
-    if (!file_read(argv[4], &gpuchild) || gpuchild.n < 64)
-        die("cannot read", argv[4]);
-    if (!file_read(argv[5], &netchild) || netchild.n < 64)
-        die("cannot read", argv[5]);
-    const char* to = argv[6];
-    int machine    = (u8)program.p[18];
-    bool elf = !memcmp(program.p, "\177ELF\2\1", 6), arm = machine == 183;
+    for (int i = 0; i < INPUTS; i++)
+        if (!file_read(argv[i + 1], &in[i]) || in[i].n < 64)
+            die("cannot read", argv[i + 1]);
+    const char* to    = argv[INPUTS + 1];
+    const Str program = buf_str(&in[PROGRAM_FILE]);
+    const int machine = (u8)program.p[18];
+    const bool arm    = machine == 183;
+    bool alike        = !memcmp(program.p, "\177ELF\2\1", 6) && (arm || machine == 62);
+    for (int i = 1; i < INPUTS; i++)
+        alike = alike && !memcmp(program.p, in[i].p, 20);
     errno = 0;
-    if (!elf || (!arm && machine != 62) || memcmp(program.p, child.p, 20) != 0 ||
-        memcmp(program.p, jitchild.p, 20) != 0 || memcmp(program.p, gpuchild.p, 20) != 0 ||
-        memcmp(program.p, netchild.p, 20) != 0)
+    if (!alike)
         die("not a program for Linux on x86_64 or arm64:", argv[1]);
     const char *arch = arm ? "aarch64" : "x86_64", *debian = arm ? "arm64" : "amd64";
     if (mkdir(to, 0755) && errno != EEXIST)
         die("cannot make", to);
-    collect(&f, buf_str(&program), buf_str(&child), buf_str(&jitchild), buf_str(&gpuchild),
-            buf_str(&netchild));
+    collect(&f, program, buf_str(&in[CHILD]), buf_str(&in[JITCHILD]), buf_str(&in[GPUCHILD]),
+            buf_str(&in[NETCHILD]));
     snprintf(prefix, sizeof prefix, PROGRAM "-" APP_VERSION "/");
-    const int libc = MAX(libc_needed(buf_str(&program)),
-                         MAX(libc_needed(buf_str(&child)),
-                             MAX(libc_needed(buf_str(&jitchild)),
-                                 MAX(libc_needed(buf_str(&gpuchild)),
-                                     libc_needed(buf_str(&netchild))))));
-    Buf package    = deb(&f, debian, libc);
+    int libc = 0;
+    for (int i = PROGRAM_FILE; i < POSTINST; i++)
+        libc = MAX(libc, libc_needed(buf_str(&in[i])));
+    Buf package = deb(&f, debian, libc, buf_str(&in[POSTINST]));
     carry_profile(&f);
     Buf tar = tar_gz(&f, prefix);
     snprintf(name, sizeof name, PROGRAM "-" APP_VERSION "-linux-%s.tar.gz", arch);
@@ -630,11 +630,8 @@ int main(int argc, char** argv) {
     printf("%s/" NAME ".AppDir\n", to);
     buf_free(&tar);
     buf_free(&package);
-    buf_free(&program);
-    buf_free(&child);
-    buf_free(&jitchild);
-    buf_free(&gpuchild);
-    buf_free(&netchild);
+    for (int i = 0; i < INPUTS; i++)
+        buf_free(&in[i]);
     files_free(&f);
     return 0;
 }
