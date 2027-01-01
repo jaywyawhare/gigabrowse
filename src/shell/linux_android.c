@@ -560,6 +560,20 @@ void android_view(f32* dpr, int* left, int* top) {
 }
 
 /**
+ * Tell the size of the surface itself: in picture-in-picture the content rectangle stays that of
+ * the full window.
+ * @param w (int*) pixels, 0 when there is no surface
+ * @param h (int*)
+ * @return (void)
+ */
+static void window_size(int* w, int* h) {
+    pthread_mutex_lock(&g.lock);
+    *w = g.window ? ANativeWindow_getWidth(g.window) : 0;
+    *h = g.window ? ANativeWindow_getHeight(g.window) : 0;
+    pthread_mutex_unlock(&g.lock);
+}
+
+/**
  * Give the window that shows the size of the screen, and have all of it drawn.
  * @return (void)
  */
@@ -576,8 +590,10 @@ static void fit(void) {
                 ((PWin*)a->wins.p[i]->plat)->waits = !there || a->wins.p[i]->plat != p;
     }
     if (pip_android_on()) {
-        if (there && w > 0 && h > 0)
-            pip_placed((Rect){0, 0, w / dpr, h / dpr});
+        int small_w, small_h;
+        window_size(&small_w, &small_h);
+        if (there && small_w > 0 && small_h > 0)
+            pip_placed((Rect){0, 0, (f32)small_w / dpr, (f32)small_h / dpr});
         return;
     }
     if (p && there && w > 0 && h > 0)
@@ -728,9 +744,10 @@ static void show(PWin* p, Frame* f, Rect damage) {
     tell_activity(p->w, dark, false);
     if (pip_android_on()) {
         Surface* s = NULL;
-        pthread_mutex_lock(&g.lock);
         ANativeWindow_Buffer b;
-        const int ww = g.content.right - g.content.left, hh = g.content.bottom - g.content.top;
+        int ww, hh;
+        window_size(&ww, &hh);
+        pthread_mutex_lock(&g.lock);
         const f32 scale = g.dpr;
         pthread_mutex_unlock(&g.lock);
         if (ww > 0 && hh > 0)
@@ -744,10 +761,8 @@ static void show(PWin* p, Frame* f, Rect damage) {
         pthread_mutex_lock(&g.lock);
         if (s && g.window && ANativeWindow_lock(g.window, &b, NULL) == 0) {
             for (int y = 0; y < MIN(hh, b.height); y++) {
-                u32* row     = (u32*)b.bits + (size_t)y * (size_t)b.stride;
-                const int x0 = MAX(g.content.left, 0);
-                copy_row(row + x0, s->px + (size_t)y * (size_t)s->stride,
-                         MAX(0, MIN(ww, b.width - x0)));
+                u32* row = (u32*)b.bits + (size_t)y * (size_t)b.stride;
+                copy_row(row, s->px + (size_t)y * (size_t)s->stride, MIN(ww, b.width));
             }
             g.fresh = false;
             g.posts++;
