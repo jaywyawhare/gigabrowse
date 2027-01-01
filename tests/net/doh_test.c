@@ -441,6 +441,16 @@ static void test_failures(Net* n, int web) {
 }
 
 /**
+ * Check why the system found no name; without a network it says that nobody answered.
+ * @param err (Str)
+ * @return (void)
+ */
+static void check_system(Str err) {
+    if (!is_apart() || !str_eq(err, S("dns: name server did not answer")))
+        CHECK_STR(err, S("dns: host not found"));
+}
+
+/**
  * Check that a server that is gone, or no address at all, lets no name out either.
  * @param n (Net*)
  * @param web (int) port of a site
@@ -458,7 +468,7 @@ static void test_nowhere(Net* n, int web) {
     }
     net_set_dns(n, S(""));
     Res r = load(n, U("http://cdn.example:%d/", web), S(""));
-    CHECK_STR(str_c(r.err), S("dns: host not found"));
+    check_system(str_c(r.err));
     res_free(&r);
     CHECK(atomic_exchange(&system_asked, 0) == !is_apart());
     check_asked(0);
@@ -490,7 +500,7 @@ static void test_haste(Net* n, int names, int web) {
     for (int i = 0; i < LOADS; i++) {
         CHECK(res_spin(n, &r[i].done, 15000));
         if (r[i].err[0])
-            CHECK_STR(str_c(r[i].err), S("dns: host not found"));
+            check_system(str_c(r[i].err));
         res_free(&r[i]);
     }
     atomic_store(&system_asked, 0);
