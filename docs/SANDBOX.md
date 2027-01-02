@@ -34,7 +34,8 @@ So on macOS and Linux a hole in the script engine, layout or file readers ends i
 | renderer that compiles | the same, make memory it wrote executable | sites allowed to compile; the only program signed for it |
 | media, PDF | as decoder (PDF with threads) | open file |
 | video decoder | as decoder, no processor limit | playing video, 64 at most |
-| gpu (macOS) | threads, graphics driver, system shader compiler | page using WebGL, and one for WebGPU; three lost contexts and the page gets no more |
+| gpu | threads, graphics driver, system shader compiler | page using WebGL; three lost contexts and the page gets no more |
+| webgpu | on macOS as gpu; on Linux fewer calls than gpu, see below | page using WebGPU; three lost devices and the page gets no more |
 | phone, proxy script | as decoder (script with threads) | browser; cookie jar |
 | network | internet sockets, names, root certificates, no directory | cookie jar (usual, private, each space with own sign-ins) |
 
@@ -108,6 +109,8 @@ The children may make user namespaces and the mounts of their empty root, and ha
 
 Tried under enforcement on Ubuntu 26.04 arm64, without a window: every kind of child starts with namespaces and an empty file system, also after its program was replaced; pages load over HTTP with WebGL, several at once, and print to and show a PDF. With a window on X11, installed from the `.deb`, downloads, uploads, the clipboard, notifications and saving a PDF work. Sound, cameras, security keys, printing on paper, dictionaries, a real GPU and `xdg-open` were not tried.
 
+The WebGPU process on Linux loads Vulkan and makes the device before the sandbox closes; drivers that draw on the processor are refused, as they make code. Beside the calls of a child with threads it has two of its own: `ioctl`, and `openat`, which is answered with "no such file" without opening anything (the shader compiler of Intel's driver asks for `/proc/stat` and processor facts under `/sys`). It then compiles a program and gives the chip work inside the sandbox; a driver that needs another call ends the process there, and the page is told that there is no adapter. The driver's own threads, started before (one on Intel), are held by the call list and the empty file system, not by Landlock. Tried with Mesa's Intel driver only. The `.deb` profile lets it read `/usr/share/vulkan` and `/etc/vulkan`; not tried under enforcement.
+
 **Windows.** App container, asked for as a less privileged one (the child checks only that it is in a container), restricted token, untrusted integrity (not for the network process), job object and process mitigation policies. Windows starts processes only in registered containers, so each child running at once has a profile `GigaBrowse.<kind>.<n>` of its own, registered on first use and kept. **Only checked under Wine, which has no app containers and cannot show that anything holds or that children start on a real PC.**
 
 **Android.** Pictures, media, PDF readers, page renderers and frames of other sites run in children held by the system call list, no new privileges and limits, under the app's user ID. The package holds `libbrowser_child.so`, `libbrowser_child-jit.so` and `libbrowser_child-net.so` beside the browser library. No namespaces. Landlock is tried for the network process, with the system certificates and `/dev/socket/dnsproxyd`; names are looked up through that socket. Without Landlock, as on the Android 14 emulator, the network process starts all the same, held as the others are: it may open what the app may, which is no more than network code in the browser process has. Where a renderer cannot start, pages and frames stay in the browser process. Tried only in a container on Android 14, without SELinux. Not tried on a phone.
@@ -122,6 +125,7 @@ The sandbox has had no attacks, long fuzzing or bug bounty against it. Also:
 - A child can use processor time and memory up to its limit (3 GB decoder, 8 GB renderer) and signal by timing.
 - The network process can reach any address, the local network included.
 - The graphics process knows the user name and talks to the kernel driver and system compiler.
+- `ioctl` is not narrowed by number in the graphics processes on Linux: they reach all that the kernel driver offers to a program without rights.
 - `file:` pages share one site.
 - No separate processes for sound, video codecs or printing.
 
