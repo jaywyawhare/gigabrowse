@@ -495,10 +495,27 @@ typedef enum {
     WT_CLOSE,
     WT_READY,
     WT_DRAIN,
+    WT_STATS,
     WT_KINDS
 } WtKind;
 
 #define WT_NO_CODE ((u64)1 << 32)
+
+typedef enum {
+    WT_BYTES_SENT,
+    WT_PACKETS_SENT,
+    WT_BYTES_ACKED,
+    WT_BYTES_LOST,
+    WT_PACKETS_LOST,
+    WT_BYTES_GOT,
+    WT_PACKETS_GOT,
+    WT_RTT_US,
+    WT_RTT_VARIES_US,
+    WT_RTT_LEAST_US,
+    WT_DATAGRAMS_LOST,
+    WT_DATAGRAMS_EXPIRED,
+    WT_COUNTS
+} WtCount;
 
 typedef struct WtMsg {
     WtKind kind;
@@ -508,6 +525,7 @@ typedef struct WtMsg {
 
 void wt_put(Buf* out, WtKind kind, u64 id, u64 n, Str data);
 bool wt_get(Str in, WtMsg* m);
+bool wt_counts(Str data, u64 out[WT_COUNTS]);
 
 typedef enum { NET_SOCKET_OPEN, NET_SOCKET_SEND, NET_SOCKET_CLOSE, NET_SOCKET_FREE } NetSocketDo;
 

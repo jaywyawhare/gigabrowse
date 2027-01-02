@@ -475,6 +475,7 @@ void quic_datagram(Conn* c, Str data) {
     if (data.n > quic_datagram_room(c))
         return;
     if (q->datagrams.n >= MAX_DATAGRAMS) {
+        q->count.datagrams_expired++;
         str_free(&q->datagrams.p[0]);
         vec_remove(&q->datagrams, 0);
     }
@@ -1111,6 +1112,8 @@ static void on_packet(Quic* q, u8* d, const QuicHead* h, size_t n, int fd) {
         return;
     }
     q->heard_at = q->idle_at = q->c->last_rx = now_ms();
+    q->count.got_bytes += h->end;
+    q->count.got_packets++;
     if (!q->heard) {
         q->heard = true;
         str_free(&q->cids.p[0].id);

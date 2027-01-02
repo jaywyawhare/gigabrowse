@@ -3411,6 +3411,7 @@ JSValue wi_WebTransport_createUnidirectionalStream(WCall* w);
 JSValue wi_WebTransport_ctor(WCall* w);
 JSValue wi_WebTransport_datagrams_get(WCall* w);
 JSValue wi_WebTransport_draining_get(WCall* w);
+JSValue wi_WebTransport_getStats(WCall* w);
 JSValue wi_WebTransport_incomingBidirectionalStreams_get(WCall* w);
 JSValue wi_WebTransport_incomingUnidirectionalStreams_get(WCall* w);
 JSValue wi_WebTransport_protocol_get(WCall* w);
@@ -45876,7 +45877,14 @@ static const WebArg a3142[]  = {
     {.name = "url", .t = t144, .optional = 0, .variadic = 0, .dk = WD_NONE},
     {.name = "options", .t = t3141, .optional = 1, .variadic = 0, .dk = WD_EMPTY}};
 static const WebSig g3143[]             = {{a3142, 2, 1, 0, NULL}};
-static const WebMember m_WebTransport[] = {{.name  = "ready",
+static const WebMember m_WebTransport[] = {{.name   = "getStats",
+                                            .kind   = WM_OP,
+                                            .flags  = WMF_PROMISE,
+                                            .fn     = wi_WebTransport_getStats,
+                                            .length = 0,
+                                            .sigs   = g137,
+                                            .nsigs  = 1},
+                                           {.name  = "ready",
                                             .kind  = WM_ATTR,
                                             .flags = WMF_PROMISE,
                                             .fn    = wi_WebTransport_ready_get,
@@ -57401,7 +57409,7 @@ const WebIface web_ifaces[] = {
      .last        = 612,
      .flags       = WIF_SECURE | WIF_WORKER | WIF_SERVICE,
      .members     = m_WebTransport,
-     .nmembers    = 13,
+     .nmembers    = 14,
      .ops         = &wc_WebTransport,
      .ctor        = wi_WebTransport_ctor,
      .ctor_length = 1,

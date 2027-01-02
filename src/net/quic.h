@@ -179,6 +179,11 @@ typedef struct PeerCid {
 
 enum { QK_INITIAL, QK_EARLY, QK_HANDSHAKE, QK_APP, QK_COUNT };
 
+typedef struct QuicCount {
+    u64 sent_bytes, sent_packets, acked_bytes, lost_bytes, lost_packets;
+    u64 got_bytes, got_packets, datagrams_lost, datagrams_expired;
+} QuicCount;
+
 struct Quic {
     Conn* c;
     QuicSpace space[QS_COUNT];
@@ -201,6 +206,7 @@ struct Quic {
     bool tell_uni, tell_bidi;
     u64 peer_datagram;
     VEC(Str) datagrams;
+    QuicCount count;
     bool params_ok, may_move;
     char err[256];
     int alert;

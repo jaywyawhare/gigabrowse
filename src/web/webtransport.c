@@ -33,7 +33,8 @@ typedef struct Transport {
     JSValue ready, closed, draining, datagrams, in_uni, in_bidi, answered;
     Buf offered, protocol;
     VEC(Stream*) streams;
-    u64 tokens;
+    u64 tokens, dropped;
+    VEC(Waiting) stats;
 } Transport;
 
 struct Stream {
@@ -93,6 +94,8 @@ static void transport_trace(JSTracer* t, void* p) {
     js_trace(t, x->in_uni);
     js_trace(t, x->in_bidi);
     js_trace(t, x->answered);
+    for (size_t i = 0; i < x->stats.n; i++)
+        js_trace(t, x->stats.p[i].promise);
     for (size_t i = 0; i < x->streams.n; i++)
         js_trace(t, x->streams.p[i]->s.self);
 }
@@ -110,6 +113,7 @@ static void transport_done(JSRuntime* rt, void* p) {
     buf_free(&t->close_reason);
     buf_free(&t->offered);
     buf_free(&t->protocol);
+    vec_free(&t->stats);
     vec_free(&t->streams);
 }
 
@@ -428,6 +432,9 @@ static void session_over(Web* w, Transport* t, bool clean) {
             fail_writable(w, s, error);
     }
     t->streams.n = 0;
+    for (size_t i = 0; i < t->stats.n; i++)
+        js_reject(w->cx, t->stats.p[i].promise, error);
+    t->stats.n = 0;
     finish_readable(w, t->in_uni, clean ? JS_UNDEFINED : error);
     finish_readable(w, t->in_bidi, clean ? JS_UNDEFINED : error);
     finish_readable(w, d->readable, clean ? JS_UNDEFINED : error);
@@ -507,9 +514,62 @@ static void stream_came(Web* w, Transport* t, u64 id, bool uni) {
 static void datagram_came(Web* w, Transport* t, Str data) {
     Datagrams* d = OP(t->datagrams);
     Queue* q     = &rc_of(rs_of(d->readable)->ctl)->q;
-    if (queue_n(q) >= DATAGRAMS_MOST)
+    if (queue_n(q) >= DATAGRAMS_MOST) {
         queue_take(q);
+        t->dropped++;
+    }
     give(w, d->readable, web_u8(w, data));
+}
+
+/**
+ * Give the promises of getStats() that wait what the network has counted.
+ * @param w (Web*)
+ * @param t (Transport*)
+ * @param token (u64) of the question
+ * @param data (Str) WT_COUNTS varints
+ * @return (void)
+ */
+static void stats_came(Web* w, Transport* t, u64 token, Str data) {
+    static const char* const names[] = {
+        "bytesSent",     "packetsSent",     "bytesAcknowledged", "bytesLost",    "packetsLost",
+        "bytesReceived", "packetsReceived", "smoothedRtt",       "rttVariation", "minRtt"};
+    u64 n[WT_COUNTS] = {0};
+    if (!wt_counts(data, n))
+        return;
+    size_t at = 0;
+    while (at < t->stats.n && t->stats.p[at].until != token)
+        at++;
+    if (at == t->stats.n)
+        return;
+    JSValue o = js_object(w->cx), datagrams = js_object(w->cx);
+    for (int i = 0; i < (int)ARRAY_LEN(names); i++)
+        js_set(w->cx, o, str_c(names[i]), js_number(i >= WT_RTT_US ? (f64)n[i] / 1000 : (f64)n[i]));
+    js_set(w->cx, datagrams, S("droppedIncoming"), js_number((f64)t->dropped));
+    js_set(w->cx, datagrams, S("expiredIncoming"), js_number(0));
+    js_set(w->cx, datagrams, S("expiredOutgoing"), js_number((f64)n[WT_DATAGRAMS_EXPIRED]));
+    js_set(w->cx, datagrams, S("lostOutgoing"), js_number((f64)n[WT_DATAGRAMS_LOST]));
+    js_set(w->cx, o, S("datagrams"), datagrams);
+    js_set(w->cx, o, S("estimatedSendRate"), JS_NULL);
+    js_set(w->cx, o, S("atSendCapacity"), JS_FALSE);
+    js_resolve(w->cx, t->stats.p[at].promise, o);
+    vec_remove(&t->stats, at);
+}
+
+/**
+ * The session is there: ask for the streams and numbers that were waited for.
+ * @param w (Web*)
+ * @param t (Transport*)
+ * @param room (u32) the largest datagram
+ * @return (void)
+ */
+static void session_ready(Web* w, Transport* t, u32 room) {
+    t->state        = T_OPEN;
+    t->max_datagram = room;
+    js_resolve(w->cx, t->ready, JS_UNDEFINED);
+    for (size_t i = 0; i < t->streams.n; i++)
+        ask_stream(t, t->streams.p[i]);
+    for (size_t i = 0; i < t->stats.n; i++)
+        tell(t, WT_STATS, t->stats.p[i].until, 0, S(""));
 }
 
 /**
@@ -523,11 +583,10 @@ static void heard(Web* w, Transport* t, const WtMsg* m) {
     Stream* s = m->kind >= WT_DATA && m->kind <= WT_WRITTEN ? stream_of(t, m->id) : NULL;
     switch (m->kind) {
     case WT_READY:
-        t->state        = T_OPEN;
-        t->max_datagram = (u32)m->n;
-        js_resolve(w->cx, t->ready, JS_UNDEFINED);
-        for (size_t i = 0; i < t->streams.n; i++)
-            ask_stream(t, t->streams.p[i]);
+        session_ready(w, t, (u32)m->n);
+        break;
+    case WT_STATS:
+        stats_came(w, t, m->id, m->data);
         break;
     case WT_OPENED:
         stream_opened(w, t, m->id, m->n);
@@ -930,6 +989,17 @@ WEB_GET(WebTransport, protocol) {
 
 WEB_GET(WebTransport, responseHeaders) {
     return TRANSPORT->answered ? TRANSPORT->answered : JS_NULL;
+}
+
+WEB_OP(WebTransport, getStats) {
+    Transport* t = TRANSPORT;
+    if (t->state == T_OVER)
+        return web_rejected(
+            w->w, web_dom_exception(w->w, S("InvalidStateError"), S("The session is closed.")));
+    const JSValue asked = js_promise_new(w->cx);
+    vec_push(&t->stats, ((Waiting){++t->tokens, asked}));
+    tell(t, WT_STATS, t->tokens, 0, S(""));
+    return asked;
 }
 
 WEB_OP(WebTransport, close) {

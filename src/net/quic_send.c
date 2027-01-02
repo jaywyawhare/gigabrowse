@@ -313,6 +313,8 @@ static bool finish(Quic* q, int k, u64 pn, size_t length, size_t head, int pn_by
  * @return (void)
  */
 static void put_wire(Quic* q, int fd) {
+    q->count.sent_bytes += q->pkt.n;
+    q->count.sent_packets++;
     if (os_send(fd, q->pkt.p, q->pkt.n) >= 0 || fd != q->c->fd)
         return;
     int e = os_net_error();
@@ -575,8 +577,10 @@ static void send_again(Quic* q, QuicSpace* sp, const SentPacket* p) {
         case SF_MAX_STREAMS:
             *(f->id ? &q->tell_uni : &q->tell_bidi) = true;
             break;
-        case SF_BLOCKED:
         case SF_DATAGRAM:
+            q->count.datagrams_lost++;
+            break;
+        case SF_BLOCKED:
             break;
         }
     }
@@ -646,6 +650,8 @@ static void find_lost(Quic* q, QuicSpace* sp, f64 now) {
             continue;
         }
         newest = MAX(newest, p->at);
+        q->count.lost_bytes += p->bytes;
+        q->count.lost_packets++;
         send_again(q, sp, p);
         packet_gone(q, p);
     }
@@ -680,6 +686,7 @@ void quic_on_ack(Quic* q, QuicSpaceId id, u64 largest, f64 delay_ms, const QRang
         if (full && p->at > q->recovery_at)
             q->cwnd += q->cwnd < q->ssthresh ? p->bytes : (u64)QUIC_MTU * p->bytes / q->cwnd;
         arrived(q, sp, p);
+        q->count.acked_bytes += p->bytes;
         packet_gone(q, p);
         any = true;
     }

@@ -80,6 +80,13 @@ static char g_pin[200];
     "  const no = await failed(make('/echo', {serverCertificateHashes: [{algorithm: 'sha-256', "   \
     "value: new Uint8Array(32)}]}).ready);\n"                                                      \
     "  return [got, no].join(); },\n"                                                              \
+    "async counted() {\n"                                                                          \
+    "  const t = make('/echo'), early = t.getStats(); await t.ready; await early;\n"               \
+    "  const b = await t.createBidirectionalStream(); await send(b.writable, 'x'.repeat(5000));\n" \
+    "  await all(b.readable); const s = await t.getStats(); t.close();\n"                          \
+    "  const late = await t.getStats().catch(e => e.name);\n"                                      \
+    "  return [s.bytesSent > 5000, s.bytesReceived > 5000, s.packetsSent > 4, s.smoothedRtt > 0, " \
+    "s.bytesAcknowledged > 0, s.datagrams.lostOutgoing >= 0, late].join(); },\n"                   \
     "async closed() {\n"                                                                           \
     "  const t = make('/close'); const i = await t.closed; return [i.closeCode, "                  \
     "i.reason].join(); "                                                                           \
@@ -216,6 +223,7 @@ static void run(bool far, bool get_only) {
         page_step(p, 2);
     CHECK(atomic_load(&g_server.close_code) == 3);
     says(p, "closed", "7,bye");
+    says(p, "counted", "true,true,true,true,true,true,InvalidStateError");
     says(p, "pinned", "by hash,WebTransportError,session,");
     says(p, "asked", ",two,here,false,SyntaxError,SyntaxError,SyntaxError");
     CHECK(strstr(g_server.heads, "x-mine: yes\n") && !strstr(g_server.heads, "ookie: no") &&

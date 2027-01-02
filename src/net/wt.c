@@ -295,6 +295,41 @@ void wt_turn(Conn* c) {
 }
 
 /**
+ * Read the numbers of a WT_STATS message.
+ * @param data (Str)
+ * @param out (u64[WT_COUNTS]) WT_COUNTS of them
+ * @return (bool)
+ */
+bool wt_counts(Str data, u64 out[WT_COUNTS]) {
+    for (int i = 0; i < WT_COUNTS; i++)
+        if (!wire_varint(&data, &out[i]))
+            return false;
+    return true;
+}
+
+/**
+ * Say what the connection of a session has carried.
+ * @param t (Wt*)
+ * @param token (u64) of the question
+ * @return (void)
+ */
+static void counts(Wt* t, u64 token) {
+    const Quic* q            = t->c->q;
+    const QuicCount* c       = &q->count;
+    const u64 all[WT_COUNTS] = {c->sent_bytes,           c->sent_packets,
+                                c->acked_bytes,          c->lost_bytes,
+                                c->lost_packets,         c->got_bytes,
+                                c->got_packets,          (u64)(q->srtt * 1000),
+                                (u64)(q->rttvar * 1000), (u64)(q->min_rtt * 1000),
+                                c->datagrams_lost,       c->datagrams_expired};
+    Buf b                    = {0};
+    for (int i = 0; i < WT_COUNTS; i++)
+        put_varint(&b, all[i]);
+    emit(t, WT_STATS, token, 0, buf_str(&b));
+    buf_free(&b);
+}
+
+/**
  * Do what the holder of an open session wants done.
  * @param w (WsConn*)
  * @param msg (Str) written by wt_put
@@ -343,6 +378,9 @@ void wt_command(WsConn* w, Str msg) {
         buf_free(&d);
         break;
     }
+    case WT_STATS:
+        counts(t, m.id);
+        return;
     case WT_CLOSE:
         wt_close(w, (u32)m.id, m.data);
         return;
