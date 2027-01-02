@@ -272,6 +272,7 @@ static void test_forged(void) {
     CHECK(saved > 0 && saved <= 20);
     with("click", true);
     CHECK(opened > 0 && opened <= 20);
+    CHECK(launched == 1);
 }
 
 /**

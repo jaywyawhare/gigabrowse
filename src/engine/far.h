@@ -627,7 +627,7 @@ struct Far {
     Str title;
     f64 acted;
     f64 clipboard_until;
-    f64 counted;
+    f64 counted, launched;
     u32 tabs, saves;
     u32 spell_as, spell_of;
     int sheets, checked, pictured;

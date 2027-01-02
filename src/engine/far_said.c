@@ -290,9 +290,11 @@ static bool about_powers(Far* f, const FmAsk* m) {
         far_fields_sent(f, m);
         return true;
     case FAR_OUTSIDE:
-        if (far_acted(f) && !sandboxed(f->p, SB_POPUPS) && !f->p->hidden)
-            nav_outside(f->p, NULL, far_speaks_for(f->pr, m->b) ? m->b : page_origin(f->p), m->a,
-                        0);
+        if (far_acted(f) && f->acted > f->launched && !sandboxed(f->p, SB_POPUPS) &&
+            !f->p->hidden &&
+            nav_outside(f->p, NULL, far_origin_of(f->pr, m->b) ? m->b : page_origin(f->p), m->a,
+                        0) == OUT_GIVEN)
+            f->launched = f->acted;
         return true;
     case FAR_ASK_OVER:
         if (h->ask_over)
