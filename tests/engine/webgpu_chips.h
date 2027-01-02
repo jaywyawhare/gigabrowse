@@ -130,8 +130,9 @@ static inline u64 footprint(void) {
 static bool has_chip(Browser* b) {
     web_use_webgpu(true);
     Page* p        = open_lab(b, "localhost");
-    const bool has = str_eq(
-        wait_for(p, "navigator.gpu.requestAdapter().then(a => a ? 'chip' : 'none')"), S("chip"));
+    const Str got  = wait_for(p, "navigator.gpu.requestAdapter().then(a => a ? 'chip' : 'none')");
+    const bool has = str_eq(got, S("chip"));
+    CHECK(has || str_eq(got, S("none")));
     page_free(p);
     if (!has)
         printf("no chip for WebGPU here: skipped\n");
