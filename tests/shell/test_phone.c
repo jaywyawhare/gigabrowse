@@ -56,6 +56,22 @@ static void bar(Win* w) {
 }
 
 /**
+ * Count the parts of one kind that a screen reader finds in the window.
+ * @param w (Win*)
+ * @param kind (int)
+ * @return (size_t)
+ */
+static size_t told(Win* w, int kind) {
+    HitIds v = {0};
+    size_t n = 0;
+    ax_kids(w, (HitId){0, 0}, &v);
+    for (size_t i = 0; i < v.n; i++)
+        n += v.p[i].kind == kind && !rect_empty(ax_rect(w, v.p[i]));
+    vec_free(&v);
+    return n;
+}
+
+/**
  * Check that the sidebar comes over the page, takes the taps, and goes again.
  * @param w (Win*)
  * @return (void)
@@ -228,6 +244,7 @@ int main(void) {
     win_navigate(w, S("https://a.example/"));
     win_focus(w, FOCUS_PAGE);
     bar(w);
+    CHECK(told(w, H_PHONE) == PH__N - PH_BACK && !told(w, H_SIDE_EDGE));
     drawer(w);
     painted(w);
     handles(w);

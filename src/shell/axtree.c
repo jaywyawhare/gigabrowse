@@ -276,6 +276,21 @@ static bool elsewhere(const Win* w, int g, int part) {
 }
 
 /**
+ * Append what a phone has in place of the other bars: its buttons, and the way out of the sidebar.
+ * @param w (Win*)
+ * @param out (HitIds*)
+ * @return (void)
+ */
+static void add_phone(Win* w, HitIds* out) {
+    if (!win_phone(w))
+        return;
+    if (w->side_open)
+        vec_push(out, (HitId){H_PHONE, PH_BESIDE});
+    for (int i = PH_BACK; i < PH__N && !rect_empty(w->g.phone); i++)
+        vec_push(out, (HitId){H_PHONE, i});
+}
+
+/**
  * Append the children of a group, or of the window, in reading order.
  * @param w (Win*) with tabs
  * @param h (HitId) H_NONE for the window
@@ -286,7 +301,7 @@ void ax_kids(Win* w, HitId h, HitIds* out) {
     int g = h.kind == H_GROUP ? h.i : G_WINDOW;
     if (h.kind && h.kind != H_GROUP)
         return;
-    if (g == G_WINDOW && win_side(w) && !side_seen(w))
+    if (g == G_WINDOW && win_side(w) && !side_seen(w) && !win_phone(w))
         vec_push(out, (HitId){H_SIDE_EDGE, 0});
     if (g >= G_PANE)
         access_bar(w, g - G_PANE, out);
@@ -305,6 +320,8 @@ void ax_kids(Win* w, HitId h, HitIds* out) {
         else if (group_shown(w, part - G_(0), g) && (part != G_(G_SIDE) || side_seen(w)))
             vec_push(out, (HitId){H_GROUP, part - G_(0)});
     }
+    if (g == G_WINDOW)
+        add_phone(w, out);
 }
 
 /**
