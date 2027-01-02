@@ -207,6 +207,23 @@ static void test_nesting(void) {
 }
 
 /**
+ * Check that deep nesting, where each level names its parent twice, takes no exponential time.
+ * @return (void)
+ */
+static void test_nesting_bomb(void) {
+    Buf css = {0};
+    buf_puts(&css, S("p {"));
+    for (int i = 0; i < 48; i++)
+        buf_puts(&css, S("& &, & & {"));
+    buf_puts(&css, S("color: red"));
+    buf_putc(&css, 0);
+    T t = load(HTML "<p id=a>x</p>", css.p);
+    IS("a", "color", "rgb(0, 0, 0)");
+    done(&t);
+    buf_free(&css);
+}
+
+/**
  * Check var() with fallbacks and cycles, and registered custom properties.
  * @return (void)
  */
@@ -876,6 +893,7 @@ int main(void) {
     test_revert();
     test_scope();
     test_nesting();
+    test_nesting_bomb();
     test_vars();
     test_deep_vars();
     test_attr();

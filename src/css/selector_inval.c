@@ -576,7 +576,9 @@ static void collect_complex(SelFeatures* f, const SelComplex* c, const Selector*
                 add_name(f, FK_ATTR, s->low, &fr, R_SELF, 0);
                 break;
             case SS_NEST:
-                if (nest)
+                if (nest && --f->budget < 0)
+                    f->everything = true;
+                else if (nest)
                     collect_list(f, &nest->l, nest->parent, VIA_IS, &fr);
                 break;
             case SS_SLOTTED:
