@@ -27,6 +27,9 @@ static Route routes[] = {
      "<body style='margin:0;height:200px'><script>ondragover = e => { e.preventDefault(); "
      "top.document.querySelector('iframe').remove() }</script>",
      0, 0, NULL, 0},
+    {"/text", "text/html",
+     "<body style=margin:0><div style=height:40px>some text</div><script>there = 1</script>", 0, 0,
+     NULL, 0},
     {"/login", "text/html", "<script>there = 1</script>", 0, 0,
      "Set-Cookie: n=1; SameSite=None; Secure; Max-Age=999\r\n", 0},
     {"/grant", "text/html",
@@ -484,6 +487,28 @@ static void test_grant(void) {
 }
 
 /**
+ * The cursor of the place the mouse was just moved to can be asked at once, as a resting finger
+ * does to tell text from the rest.
+ * @return (void)
+ */
+static void test_cursor(void) {
+    char url[64];
+    Browser* b = browser_new(&(BrowserConfig){.insecure_test_mode = true});
+    browser_use_processes(b, true);
+    Page* p = page_new(b, &host, 400, 300, 1);
+    snprintf(url, sizeof url, "http://a.localhost:%d/text", srv_port);
+    page_navigate(p, str_c(url));
+    CHECK(gives(p, "window.there", "1"));
+    CHECK(page_is_far(p));
+    page_mouse_move(p, &(MouseInfo){.x = 300, .y = 200});
+    CHECK(page_cursor_now(p) == CUR_DEFAULT);
+    page_mouse_move(p, &(MouseInfo){.x = 12, .y = 10});
+    CHECK(page_cursor_now(p) == CUR_TEXT);
+    page_free(p);
+    browser_free(b);
+}
+
+/**
  * Two browsers, as those of private windows are, have no process in common.
  * @param p (const Page*) of the first
  * @return (void)
@@ -597,6 +622,7 @@ int main(int argc, char** argv) {
     test_local(b);
     browser_free(b);
     test_grant();
+    test_cursor();
     sandbox_cool();
     TEST_DONE();
 }

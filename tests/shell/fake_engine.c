@@ -479,6 +479,13 @@ bool page_touch(Page* p, const TouchInfo* t) { return false; }
 bool page_select_to(Page* p, int grip, f32 x, f32 y) { return false; }
 
 /**
+ * Stand in for the engine: the pages are here.
+ * @param p (Page*)
+ * @return (int) -1
+ */
+int page_cursor_now(Page* p) { return -1; }
+
+/**
  * Record the position and ask for a pointer cursor.
  * @param p (Page*)
  * @param m (const MouseInfo*)

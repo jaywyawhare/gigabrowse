@@ -827,6 +827,9 @@ static void call_more(FarView* v, const FmCall* q, Str all, Buf* text, FmResult*
     case FAR_SELECT_TO:
         r->a = page_select_to(p, (int)q->a, far_real(q->b), far_real(q->c));
         break;
+    case FAR_CURSOR:
+        r->a = v->state.cursor;
+        break;
     default:
         if (call_others(v, q, all, text, r))
             break;

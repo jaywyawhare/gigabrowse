@@ -346,6 +346,18 @@ bool page_selection_ends(Page* p, Rect* anchor, Rect* focus) {
 }
 
 /**
+ * Ask the renderer which cursor the mouse has now: what it says by itself comes later.
+ * @param p (Page*)
+ * @return (int) -1 when the page is not in a renderer, whose answer is the host's at once
+ */
+int page_cursor_now(Page* p) {
+    FmResult r;
+    if (!p || p->dead || !p->far || !far_call(p, (FmCall){.what = FAR_CURSOR}, &r, NULL, 0))
+        return -1;
+    return (int)r.a;
+}
+
+/**
  * Return the text position nearest to a point in view coordinates.
  * @param p (Page*)
  * @param x (f32)

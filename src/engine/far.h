@@ -229,6 +229,7 @@ typedef enum {
     FAR_TOUCH,
     FAR_SEL_ENDS,
     FAR_SELECT_TO,
+    FAR_CURSOR,
     FAR_CALLS
 } FarCall;
 

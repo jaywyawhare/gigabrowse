@@ -537,6 +537,7 @@ void page_selection(Page* p, DomPoint* anchor, DomPoint* focus);
 void page_set_selection(Page* p, DomPoint anchor, DomPoint focus);
 bool page_text_chosen(Page* p);
 bool page_selection_ends(Page* p, Rect* anchor, Rect* focus);
+int page_cursor_now(Page* p);
 bool page_point_at(Page* p, f32 x, f32 y, DomPoint* out);
 Element* page_context_table(Page* top);
 void page_prepare_script(Page* p, Element* script, bool force_async);

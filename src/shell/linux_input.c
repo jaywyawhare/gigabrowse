@@ -464,7 +464,12 @@ static void held_down(PWin* p, const InEvent* e) {
         win_mouse_move(w, e->x, e->y, e->m, sx, sy);
         if (!pwin_find(id))
             return;
-        hold.selects = w->cursor == CUR_TEXT;
+        Tab* under       = win_tab(w);
+        const bool paged = w->hover.kind == H_PAGE && under && under->page;
+        const int now    = paged ? page_cursor_now(under->page) : -1;
+        if (!pwin_find(id))
+            return;
+        hold.selects = (now < 0 ? w->cursor : now) == CUR_TEXT;
         hold.x       = e->x;
         hold.y       = e->y;
         if (!hold.selects) {
