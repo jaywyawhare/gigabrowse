@@ -82,7 +82,7 @@ typedef struct PulseSpec {
 static struct {
     DBusConnection* sys;
     int sysfd;
-    bool notes, acts, place;
+    bool notes, acts, markup, place;
     Shown shown[NOTE_MAX];
     Asked asked[ASK_MAX];
     char client[128];
@@ -365,6 +365,25 @@ static void put_image(DBusIter* hints, const Surface* s) {
 }
 
 /**
+ * Write a text so that a daemon which reads markup shows it as it is.
+ * @param s (const char*)
+ * @param out (char*) room for five times s, and one
+ * @return (const char*) out
+ */
+static const char* unmarked(const char* s, char* out) {
+    char* o = out;
+    for (; *s; s++) {
+        const char* as = *s == '&' ? "&amp;" : *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : NULL;
+        if (as)
+            o = stpcpy(o, as);
+        else
+            *o++ = *s;
+    }
+    *o = 0;
+    return out;
+}
+
+/**
  * Ask the daemon what it can do.
  * @return (bool)
  */
@@ -374,6 +393,7 @@ static bool notes_caps(void) {
         g_dbus.message_new_method_call(NOTE_NAME, NOTE_PATH, NOTE_NAME, "GetCapabilities");
     DBusMessage* r = bus_call(portal_bus(), m, CALL_MS);
     g_svc.acts     = false;
+    g_svc.markup   = false;
     if (!r || !g_dbus.message_iter_init(r, &it) ||
         g_dbus.message_iter_get_arg_type(&it) != T_ARRAY) {
         if (r)
@@ -382,8 +402,9 @@ static bool notes_caps(void) {
     }
     g_dbus.message_iter_recurse(&it, &list);
     while (g_dbus.message_iter_get_arg_type(&list) == T_STRING) {
-        if (!strcmp(bus_get_text(&list), "actions"))
-            g_svc.acts = true;
+        const char* cap = bus_get_text(&list);
+        g_svc.acts      = g_svc.acts || !strcmp(cap, "actions");
+        g_svc.markup    = g_svc.markup || !strcmp(cap, "body-markup");
     }
     g_dbus.message_unref(r);
     return true;
@@ -400,7 +421,8 @@ static bool notes_caps(void) {
 static bool notify(u32 key, const WebNotice* n, Str site, u32 replaces) {
     DBusIter it, actions, hints;
     DBusMessage* m;
-    char title[320], body[1020], from[80];
+    char title[320], body[1020], marked[sizeof body * 5], from[80];
+    const char* said;
     u32 old = replaces ? note_id(replaces) : 0, serial;
     int expire;
     u32 hush;
@@ -416,7 +438,8 @@ static bool notify(u32 key, const WebNotice* n, Str site, u32 replaces) {
     g_dbus.message_iter_append_basic(&it, T_U32, &old);
     bus_put_text(&it, APP_PROGRAM);
     bus_put_text(&it, clean_text(n->title, title, sizeof title));
-    bus_put_text(&it, clean_text(n->body, body, sizeof body));
+    said = clean_text(n->body, body, sizeof body);
+    bus_put_text(&it, g_svc.markup ? unmarked(said, marked) : said);
     g_dbus.message_iter_open_container(&it, T_ARRAY, "s", &actions);
     if (g_svc.acts) {
         bus_put_text(&actions, "default");

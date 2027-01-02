@@ -59,6 +59,7 @@ static void put_caps(DBusIter* out) {
     g_dbus.message_iter_open_container(out, T_ARRAY, "s", &list);
     bus_put_text(&list, "body");
     bus_put_text(&list, "actions");
+    bus_put_text(&list, "body-markup");
     g_dbus.message_iter_close_container(out, &list);
 }
 
@@ -192,10 +193,12 @@ static void test_notes(void) {
     CHECK(!strcmp(fake->title, "Title"));
     CHECK(!strcmp(fake->body, "Body"));
     n.title = S("Again");
+    n.body  = S("<b>a & b</b>");
     n.icon  = NULL;
     CHECK(services.notify(4, &n, S("maps.example"), 3));
     CHECK(wait_note(4) == NOTICE_SHOWN);
     CHECK(fake->replaces == 7);
+    CHECK(!strcmp(fake->body, "&lt;b&gt;a &amp; b&lt;/b&gt;"));
     fake->click = true;
     CHECK(wait_note(4) == NOTICE_CLICKED);
     surface_free(icon);
