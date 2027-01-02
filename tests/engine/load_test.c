@@ -83,6 +83,11 @@ static const Route routes[] = {
      LOG_EVENTS "<link id=l rel=stylesheet href=/slow.css><body><div "
                 "id=w>a</div><script>log('width=' + width('w'))</script>",
      0, 0, NULL, 0},
+    {"/charset", "text/html; charset=windows-1252",
+     "<!doctype html><link rel=stylesheet href=/charset.css><body><div id=w class=\xC3\xA9>a</div>",
+     0, 0, NULL, 0},
+    {"/charset.css", "text/css", "@charset \"utf-8\"; .\xC3\x83\xC2\xA9 { width: 7px }", 0, 0, NULL,
+     0},
     {"/slow.css", "text/css", "@import '/sub.css'; #w { height: 5px }", 50, 0, NULL, 0},
     {"/sub.css", "text/css", "#w { width: 123px }", 50, 0, NULL, 0},
     {"/unstyled", "text/html",
@@ -582,6 +587,8 @@ static void t_late_sheet(void) {
     Page* p = open_page();
     go(p, "/unstyled");
     CHECK_STR(ev(p, "String(width('w'))"), S("50"));
+    go(p, "/charset");
+    CHECK_STR(ev(p, "String(width('w'))"), S("7"));
     page_free(p);
 }
 

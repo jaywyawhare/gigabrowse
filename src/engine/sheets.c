@@ -145,6 +145,27 @@ static void settle(SheetX* x) {
 static void load_imports(SheetX* x, Sheet* s, int depth);
 
 /**
+ * Name the encoding of a style sheet: as HTTP says, else its @charset rule, else the fallback.
+ * @param q (const Req*)
+ * @param fallback (const char*)
+ * @return (const char*)
+ */
+static const char* sheet_enc(const Req* q, const char* fallback) {
+    const char* enc = enc_of_type(q->type);
+    Str body        = buf_str(&q->body);
+    if (!enc && str_starts(body, S("@charset \""))) {
+        size_t end = 10;
+        while (end < body.n && end < 64 && body.p[end] != '"')
+            end++;
+        if (str_starts(str_sub(body, end, body.n), S("\";")))
+            enc = enc_for_label(str_sub(body, 10, end));
+        if (enc && str_starts(str_c(enc), S("UTF-16")))
+            enc = "UTF-8";
+    }
+    return enc ? enc : fallback;
+}
+
+/**
  * Attach an imported sheet to its rule and load what it imports in turn.
  * @param q (Req*)
  * @param err (const char*)
@@ -160,9 +181,8 @@ static void import_done(Req* q, const char* err) {
             break;
         }
     if (req_ok(q, err) && live(x->v) && css_type(q->type)) {
-        Buf b           = {0};
-        const char* enc = enc_of_type(q->type);
-        decode_text(buf_str(&q->body), enc ? enc : "UTF-8", &b);
+        Buf b = {0};
+        decode_text(buf_str(&q->body), sheet_enc(q, "UTF-8"), &b);
         Sheet* s =
             sheet_parse_q(buf_str(&b), q->url, ORIGIN_AUTHOR, x->v->doc->quirks == QUIRKS_YES);
         buf_free(&b);
@@ -300,9 +320,9 @@ static void link_done(Req* q, const char* err) {
     bool ok   = req_ok(q, err) && (css_type(q->type) || untyped_ok(x->v, q));
     x->failed = !ok;
     if (ok) {
-        Buf b           = {0};
-        const char *enc = enc_of_type(q->type), *hint = enc_for_label(el_get(x->el, A_charset));
-        decode_text(buf_str(&q->body), enc ? enc : hint ? hint : x->v->enc, &b);
+        Buf b            = {0};
+        const char* hint = enc_for_label(el_get(x->el, A_charset));
+        decode_text(buf_str(&q->body), sheet_enc(q, hint ? hint : x->v->enc), &b);
         take(x, buf_str(&b), q->url);
         sheet_set_foreign(x->sheet, q->opaque);
         sheet_set_href(x->sheet, x->url);
@@ -322,8 +342,8 @@ static void refresh(SheetX* x) {
     View* v    = x->v;
     x->dirty   = false;
     bool on    = e->n.in_document && e->n.doc == v->doc &&
-              (x->link ? link_is_sheet(e)
-                       : !el_get(e, A_type).n || str_ieq(el_get(e, A_type), S("text/css")));
+                 (x->link ? link_is_sheet(e)
+                          : !el_get(e, A_type).n || str_ieq(el_get(e, A_type), S("text/css")));
     if (!on) {
         unload(x);
         drop_own(&x->url);
