@@ -33,7 +33,7 @@ static const IpcMessage messages[] = {
                                   IPC_NUM(MmSink, channels, 2), IPC_NUM(MmSink, latency, 1000)),
     [MM_PART]       = IPC_MESSAGE(MmSamples, IPC_CHILD | IPC_BROKER, IPC_NUM(MmSamples, n, 0),
                                   IPC_BLOB(MmSamples, data, PACKET_PART)),
-    [MM_GPU]        = IPC_MESSAGE(MmSlot, IPC_CHILD, IPC_NUM(MmSlot, slot, 0)),
+    [MM_GPU]        = IPC_MESSAGE(MmSlot, IPC_CHILD, IPC_NUM(MmSlot, slot, 1)),
     [MM_ENCODE]     = IPC_MESSAGE(MmEncode, IPC_CHILD, IPC_NUM(MmEncode, kind, MEDIA_KINDS - 1),
                                   IPC_NUM(MmEncode, codec, CODEC_COUNT - 1),
                                   IPC_NUM(MmEncode, w, ENC_SIDE), IPC_NUM(MmEncode, h, ENC_SIDE),
@@ -654,12 +654,13 @@ static bool use(Object* o, const IpcIncoming* in) {
  * @param s (Serving*)
  * @param serial (u32) of its question
  * @param calls (bool)
+ * @param webgpu (bool) the chip is for WebGPU
  * @return (void)
  */
-static void give_way(Serving* s, u32 serial, bool calls) {
-    MmChip a = {.relay = {.h = IPC_NO_HANDLE, .size = 1}};
-    const bool ok =
-        calls ? atomic_load(&s->calls) && rtc_relay(&a.relay.h, s->gate) : gpu_relay(&a.relay.h);
+static void give_way(Serving* s, u32 serial, bool calls, bool webgpu) {
+    MmChip a      = {.relay = {.h = IPC_NO_HANDLE, .size = 1}};
+    const bool ok = calls ? atomic_load(&s->calls) && rtc_relay(&a.relay.h, s->gate)
+                          : gpu_relay(&a.relay.h, webgpu);
     pthread_mutex_lock(&s->lock);
     ipc_send(s->c, MM_CHIP, serial, &a);
     pthread_mutex_unlock(&s->lock);
@@ -681,7 +682,8 @@ static bool handle(Serving* s, const IpcIncoming* in) {
     if (in->id == MM_OPEN || in->id == MM_SINK || in->id == MM_LIVE || in->id == MM_ENCODE)
         return make(s, in);
     if (in->id == MM_GPU || in->id == MM_CALLS) {
-        give_way(s, in->serial, in->id == MM_CALLS);
+        give_way(s, in->serial, in->id == MM_CALLS,
+                 in->id == MM_GPU && ((const MmSlot*)in->body)->slot);
         return true;
     }
     const int at = find(s, in->serial);

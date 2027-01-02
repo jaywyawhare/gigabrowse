@@ -135,6 +135,7 @@ typedef struct Plan {
     GpuPipeline g;
     VEC(WgslFetch) fetch;
     u32 mask;
+    Buf descs;
     char wrong[600];
 } Plan;
 
@@ -396,13 +397,13 @@ static bool take_layout(Plan* k, const WVal* v) {
 /**
  * Write the program of a stage behind what is there; false: it is not possible.
  * @param k (Plan*)
- * @param s (const Stage*)
- * @param msl (Buf*)
- * @param bytes (u32*)
+ * @param at (int) the stage of the pipeline
+ * @param code (Buf*)
  * @return (bool)
  */
-static bool write_program(Plan* k, const Stage* s, Buf* msl, u32* bytes) {
-    const size_t before = msl->n, nb = s->entry->bindings.n;
+static bool write_program(Plan* k, int at, Buf* code) {
+    const Stage* s      = &k->stage[at];
+    const size_t before = code->n, nb = s->entry->bindings.n;
     const u32 nc      = s->constants->has ? s->constants->seq.n : 0;
     WgslSlot* slots   = xcalloc(nb + 1, sizeof *slots);
     WgslConstant* all = xcalloc(nc + 1, sizeof *all);
@@ -425,11 +426,15 @@ static bool write_program(Plan* k, const Stage* s, Buf* msl, u32* bytes) {
                      .max_storage = (u32)lm[WGL_WORKGROUP_STORAGE]};
     in.nconstants = constants_of(k, s, all);
     bool ok       = place(k, s, slots) && !*k->wrong;
-    if (ok && !wgsl_emit(s->shader->module, s->entry, &in, msl, &out, &log))
+    if (ok && !gpu_shade(s->shader->module, s->entry, &in, code, &out, &log))
         ok = wrong(k, STR_FMT, STR_ARG(str_cut(buf_str(&log), 500)));
     if (ok && s->entry->stage == WGSL_COMPUTE)
         memcpy(k->g.workgroup, out.workgroup, sizeof out.workgroup);
-    *bytes = (u32)(msl->n - before);
+    k->g.bytes[at] = (u32)(code->n - before);
+    if (ok) {
+        k->g.ndesc[at] = out.ndesc;
+        buf_put(&k->descs, out.desc, (size_t)out.ndesc * sizeof *out.desc);
+    }
     buf_free(&log);
     free(slots);
     free(all);
@@ -779,17 +784,17 @@ static bool take_render(Plan* k, const WVal* a) {
     GpuPipeline* g           = &k->g;
     k->p->samples            = m[WD_GPUMultisampleState_count].u;
     k->p->strip              = shape == WE_GPUPrimitiveTopology_line_strip ||
-                  shape == WE_GPUPrimitiveTopology_triangle_strip;
-    k->p->strip_index = strip->has ? strip->e : -1;
-    g->shape          = shapes[shape];
-    g->primitive      = (u8)shape;
-    g->cull           = (u8)p[WD_GPUPrimitiveState_cullMode].e;
-    g->front          = p[WD_GPUPrimitiveState_frontFace].e == WE_GPUFrontFace_ccw;
-    g->unclipped      = p[WD_GPUPrimitiveState_unclippedDepth].b;
-    g->samples        = (u8)k->p->samples;
-    g->coverage       = m[WD_GPUMultisampleState_alphaToCoverageEnabled].b;
-    g->depth_func     = WE_GPUCompareFunction_always;
-    k->mask           = m[WD_GPUMultisampleState_mask].u;
+                               shape == WE_GPUPrimitiveTopology_triangle_strip;
+    k->p->strip_index        = strip->has ? strip->e : -1;
+    g->shape                 = shapes[shape];
+    g->primitive             = (u8)shape;
+    g->cull                  = (u8)p[WD_GPUPrimitiveState_cullMode].e;
+    g->front                 = p[WD_GPUPrimitiveState_frontFace].e == WE_GPUFrontFace_ccw;
+    g->unclipped             = p[WD_GPUPrimitiveState_unclippedDepth].b;
+    g->samples               = (u8)k->p->samples;
+    g->coverage              = m[WD_GPUMultisampleState_alphaToCoverageEnabled].b;
+    g->depth_func            = WE_GPUCompareFunction_always;
+    k->mask                  = m[WD_GPUMultisampleState_mask].u;
     if (k->p->samples != 1 && k->p->samples != 4)
         return wrong(k, "a pipeline has 1 sample or 4");
     if (strip->has && !k->p->strip)
@@ -816,7 +821,7 @@ static WgPipeline* make(WCall* w, bool draws, Buf* log) {
     WgDevice* d   = w->self;
     const WVal* a = w->a[0].dict;
     Plan k        = {.d = d};
-    Buf msl       = {0};
+    Buf code      = {0};
     k.p           = wg_new(
         d, draws ? WI_GPURenderPipeline : WI_GPUComputePipeline, sizeof *k.p,
         a[draws ? WD_GPURenderPipelineDescriptor_label : WD_GPUComputePipelineDescriptor_label].s);
@@ -831,20 +836,23 @@ static WgPipeline* make(WCall* w, bool draws, Buf* log) {
         ok            = find_stage(&k, 0, WGSL_COMPUTE, &c[WD_GPUProgrammableStage_module],
                                    &c[WD_GPUProgrammableStage_entryPoint],
                                    &c[WD_GPUProgrammableStage_constants]) &&
-             take_layout(&k, &a[WD_GPUComputePipelineDescriptor_layout]);
+                        take_layout(&k, &a[WD_GPUComputePipelineDescriptor_layout]);
     }
-    ok = ok && write_program(&k, &k.stage[0], &msl, &k.g.bytes[0]) &&
-         (!k.stage[1].entry || write_program(&k, &k.stage[1], &msl, &k.g.bytes[1]));
-    ok         = ok && !*k.wrong;
+    ok = ok && write_program(&k, 0, &code) && (!k.stage[1].entry || write_program(&k, 1, &code));
+    ok = ok && !*k.wrong;
     k.p->o.bad = !ok;
     if (ok && !d->lost) {
         k.g.id = k.p->o.id = gpu_new_id(d->o.share->gpu);
-        wg_put(d, GPU_PIPELINE_NEW, &k.g, sizeof k.g, msl.p, msl.n);
-        LOGD("webgpu", STR_FMT, STR_ARG(buf_str(&msl)));
+        LOGD("webgpu", "a pipeline with %zu bytes of programs", code.n);
+        buf_put(&code, k.descs.p, k.descs.n);
+        k.g.nattribs = (u32)k.fetch.n;
+        buf_put(&code, k.fetch.p, k.fetch.n * sizeof *k.fetch.p);
+        wg_put(d, GPU_PIPELINE_NEW, &k.g, sizeof k.g, code.p, code.n);
     }
     if (!ok)
         buf_printf(log, "%s", k.wrong);
-    buf_free(&msl);
+    buf_free(&code);
+    buf_free(&k.descs);
     vec_free(&k.fetch);
     return k.p;
 }

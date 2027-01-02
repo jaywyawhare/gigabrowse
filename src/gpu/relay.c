@@ -22,6 +22,7 @@ const IpcProtocol gpu_relay_protocol = {"graphics", messages, ARRAY_LEN(messages
 typedef struct Relay {
     IpcChannel* page;
     SbProcess* chip;
+    SbKind kind;
     IpcShm rooms[2];
 } Relay;
 
@@ -68,7 +69,7 @@ static bool batch(Relay* r, const GpuRun* m) {
  */
 static void* serve(void* ud) {
     Relay* r = ud;
-    r->chip  = sandbox_start_ready(SB_GPU);
+    r->chip  = sandbox_start_ready(r->kind);
     bool ok  = r->chip != NULL;
     if (ok) {
         ipc_set_protocol(sandbox_channel(r->chip), &gpu_protocol);
@@ -91,12 +92,14 @@ static void* serve(void* ud) {
 /**
  * Give a page in a renderer a process for the chip, in the background.
  * @param out (IpcHandle*) gets what the renderer is to call gpu_join with, the caller's
+ * @param webgpu (bool) for WebGPU, else for WebGL
  * @return (bool) false: there are too many
  */
-bool gpu_relay(IpcHandle* out) {
+bool gpu_relay(IpcHandle* out, bool webgpu) {
     IpcHandle ends[2];
     pthread_t th;
-    if (!sandbox_can_start(SB_GPU))
+    const SbKind kind = webgpu ? SB_WEBGPU : SB_GPU;
+    if (!sandbox_can_start(kind))
         return false;
     if (atomic_fetch_add(&g_relays, 1) >= RELAYS_MAX || !ipc_pair(ends)) {
         atomic_fetch_sub(&g_relays, 1);
@@ -105,6 +108,7 @@ bool gpu_relay(IpcHandle* out) {
     Relay* r         = xcalloc(1, sizeof *r);
     r->page          = ipc_open(ends[0], IPC_BROKER, &gpu_relay_protocol);
     r->rooms[0].peer = r->rooms[1].peer = IPC_NO_HANDLE;
+    r->kind                             = kind;
     if (pthread_create(&th, NULL, serve, r)) {
         ipc_free(r->page);
         free(r);

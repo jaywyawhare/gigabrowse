@@ -161,18 +161,11 @@ static void loop_condition(Spv* e, const Stmt* s, u32 body, u32 end) {
     const u32 truth = spv_scalar(e, TY_BOOL), u = spv_scalar(e, TY_U32);
     u32 go = s->a ? spv_expr(e, s->a) : 0;
     if (!s->counted) {
-        if (go) {
-            const u32 more = spv_new(e), on = spv_new(e);
-            spv_code(e, OP_SELECTION_MERGE, IDS(on, 0));
-            spv_code(e, OP_BRANCH_IF, IDS(go, more, on));
-            spv_label(e, on);
-            spv_code(e, OP_BRANCH, IDS(end));
-            spv_label(e, more);
-        }
         const u32 was = spv_value(e, OP_LOAD, u, IDS(e->turns));
         const u32 now = spv_value(e, OP_I_ADD, u, IDS(was, spv_uint(e, 1)));
         spv_code(e, OP_STORE, IDS(e->turns, now));
-        go = spv_value(e, OP_U_LESS, truth, IDS(now, spv_uint(e, SPV_TURNS)));
+        const u32 within = spv_value(e, OP_U_LESS, truth, IDS(now, spv_uint(e, SPV_TURNS)));
+        go               = go ? spv_value(e, OP_LOGICAL_AND, truth, IDS(go, within)) : within;
     }
     if (go)
         spv_code(e, OP_BRANCH_IF, IDS(go, body, end));

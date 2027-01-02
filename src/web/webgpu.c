@@ -95,7 +95,11 @@ WgShare* wg_share_of(Web* w) {
     if (w->gpu_losses >= LOSSES_MAX || w->dead)
         return NULL;
     const bool room = atomic_fetch_add(&g_processes, 1) < PROCESSES_MAX;
-    Gpu* gpu        = room ? gpu_open() : NULL;
+    Gpu* gpu        = room ? gpu_open_webgpu() : NULL;
+    if (gpu && !gpu_wait(gpu, 1)) {
+        gpu_close(gpu);
+        gpu = NULL;
+    }
     if (!gpu) {
         atomic_fetch_sub(&g_processes, 1);
         return NULL;
@@ -741,6 +745,15 @@ typedef struct WgLimits {
 } WgLimits;
 
 /**
+ * Return the most there is of a limit here.
+ * @param i (int)
+ * @return (u64)
+ */
+static u64 most_of(int i) {
+    return i == WGL_STORAGE_SIZE ? gpu_kind()->most_storage : limits[i].best;
+}
+
+/**
  * Make the object that says the limits.
  * @param w (Web*)
  * @param from (const u64*) NULL: the best there are
@@ -749,7 +762,7 @@ typedef struct WgLimits {
 static JSValue limits_new(Web* w, const u64* from) {
     WgLimits* l = web_obj_new(w, WI_GPUSupportedLimits, sizeof *l);
     for (int i = 0; i < WGL_COUNT; i++)
-        l->limit[i] = from ? from[i] : limits[i].best;
+        l->limit[i] = from ? from[i] : most_of(i);
     return l->o.self;
 }
 
@@ -913,9 +926,9 @@ WEB_GET(GPU, wgslLanguageFeatures) {
     return f->o.self;
 }
 
-WEB_GET(GPUAdapterInfo, vendor) { return web_str(w->w, S("apple")); }
+WEB_GET(GPUAdapterInfo, vendor) { return web_str(w->w, str_c(gpu_kind()->vendor)); }
 
-WEB_GET(GPUAdapterInfo, architecture) { return web_str(w->w, S("metal-3")); }
+WEB_GET(GPUAdapterInfo, architecture) { return web_str(w->w, str_c(gpu_kind()->architecture)); }
 
 WEB_GET(GPUAdapterInfo, device) { return web_str(w->w, S("")); }
 
@@ -937,9 +950,16 @@ typedef struct WgAdapter {
  * @return (u64)
  */
 static u64 all_features(void) {
-    u64 all = 0;
+    const GpuKind* k = gpu_kind();
+    u64 all          = 0;
     for (size_t i = 0; i < ARRAY_LEN(offered); i++)
         all |= 1ull << offered[i];
+    if (!k->etc2)
+        all &= ~(1ull << WE_GPUFeatureName_texture_compression_etc2);
+    if (!k->f16)
+        all &= ~(1ull << WE_GPUFeatureName_shader_f16);
+    if (!k->bgra_storage)
+        all &= ~(1ull << WE_GPUFeatureName_bgra8unorm_storage);
     return all;
 }
 
@@ -1110,8 +1130,8 @@ static bool take_limits(const WVal* asked, u64* out) {
         if (i == WGL_COUNT)
             return false;
         const bool least = i == WGL_UNIFORM_ALIGN || i == WGL_STORAGE_ALIGN;
-        if (least ? v->ul < limits[i].best || (v->ul & (v->ul - 1)) || v->ul > UINT32_MAX
-                  : v->ul > limits[i].best)
+        if (least ? v->ul < most_of(i) || (v->ul & (v->ul - 1)) || v->ul > UINT32_MAX
+                  : v->ul > most_of(i))
             return false;
         out[i] = least ? MIN(out[i], v->ul) : MAX(out[i], v->ul);
     }

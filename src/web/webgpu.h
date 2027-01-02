@@ -6,9 +6,9 @@
 
 enum {
     WG_GROUPS         = 4,
-    WG_VERTEX_BUFFERS = 8,
+    WG_VERTEX_BUFFERS = GPU_VERTEX_BUFFERS,
     WG_ATTRIBUTES     = 16,
-    WG_VERTEX_SLOT    = WGSL_SIZES_SLOT - 1,
+    WG_VERTEX_SLOT    = GPU_VERTEX_SLOT,
     WG_STAGES         = 3
 };
 

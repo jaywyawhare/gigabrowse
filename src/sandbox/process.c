@@ -6,8 +6,8 @@
 #include <string.h>
 
 const char* const sandbox_kind_names[SB_KINDS] = {
-    "decoder",       "renderer", "renderer with JIT", "network",     "media reader", "PDF reader",
-    "video decoder", "gpu",      "phone link",        "proxy script"};
+    "decoder",       "renderer", "renderer with JIT", "network",      "media reader", "PDF reader",
+    "video decoder", "gpu",      "phone link",        "proxy script", "webgpu"};
 
 const SbLimits sandbox_limits[SB_KINDS] = {
     [SB_DECODER]      = {.memory = 3ull << 30, .cpu_seconds = 60, .open_handles = 16},
@@ -17,6 +17,7 @@ const SbLimits sandbox_limits[SB_KINDS] = {
     [SB_MEDIA]        = {.memory = 1ull << 30, .open_handles = 16},
     [SB_PDF]          = {.memory = 3ull << 30, .open_handles = 64},
     [SB_GPU]          = {.memory = 6ull << 30, .open_handles = 256},
+    [SB_WEBGPU]       = {.memory = 6ull << 30, .open_handles = 256},
     [SB_VIDEO]        = {.memory = 3ull << 30, .open_handles = 16},
     [SB_PHONE]        = {.memory = 256ull << 20, .open_handles = 16},
     [SB_PAC]          = {.memory = 512ull << 20, .open_handles = 16},
@@ -105,6 +106,7 @@ static bool find_program(SbKind kind, char* out, size_t cap) {
     }
     const char* suffix = kind == SB_RENDERER_JIT ? "-jit"
                          : kind == SB_GPU        ? "-gpu"
+                         : kind == SB_WEBGPU     ? "-gpu"
                          : kind == SB_NETWORK    ? "-net"
                          : kind == SB_PHONE      ? "-net"
                                                  : "";

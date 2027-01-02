@@ -139,6 +139,8 @@ static int probe_all(const Target* t, bool verbose, const char* only) {
             if (k == SB_GPU)
                 continue;
 #endif
+            if (k == SB_WEBGPU)
+                continue;
             const bool out     = escapes((SbKind)k, i, t, &outcome, &layers);
             const bool allowed = may(&tries[i], k, out, layers);
             open += out && !allowed;

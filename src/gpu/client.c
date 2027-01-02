@@ -35,14 +35,14 @@ const IpcProtocol gpu_protocol = {
                         IPC_NUM(GpuDone, rough, 1), IPC_STR(GpuDone, say, GPU_SAY_MAX))},
     GPU_MSG_COUNT};
 
-static Gpu* (*g_open)(void);
+static Gpu* (*g_open)(bool webgpu);
 
 /**
  * Get processes in another way.
- * @param open (Gpu* (*)(void))
+ * @param open (Gpu* (*)(bool webgpu))
  * @return (void)
  */
-void gpu_open_by(Gpu* (*open)(void)) { g_open = open; }
+void gpu_open_by(Gpu* (*open)(bool webgpu)) { g_open = open; }
 
 /**
  * Return the channel to where the commands go.
@@ -86,12 +86,13 @@ Gpu* gpu_join(IpcHandle h) {
 
 /**
  * Start a process for the chip.
+ * @param webgpu (bool) for WebGPU, else for WebGL
  * @return (Gpu*)
  */
-Gpu* gpu_open(void) {
+static Gpu* start(bool webgpu) {
     if (g_open)
-        return g_open();
-    SbProcess* p = sandbox_start_ready(SB_GPU);
+        return g_open(webgpu);
+    SbProcess* p = sandbox_start_ready(webgpu ? SB_WEBGPU : SB_GPU);
     if (!p)
         return NULL;
     ipc_set_protocol(sandbox_channel(p), &gpu_protocol);
@@ -101,6 +102,18 @@ Gpu* gpu_open(void) {
     g->out.peer = IPC_NO_HANDLE;
     return g;
 }
+
+/**
+ * Start a process for the chip, to draw for WebGL.
+ * @return (Gpu*)
+ */
+Gpu* gpu_open(void) { return start(false); }
+
+/**
+ * Start a process for the chip that does what WebGPU asks.
+ * @return (Gpu*)
+ */
+Gpu* gpu_open_webgpu(void) { return start(true); }
 
 /**
  * End the process; what is done with it from now on has no effect.

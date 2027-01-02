@@ -2,13 +2,25 @@
 #define GPU_H
 #include "glsl.h"
 #include "sandbox.h"
+#include "wgsl.h"
 
 typedef struct Gpu Gpu;
 
+typedef struct GpuKind {
+    const char *vendor, *architecture;
+    bool etc2, f16, bgra_storage;
+    u64 most_storage;
+} GpuKind;
+
+const GpuKind* gpu_kind(void);
+bool gpu_shade(const WgslModule* m, const WgslEntry* e, const WgslEmitIn* in, Buf* code,
+               WgslEmitOut* out, Buf* log);
+
 Gpu* gpu_open(void);
-void gpu_open_by(Gpu* (*open)(void));
+Gpu* gpu_open_webgpu(void);
+void gpu_open_by(Gpu* (*open)(bool webgpu));
 Gpu* gpu_join(IpcHandle h);
-bool gpu_relay(IpcHandle* out);
+bool gpu_relay(IpcHandle* out, bool webgpu);
 void gpu_end(Gpu* g);
 void gpu_close(Gpu* g);
 void gpu_patient(Gpu* g);
@@ -29,6 +41,8 @@ u64 gpu_footprint(const Gpu* g);
 extern const IpcProtocol gpu_protocol;
 void gpu_before(void);
 void gpu_run(IpcChannel* c);
+void webgpu_before(void);
+void webgpu_run(IpcChannel* c);
 
 typedef enum GpuOp {
     GPU_BUFFER_NEW,

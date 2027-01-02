@@ -17,6 +17,7 @@ typedef enum SbKind {
     SB_GPU,
     SB_PHONE,
     SB_PAC,
+    SB_WEBGPU,
     SB_KINDS
 } SbKind;
 

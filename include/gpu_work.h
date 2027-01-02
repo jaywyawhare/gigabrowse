@@ -30,11 +30,14 @@ typedef struct GpuBlend {
     u8 op[2], from[2], to[2];
 } GpuBlend;
 
+enum { GPU_VERTEX_BUFFERS = 8, GPU_VERTEX_SLOT = 29 };
+
 typedef struct GpuPipeline {
     GpuHead h;
     u32 id;
     u32 bytes[2];
     u32 workgroup[3];
+    u32 ndesc[2], nattribs;
     GpuBlend color[GPU_TARGETS];
     u32 depth, stencil;
     u8 samples, coverage;

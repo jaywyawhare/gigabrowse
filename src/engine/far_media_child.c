@@ -821,12 +821,13 @@ static void* listen_to(void* ud) {
 /**
  * Get a way to something from the browser.
  * @param what (MediaMessage) MM_GPU or MM_CALLS
+ * @param slot (u32) for MM_GPU 1: for WebGPU
  * @return (IpcHandle) or IPC_NO_HANDLE
  */
-static IpcHandle open_way(MediaMessage what) {
+static IpcHandle open_way(MediaMessage what, u32 slot) {
     pthread_mutex_lock(&far.lock);
     Remote* r = remote_new();
-    say(r, what, &(MmSlot){0});
+    say(r, what, &(MmSlot){slot});
     const IpcHandle h = wait_answer(r) ? r->chip : IPC_NO_HANDLE;
     remote_gone(r);
     pthread_mutex_unlock(&far.lock);
@@ -835,10 +836,11 @@ static IpcHandle open_way(MediaMessage what) {
 
 /**
  * Get the graphics chip, for one page; what gpu_open does here.
+ * @param webgpu (bool) for WebGPU, else for WebGL
  * @return (Gpu*)
  */
-static Gpu* open_chip(void) {
-    const IpcHandle h = open_way(MM_GPU);
+static Gpu* open_chip(bool webgpu) {
+    const IpcHandle h = open_way(MM_GPU, webgpu);
     return h == IPC_NO_HANDLE ? NULL : gpu_join(h);
 }
 
@@ -846,7 +848,7 @@ static Gpu* open_chip(void) {
  * Get the sockets of calls, once the user has allowed them.
  * @return (IpcHandle)
  */
-static IpcHandle open_calls(void) { return open_way(MM_CALLS); }
+static IpcHandle open_calls(void) { return open_way(MM_CALLS, 0); }
 
 /**
  * MediaPlatform.encodes: what the browser said it can code.

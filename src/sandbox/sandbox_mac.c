@@ -195,6 +195,7 @@ static const char* const kind_rules[SB_KINDS][4] = {
     [SB_MEDIA]        = {rules_end, rules_calls},
     [SB_PDF]          = {rules_end, rules_calls, rules_threads},
     [SB_GPU]          = {rules_refuse, rules_calls, rules_threads, rules_gpu},
+    [SB_WEBGPU]       = {rules_refuse, rules_calls, rules_threads, rules_gpu},
     [SB_VIDEO]        = {rules_end, rules_calls},
     [SB_PHONE]        = {rules_end, rules_calls},
     [SB_PAC]          = {rules_end, rules_calls, rules_threads},
