@@ -32,6 +32,9 @@ static const CRule rules[] = {
       D(outline_offset, PX(2))),
 };
 
+static const u32 RECORDED =
+    PERM_BIT(PERM_CAMERA) | PERM_BIT(PERM_MICROPHONE) | PERM_BIT(PERM_SCREEN);
+
 /**
  * Return a space that can be locked.
  * @param i (int)
@@ -158,8 +161,8 @@ int locks_next(Win* w, int i) {
 }
 
 /**
- * Stop the videos of a space that is shut: nobody can see them, and those in the small window
- * would still show.
+ * Stop what a space that is shut shows, plays and records: nobody can see who is listening, and
+ * videos in the small window would still show.
  * @param i (int)
  * @return (void)
  */
@@ -169,9 +172,10 @@ static void hush(int i) {
         for (size_t j = 0; j < w->tabs.n; j++) {
             Tab* t = w->tabs.p[j];
             AvInfo in;
-            if (t->permits && t->permits->recording)
-                continue;
-            for (int left = 8; left > 0 && tab_shut(t) && playing_in(t, &in) && in.video; left--) {
+            const u32 records = t->permits ? t->permits->recording & RECORDED : 0;
+            if (records && tab_shut(t) && t->page)
+                PG(page_stop_capture(tab_web_page(t), records));
+            for (int left = 8; left > 0 && tab_shut(t) && playing_in(t, &in); left--) {
                 if (in.pip)
                     player_do(t, NULL, AV_PIP, 0);
                 if (in.paused)

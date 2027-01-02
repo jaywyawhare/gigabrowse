@@ -213,6 +213,39 @@ static void shuts(Win* w) {
 }
 
 /**
+ * Test that a space that shuts also stops what only sounds, and what records.
+ * @param w (Win*)
+ * @return (void)
+ */
+static void hushes(Win* w) {
+    Tab* heard = site(w, SECRET "-radio");
+    Tab* call  = site(w, SECRET "-call");
+    AvInfo* av = fake_media(heard->page);
+    *av        = (AvInfo){.audio = true, .volume = 1};
+    const PageHost* h = fake_host(heard->page);
+    h->media(h->ud);
+    h = fake_host(call->page);
+    h->capture(h->ud, PERM_BIT(PERM_CAMERA) | PERM_BIT(PERM_MICROPHONE));
+    const int stops = fake_permits.stops;
+    settle(w);
+    CHECK(!av->paused && fake_permits.stops == stops);
+    win_command(w, CMD_LOCK_SPACE);
+    settle(w);
+    CHECK(space_shut(1) && av->paused);
+    CHECK(fake_permits.stops > stops &&
+          fake_permits.stopped == (PERM_BIT(PERM_CAMERA) | PERM_BIT(PERM_MICROPHONE)));
+    const CaptureWish film = {.what = PERM_CAMERA};
+    CHECK(!h->record(call, &film));
+    h->capture(h->ud, 0);
+    win_command(w, CMD_LOCK_SPACE);
+    settle(w);
+    CHECK(!space_shut(1));
+    win_close_tab(w, tabs_find(w, call));
+    win_close_tab(w, tabs_find(w, heard));
+    settle(w);
+}
+
+/**
  * Test that a space shuts when it was not used for long enough, and stays open while it is.
  * @param w (Win*)
  * @return (void)
@@ -695,6 +728,7 @@ int main(void) {
     win_resize(w, 1200, 800, 2);
     make(w);
     shuts(w);
+    hushes(w);
     waits(w);
     refuses(w);
     bar_over(w);

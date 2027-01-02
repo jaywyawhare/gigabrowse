@@ -1173,7 +1173,7 @@ static void h_capture(void* ud, u32 what) {
  */
 static struct LiveSource* h_record(void* ud, const CaptureWish* wish) {
     Tab* t = ud;
-    if (permit_now(t, wish->what) != PERM_ALLOW)
+    if (tab_shut(t) || permit_now(t, wish->what) != PERM_ALLOW)
         return NULL;
     if (wish->what == PERM_SCREEN)
         permits_of(t)->now[PERM_SCREEN] = 1 + PERM_ASK;
