@@ -143,6 +143,13 @@ static const Route routes[] = {
      "--><meta charset=windows-1251><p id=p>\xcf\xf0\xe8</p>",
      0, 0, NULL, 0},
     {"/cp", "text/html; charset=windows-1251", "<p id=p>\xcf\xf0\xe8</p>", 0, 0, NULL, 9},
+    {"/sheet-charsets", "text/html; charset=windows-1251",
+     "<link rel=stylesheet href=/by-rule.css><style>@import '/by-page.css';</style>"
+     "<body><div id=\xcf>a</div><div id=\xf0>b</div>"
+     "<script>log(width('\xcf') + ' ' + width('\xf0'))</script>",
+     0, 0, NULL, 0},
+    {"/by-rule.css", "text/css", "@charset \"utf-8\"; #\xd0\x9f { width: 11px }", 0, 0, NULL, 0},
+    {"/by-page.css", "text/css", "#\xf0 { width: 12px }", 0, 0, NULL, 0},
     {"/refresh", "text/html",
      "<meta http-equiv=refresh content='0; URL=/b'><script>log('R')</script>", 0, 0, NULL, 0},
     {"/text", "text/plain", "a <b> &amp; c", 0, 0, NULL, 0},
@@ -632,6 +639,8 @@ static void t_kinds(void) {
     go(p, "/cp");
     CHECK_STR(ev(p, "get('p', 'text')"), S("При"));
     fake_log.n = 0;
+    go(p, "/sheet-charsets");
+    LOGGED("11 12");
     go(p, "/refresh");
     LOGGED("R B");
     go(p, "/text");

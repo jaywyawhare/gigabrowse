@@ -18,6 +18,7 @@ struct SheetX {
     Import* imports;
     Str url;
     int* blocks;
+    const char* enc;
     bool link, dirty, loading, failed, no_event;
     bool asks;
     bool by_world;
@@ -145,24 +146,26 @@ static void settle(SheetX* x) {
 static void load_imports(SheetX* x, Sheet* s, int depth);
 
 /**
- * Name the encoding of a style sheet: as HTTP says, else its @charset rule, else the fallback.
+ * Pick a sheet's encoding: the response's, else its @charset rule, else that of what asked for it.
  * @param q (const Req*)
- * @param fallback (const char*)
+ * @param env (const char*)
  * @return (const char*)
  */
-static const char* sheet_enc(const Req* q, const char* fallback) {
-    const char* enc = enc_of_type(q->type);
-    Str body        = buf_str(&q->body);
-    if (!enc && str_starts(body, S("@charset \""))) {
-        size_t end = 10;
-        while (end < body.n && end < 64 && body.p[end] != '"')
-            end++;
-        if (str_starts(str_sub(body, end, body.n), S("\";")))
-            enc = enc_for_label(str_sub(body, 10, end));
-        if (enc && str_starts(str_c(enc), S("UTF-16")))
-            enc = "UTF-8";
-    }
-    return enc ? enc : fallback;
+static const char* sheet_encoding(const Req* q, const char* env) {
+    const char* enc  = enc_of_type(q->type);
+    const Str body   = buf_str(&q->body);
+    const Str opener = S("@charset \"");
+    if (enc || !str_starts(body, opener))
+        return enc ? enc : env;
+    size_t end = opener.n;
+    while (end < body.n && end < 1024 && body.p[end] != '"')
+        end++;
+    if (end + 1 >= body.n || body.p[end] != '"' || body.p[end + 1] != ';')
+        return env;
+    enc = enc_for_label(str_sub(body, opener.n, end));
+    if (!enc)
+        return env;
+    return str_starts(str_c(enc), S("UTF-16")) ? "UTF-8" : enc;
 }
 
 /**
@@ -182,7 +185,7 @@ static void import_done(Req* q, const char* err) {
         }
     if (req_ok(q, err) && live(x->v) && css_type(q->type)) {
         Buf b = {0};
-        decode_text(buf_str(&q->body), sheet_enc(q, "UTF-8"), &b);
+        decode_text(buf_str(&q->body), sheet_encoding(q, x->enc ? x->enc : x->v->enc), &b);
         Sheet* s =
             sheet_parse_q(buf_str(&b), q->url, ORIGIN_AUTHOR, x->v->doc->quirks == QUIRKS_YES);
         buf_free(&b);
@@ -322,7 +325,8 @@ static void link_done(Req* q, const char* err) {
     if (ok) {
         Buf b            = {0};
         const char* hint = enc_for_label(el_get(x->el, A_charset));
-        decode_text(buf_str(&q->body), sheet_enc(q, hint ? hint : x->v->enc), &b);
+        x->enc           = sheet_encoding(q, hint ? hint : x->v->enc);
+        decode_text(buf_str(&q->body), x->enc, &b);
         take(x, buf_str(&b), q->url);
         sheet_set_foreign(x->sheet, q->opaque);
         sheet_set_href(x->sheet, x->url);
