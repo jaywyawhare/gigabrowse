@@ -597,6 +597,24 @@ static void on_frame(Far* f) {
 }
 
 /**
+ * Return a link or picture that a renderer names, unless it is of this computer or a page of ours,
+ * which its menu is not to open or save.
+ * @param f (const Far*)
+ * @param url (Str)
+ * @return (Str)
+ */
+static Str menu_address(const Far* f, Str url) {
+    Url u;
+    if (!url_parse(url, NULL, &u))
+        return S("");
+    const bool ours = (str_eq(u.scheme, S("file")) && !str_eq(f->pr->who.site, S("file://"))) ||
+                      (str_eq(u.scheme, S("about")) && !str_eq(u.path, S("blank"))) ||
+                      str_eq(u.scheme, S("view-source"));
+    url_free(&u);
+    return ours ? S("") : url;
+}
+
+/**
  * Show the menu for what was clicked.
  * @param f (Far*)
  * @param m (const FmContext*)
@@ -610,8 +628,8 @@ static void on_context(Far* f, const FmContext* m) {
     far_host(f)->context_menu(far_host(f)->ud,
                               &(ContextInfo){.x          = x,
                                              .y          = y,
-                                             .link       = m->link,
-                                             .image      = m->image,
+                                             .link       = menu_address(f, m->link),
+                                             .image      = menu_address(f, m->image),
                                              .selection  = m->selection,
                                              .editable   = m->editable,
                                              .table      = m->table,

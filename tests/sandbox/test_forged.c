@@ -274,6 +274,7 @@ static void test_forged(void) {
     CHECK(cursor <= CUR_ZOOM_OUT);
     with("click", true);
     CHECK(opened > 0 && opened <= 20);
+    CHECK(!menu_link[0] && !menu_image[0]);
     CHECK(launched == 1);
 }
 
