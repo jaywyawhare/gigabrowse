@@ -1316,7 +1316,7 @@ static bool ty_url(PS* p, int string_ok, const Val** out) {
     UrlVal* u = arena_new(p->a, UrlVal);
     u->raw    = raw;
     u->mods   = mods;
-    u->abs    = raw.n && raw.p[0] == '#' ? raw : css_url_join(p->base_url, raw, p->a);
+    u->abs    = !raw.n || raw.p[0] == '#' ? raw : css_url_join(p->base_url, raw, p->a);
     Val* v    = val_new(p->a, VT_URL);
     v->url    = u;
     *out      = v;

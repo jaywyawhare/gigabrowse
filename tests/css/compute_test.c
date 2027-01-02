@@ -114,6 +114,7 @@ static const char* const rows[][3] = {
     {"vertical-align", "middle", "middle"},
     {"box-shadow", "inset 0 0 1em 2px red", "rgb(255, 0, 0) 0px 0px 20px 2px inset"},
     {"background-image", "url(a.png)", "url(\"http://h.test/a.png\")"},
+    {"background-image", "url(\"\")", "url(\"\")"},
     {"background-image", "linear-gradient(to right, red, blue 50%)",
      "linear-gradient(to right, rgb(255, 0, 0), rgb(0, 0, 255) 50%)"},
     {"background-position", "right 1em bottom 10%", "calc(100% - 20px) 90%"},

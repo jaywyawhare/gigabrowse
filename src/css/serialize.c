@@ -180,7 +180,7 @@ static void put_name(Buf* b, Atom a) { css_put_ident(b, atom_str(a)); }
  */
 static void put_image(Buf* b, const CssImage* im) {
     if (im->kind != IMG_URL) {
-        put(b, "none");
+        put(b, im->kind == IMG_NONE && im->url.p ? "url(\"\")" : "none");
         return;
     }
     put(b, "url(");
