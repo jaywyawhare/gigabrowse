@@ -323,7 +323,8 @@ WEB_GET(HTMLBaseElement, href) {
     Str v    = el_get(ELEM, A_href);
     Url base = {0}, u = {0};
     Document* d = NODE->doc;
-    Str fb      = web_doc(d)->base_known ? web_doc(d)->fallback_base : d->url;
+    Str kept    = web_doc(d)->fallback_base;
+    Str fb      = kept.n ? kept : d->url;
     bool have   = url_parse(fb, NULL, &base);
     if (url_parse(v, have ? &base : NULL, &u)) {
         buf_puts(&b, u.href);

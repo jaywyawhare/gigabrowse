@@ -19,6 +19,12 @@ int main(void) {
         "eq(s.getItem('p'), 'own', 'does not reach a hidden item'); delete Storage.prototype.p;\n"
         "eq(Object.keys(s).join(), '9,p,x', 'keys'); s.clear(); eq(s.length, 0, 'clear'); "
         "done();</script>");
+    wt_run("href of a base element",
+           "<head><base href=sub/><body><script>\n"
+           "const b = document.querySelector('base'); eq(document.baseURI, b.href, 'same as "
+           "baseURI'); eq(b.href, new URL('sub/', location.href).href, 'resolved');\n"
+           "b.removeAttribute('href'); ok(b.href.startsWith('http://example.test/dir/page.html'), 'the document without one'); "
+           "done();</script>");
     wt_run("prototypes of the global",
            "<body><i id=named></i><script>\n"
            "for (let o = window; o; o = Object.getPrototypeOf(o)) eq(Reflect.setPrototypeOf(o, "
