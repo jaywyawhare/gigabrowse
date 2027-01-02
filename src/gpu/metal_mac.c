@@ -192,6 +192,12 @@ void chip_end_encoder(Chip* c) {
         ASK(void, e, "endEncoding");
         ASK(void, e, "release");
     }
+    if (c->render && c->wipe) {
+        id w = SEND(id, (id), c->commands, "renderCommandEncoderWithDescriptor:", c->wipe);
+        ASK(void, w, "endEncoding");
+        ASK(void, c->wipe, "release");
+        c->wipe = NULL;
+    }
     c->render = c->blit = c->compute = NULL;
     c->pass_pipeline                 = NULL;
     c->last_pipeline = c->last_depth = NULL;

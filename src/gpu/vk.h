@@ -66,6 +66,11 @@ enum {
     VC_DYNAMIC_BLEND             = 4,
     VC_DYNAMIC_STENCIL_REFERENCE = 8,
     VC_FORMAT_SAMPLED            = 0x1,
+    VC_FORMAT_STORAGE            = 0x2,
+    VC_FORMAT_COLOR              = 0x80,
+    VC_FORMAT_BLEND              = 0x100,
+    VC_FORMAT_BLIT_SRC           = 0x400,
+    VC_FORMAT_BLIT_DST           = 0x800,
     VC_FORMAT_VERTEX             = 0x40,
     VC_FORMAT_DEPTH              = 0x200,
     VC_POOL_EXHAUSTED            = -1000069000,
@@ -216,6 +221,12 @@ typedef struct VcPhysicalDeviceFeatures {
         sparseResidency4Samples, sparseResidency8Samples, sparseResidency16Samples,
         sparseResidencyAliased, variableMultisampleRate, inheritedQueries;
 } VcPhysicalDeviceFeatures;
+
+typedef struct VcImageFormatProperties {
+    u32 maxExtent[3], maxMipLevels, maxArrayLayers;
+    VcFlags sampleCounts;
+    u64 maxResourceSize;
+} VcImageFormatProperties;
 
 typedef struct VcFormatProperties {
     VcFlags linearTilingFeatures, optimalTilingFeatures, bufferFeatures;
@@ -735,6 +746,8 @@ typedef struct VcQueryPoolCreateInfo {
 
 #define VC_CALLS(F)                                                                                \
     F(void, GetPhysicalDeviceFormatProperties, (VcPhysicalDevice, u32, VcFormatProperties*))       \
+    F(VcResult, GetPhysicalDeviceImageFormatProperties,                                            \
+      (VcPhysicalDevice, u32, u32, u32, VcFlags, VcFlags, VcImageFormatProperties*))               \
     F(void, GetPhysicalDeviceProperties, (VcPhysicalDevice, VcPhysicalDeviceProperties*))          \
     F(void, GetPhysicalDeviceFeatures2, (VcPhysicalDevice, VcFeatures2*))                          \
     F(void, GetPhysicalDeviceQueueFamilyProperties,                                                \

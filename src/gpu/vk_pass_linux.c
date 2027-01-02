@@ -42,6 +42,23 @@ static VcHandle new_set(Chip* c, VcHandle layout) {
 }
 
 /**
+ * Tell whether a part of a buffer can be bound as a program declares it.
+ * @param c (const Chip*)
+ * @param uniform (bool)
+ * @param b (const VkBound*)
+ * @param size (u64) of the buffer
+ * @return (bool)
+ */
+static bool bound_range(const Chip* c, bool uniform, const VkBound* b, u64 size) {
+    const VcPhysicalDeviceLimits* l = &c->limits;
+    const u64 align =
+        uniform ? l->minUniformBufferOffsetAlignment : l->minStorageBufferOffsetAlignment;
+    const u64 most = uniform ? l->maxUniformBufferRange : l->maxStorageBufferRange;
+    return b->size && b->size <= most && b->at % align == 0 && b->at <= size &&
+           b->size <= size - b->at;
+}
+
+/**
  * Fill in what one binding of a set points to, from what was bound last.
  * @param c (Chip*)
  * @param d (WgslDesc)
@@ -64,13 +81,13 @@ static bool bound_to(Chip* c, WgslDesc d, VcDescriptorBufferInfo* buffer,
     const VkBound* b = &c->bound[stage][kind][slot];
     if (kind == GPU_BIND_BUFFER) {
         const VkThing* t = vk_thing(c, b->id, VK_BUFFER);
-        if (!t || !b->size)
+        if (!t || !bound_range(c, d.kind == WGSL_DESC_UNIFORM, b, t->mem.size))
             return false;
         *buffer = (VcDescriptorBufferInfo){t->mem.buffer, b->at, b->size};
         return true;
     }
     const VkThing* t = vk_thing(c, b->id, kind == GPU_BIND_TEXTURE ? VK_VIEW : VK_SAMPLER);
-    if (!t)
+    if (!t || (d.kind == WGSL_DESC_IMAGE && !t->storage))
         return false;
     *image =
         (VcDescriptorImageInfo){.sampler     = t->sampler,
@@ -135,20 +152,20 @@ static VkSlice check_numbers(Chip* c, u32 from, u64 at, u32 n, u32 most, u32 eac
     }
     const VkSlice to     = vk_stream(c, CHECK_BYTES);
     const VkSlice params = vk_stream(c, 24);
-    if (!c->tally.p) {
-        c->tally = vk_stream(c, 4);
-        if (c->tally.p)
-            memset(c->tally.p, 0, 4);
-    }
-    const VcHandle set = new_set(c, c->checker->set_layout);
-    if (!to.p || !params.p || !c->tally.p || !set)
+    if (!c->tally.p && !vk_mem_new(c, &c->tally, 4))
         return (VkSlice){0};
-    const u32 p[6] = {n, most, (u32)c->most_draw, (u32)c->most_submit, each, (u32)(at / 4)};
+    const VcHandle set = new_set(c, c->checker->set_layout);
+    if (!to.p || !params.p || !set)
+        return (VkSlice){0};
+    const u64 base  = at & ~(u64)255;
+    const u64 range = MIN(((b->mem.size + 3) & ~(u64)3) - base, c->limits.maxStorageBufferRange);
+    const u32 p[6]  = {
+        n, most, (u32)c->most_draw, (u32)c->most_submit, each, (u32)((at - base) / 4)};
     memcpy(params.p, p, sizeof p);
-    const VcDescriptorBufferInfo all[] = {{b->mem.buffer, 0, (b->mem.size + 3) & ~(u64)3},
+    const VcDescriptorBufferInfo all[] = {{b->mem.buffer, base, range},
                                           {to.buffer, to.at, CHECK_BYTES},
                                           {params.buffer, params.at, sizeof p},
-                                          {c->tally.buffer, c->tally.at, 4}};
+                                          {c->tally.buffer, 0, 4}};
     VcWriteDescriptorSet writes[4];
     for (u32 i = 0; i < 4; i++)
         writes[i] = (VcWriteDescriptorSet){.sType           = VC_S_WRITE_SET,
@@ -175,13 +192,14 @@ static VkSlice check_numbers(Chip* c, u32 from, u64 at, u32 n, u32 most, u32 eac
 static void check_ahead(Chip* c) {
     c->checked.n    = 0;
     c->next_checked = 0;
-    for (const u8* p = c->ahead; c->ahead_end - p >= (ptrdiff_t)sizeof(GpuHead) && !c->lost;) {
-        const GpuHead* h = (const GpuHead*)(const void*)p;
-        if (h->op == GPU_END || h->bytes < sizeof *h || h->bytes > (size_t)(c->ahead_end - p))
+    const u64 bytes = (u64)(c->ahead_end - c->ahead);
+    for (u64 at = 0; at + sizeof(GpuHead) <= bytes && !c->lost;) {
+        const GpuHead* h = gpu_next(c->ahead, bytes, at, true);
+        if (!h || h->op == GPU_END)
             break;
-        const GpuShapes* g = (const GpuShapes*)(const void*)p;
-        p += h->bytes;
-        if (h->op != GPU_SHAPES || h->fixed != sizeof *g || !g->indirect)
+        const GpuShapes* g = (const GpuShapes*)(const void*)h;
+        at += h->bytes;
+        if (h->op != GPU_SHAPES || !g->indirect)
             continue;
         const VkThing* i = g->index_bytes ? vk_thing(c, g->index_buffer, VK_BUFFER) : NULL;
         if (g->index_bytes && (!i || g->index_at > i->mem.size)) {
@@ -194,19 +212,25 @@ static void check_ahead(Chip* c) {
     }
 }
 
+typedef struct Drawn {
+    const VkThing* view;
+    const VkFormat* format;
+    u32 w, h, samples;
+} Drawn;
+
 /**
  * Make the view that a pass draws into: one level and one layer or plane.
  * @param c (Chip*)
  * @param id (u32) a view of the texture
  * @param plane (u32)
- * @param size (u32*) gets the width and height
+ * @param d (Drawn*) gets what it is a view of
  * @return (VcHandle) 0: there is none
  */
-static VcHandle attachment(Chip* c, u32 id, u32 plane, u32* size) {
+static VcHandle attachment(Chip* c, u32 id, u32 plane, Drawn* d) {
     const VkThing* v  = vk_thing(c, id, VK_VIEW);
     const VkThing* t  = v ? vk_thing(c, v->v.texture, VK_TEXTURE) : NULL;
     const VkFormat* f = v ? vk_format(v->v.format) : NULL;
-    if (!t || !t->image || !f || !t->t.renderable) {
+    if (!t || !t->image || !f || !t->t.renderable || t->t.line) {
         vk_damaged(c, "a pass into nothing");
         return 0;
     }
@@ -214,18 +238,64 @@ static VcHandle attachment(Chip* c, u32 id, u32 plane, u32* size) {
     const u32 level   = v->v.level;
     const u32 layer   = deep ? plane : v->v.layer;
     const u32 aspects = vk_aspects(f);
-    if (deep && plane >= MAX(t->t.d >> level, 1)) {
+    if (plane >= (deep ? MAX(t->t.d >> level, 1) : 1)) {
         vk_damaged(c, "a plane that is not there");
         return 0;
     }
-    size[0]    = MAX(t->t.w >> level, 1);
-    size[1]    = MAX(t->t.h_ >> level, 1);
+    *d         = (Drawn){.view    = v,
+                         .format  = f,
+                         .w       = MAX(t->t.w >> level, 1),
+                         .h       = MAX(t->t.h_ >> level, 1),
+                         .samples = MAX(t->t.samples, 1)};
     VkTemp own = {0};
     own.view = vk_image_view(c, t, f->format, 1, (VcSubresourceRange){aspects, level, 1, layer, 1},
                              aspects == VC_ASPECT_COLOR ? VC_IMAGE_COLOR : VC_IMAGE_DEPTH);
     if (own.view)
         vec_push(&c->temps, own);
     return own.view;
+}
+
+/**
+ * Note that what a pass drew into an attachment is to be zero after it.
+ * @param p (VkPass*)
+ * @param place (u32) a color, GPU_TARGETS the depth, one more the stencil
+ * @param a (const VcRenderingAttachmentInfo*)
+ * @return (void)
+ */
+static void discards(VkPass* p, u32 place, const VcRenderingAttachmentInfo* a) {
+    p->wipe[place] = (VcRenderingAttachmentInfo){.sType       = VC_S_RENDERING_ATTACHMENT,
+                                                 .imageView   = a->imageView,
+                                                 .imageLayout = VC_LAYOUT_GENERAL,
+                                                 .loadOp      = VC_LOAD_CLEAR,
+                                                 .storeOp     = VC_STORE_STORE};
+}
+
+/**
+ * Make what a pass discarded zero, by a pass that only clears it.
+ * @param c (Chip*)
+ * @return (void)
+ */
+static void wipe(Chip* c) {
+    VkPass* p = &c->pass;
+    bool any  = false;
+    for (u32 i = 0; i < GPU_TARGETS + 2; i++) {
+        any |= p->wipe[i].imageView != 0;
+        p->wipe[i].sType = VC_S_RENDERING_ATTACHMENT;
+    }
+    if (!any)
+        return;
+    const VcRenderingInfo info = {
+        .sType                = VC_S_RENDERING,
+        .renderArea           = {{0, 0}, {p->w, p->h}},
+        .layerCount           = 1,
+        .colorAttachmentCount = p->ncolors,
+        .pColorAttachments    = p->wipe,
+        .pDepthAttachment     = p->wipe[GPU_TARGETS].imageView ? &p->wipe[GPU_TARGETS] : NULL,
+        .pStencilAttachment =
+            p->wipe[GPU_TARGETS + 1].imageView ? &p->wipe[GPU_TARGETS + 1] : NULL};
+    vk_barrier(c);
+    vc.CmdBeginRendering(c->commands, &info);
+    vc.CmdEndRendering(c->commands);
 }
 
 /**
@@ -238,9 +308,9 @@ static VcClearValue clear_color(VkValue value, const f64* from) {
     VcClearValue v;
     for (int i = 0; i < 4; i++) {
         if (value == VK_UINTS)
-            v.uint32[i] = (u32)CLAMP(from[i], 0, 4294967295.0);
+            v.uint32[i] = from[i] > 0 ? (u32)MIN(from[i], 4294967295.0) : 0;
         else if (value == VK_SINTS)
-            v.int32[i] = (i32)CLAMP(from[i], -2147483648.0, 2147483647.0);
+            v.int32[i] = from[i] == from[i] ? (i32)CLAMP(from[i], -2147483648.0, 2147483647.0) : 0;
         else
             v.float32[i] = (f32)from[i];
     }
@@ -251,41 +321,158 @@ static VcClearValue clear_color(VkValue value, const f64* from) {
  * Fill in one attachment of a pass.
  * @param c (Chip*)
  * @param t (const GpuPassTarget*)
+ * @param aspect (u32) that its format has to have
  * @param a (VcRenderingAttachmentInfo*)
- * @param size (u32*) gets the width and height
+ * @param d (Drawn*) gets what is drawn into
  * @return (bool)
  */
-static bool attach(Chip* c, const GpuPassTarget* t, VcRenderingAttachmentInfo* a, u32* size) {
-    u32 other[2];
+static bool attach(Chip* c, const GpuPassTarget* t, u32 aspect, VcRenderingAttachmentInfo* a,
+                   Drawn* d) {
     *a = (VcRenderingAttachmentInfo){.sType       = VC_S_RENDERING_ATTACHMENT,
-                                     .imageView   = attachment(c, t->view, t->plane, size),
+                                     .imageView   = attachment(c, t->view, t->plane, d),
                                      .imageLayout = VC_LAYOUT_GENERAL,
                                      .loadOp      = t->load ? VC_LOAD_LOAD : VC_LOAD_CLEAR,
                                      .storeOp     = VC_STORE_STORE};
-    if (t->resolve) {
-        a->resolveMode        = VC_RESOLVE_AVERAGE;
-        a->resolveImageView   = attachment(c, t->resolve, 0, other);
-        a->resolveImageLayout = VC_LAYOUT_GENERAL;
+    if (!a->imageView || !(vk_aspects(d->format) & aspect)) {
+        vk_damaged(c, "a pass into what it cannot draw into");
+        return false;
     }
-    return a->imageView && (!t->resolve || a->resolveImageView);
+    if (!t->resolve)
+        return true;
+    Drawn other;
+    a->resolveMode        = VC_RESOLVE_AVERAGE;
+    a->resolveImageView   = attachment(c, t->resolve, 0, &other);
+    a->resolveImageLayout = VC_LAYOUT_GENERAL;
+    const bool fits       = a->resolveImageView && aspect == VC_ASPECT_COLOR &&
+                            d->format->value == VK_FLOATS && d->samples > 1 && other.samples == 1 &&
+                            other.format->format == d->format->format && other.w == d->w &&
+                            other.h == d->h;
+    if (!fits)
+        vk_damaged(c, "samples that cannot be resolved");
+    return fits;
 }
 
 /**
+ * Take the size and samples of an attachment; all of a pass have the same.
+ * @param c (Chip*)
+ * @param d (const Drawn*)
+ * @return (bool)
+ */
+static bool same_shape(Chip* c, const Drawn* d) {
+    VkPass* p = &c->pass;
+    if (!p->w) {
+        p->w       = d->w;
+        p->h       = d->h;
+        p->samples = d->samples;
+    }
+    if (p->w == d->w && p->h == d->h && p->samples == d->samples)
+        return true;
+    vk_damaged(c, "attachments of different shapes");
+    return false;
+}
+
+/**
+ * Fill in the colors of a pass.
+ * @param c (Chip*)
+ * @param g (const GpuPass*)
+ * @param color (VcRenderingAttachmentInfo*) GPU_TARGETS of them
+ * @param n (u32*) gets how many there are
+ * @return (bool)
+ */
+static bool colors(Chip* c, const GpuPass* g, VcRenderingAttachmentInfo* color, u32* n) {
+    for (u32 i = 0; i < GPU_TARGETS; i++) {
+        color[i] = (VcRenderingAttachmentInfo){.sType = VC_S_RENDERING_ATTACHMENT};
+        Drawn d;
+        if (!g->color[i].view)
+            continue;
+        if (!attach(c, &g->color[i], VC_ASPECT_COLOR, &color[i], &d) || !same_shape(c, &d))
+            return false;
+        color[i].clearValue = clear_color((VkValue)d.format->value, g->color[i].clear);
+        c->pass.colors[i]   = d.format->format;
+        *n                  = i + 1;
+        if (!g->color[i].store)
+            discards(&c->pass, i, &color[i]);
+    }
+    return true;
+}
+
+/**
+ * Fill in the depth and the stencil of a pass, which are one image when both are there.
+ * @param c (Chip*)
+ * @param g (const GpuPass*)
+ * @param depth (VcRenderingAttachmentInfo*)
+ * @param stencil (VcRenderingAttachmentInfo*)
+ * @return (bool)
+ */
+static bool depths(Chip* c, const GpuPass* g, VcRenderingAttachmentInfo* depth,
+                   VcRenderingAttachmentInfo* stencil) {
+    Drawn d = {0}, s = {0};
+    if (g->depth.view) {
+        const f64 to = g->depth.clear[0];
+        if (g->depth.resolve || !attach(c, &g->depth, VC_ASPECT_DEPTH, depth, &d) ||
+            !same_shape(c, &d) || !(g->depth.load || (to >= 0 && to <= 1))) {
+            vk_damaged(c, "a depth that cannot be");
+            return false;
+        }
+        depth->clearValue.depthStencil.depth = g->depth.load ? 0 : (f32)to;
+        c->pass.depth                        = d.format->format;
+        if (!g->depth.store)
+            discards(&c->pass, GPU_TARGETS, depth);
+    }
+    if (!g->stencil.view)
+        return true;
+    if (g->stencil.resolve || !attach(c, &g->stencil, VC_ASPECT_STENCIL, stencil, &s) ||
+        !same_shape(c, &s) ||
+        (g->depth.view &&
+         (s.view->v.texture != d.view->v.texture || s.view->v.level != d.view->v.level ||
+          s.view->v.layer != d.view->v.layer))) {
+        vk_damaged(c, "a stencil that cannot be");
+        return false;
+    }
+    if (g->depth.view)
+        stencil->imageView = depth->imageView;
+    const f64 to                             = g->stencil.clear[0];
+    stencil->clearValue.depthStencil.stencil = to >= 0 && to <= 255 ? (u32)to : 0;
+    c->pass.stencil                          = s.format->format;
+    if (!g->stencil.store)
+        discards(&c->pass, GPU_TARGETS + 1, stencil);
+    return true;
+}
+
+/**
+ * Put a number between two others; one that is no number becomes the lower.
+ * @param x (f32)
+ * @param lo (f32)
+ * @param hi (f32)
+ * @return (f32)
+ */
+static f32 held(f32 x, f32 lo, f32 hi) { return !(x > lo) ? lo : x < hi ? x : hi; }
+
+/**
  * Write the viewport and what is drawn outside of which, upside down as the standard has it.
+ * The numbers are held to what the chip takes.
  * @param c (Chip*)
  * @param v (const f32*) x, y, width, height, near, far
  * @return (void)
  */
 static void set_viewport(Chip* c, const f32* v) {
-    VkPass* p          = &c->pass;
-    p->degenerate      = !(v[2] > 0 && v[3] > 0);
-    const VcViewport w = p->degenerate ? (VcViewport){0, 1, 1, -1, v[4], v[5]}
-                                       : (VcViewport){v[0], v[1] + v[3], v[2], -v[3], v[4], v[5]};
-    vc.CmdSetViewport(c->commands, 0, 1, &w);
+    VkPass* p           = &c->pass;
+    const f32* bounds   = c->limits.viewportBoundsRange;
+    const u32* most     = c->limits.maxViewportDimensions;
+    const f32 x         = held(v[0], bounds[0], bounds[1] - 1);
+    const f32 y         = held(v[1], bounds[0], bounds[1] - 1);
+    const f32 w         = held(v[2], 0, MIN((f32)most[0], bounds[1] - x));
+    const f32 h         = held(v[3], 0, MIN((f32)most[1], bounds[1] - y));
+    const f32 near      = held(v[4], 0, 1);
+    const f32 far       = held(v[5], 0, 1);
+    p->degenerate       = !(w > 0 && h > 0);
+    const VcViewport to = p->degenerate ? (VcViewport){0, 1, 1, -1, near, far}
+                                        : (VcViewport){x, y + h, w, -h, near, far};
+    vc.CmdSetViewport(c->commands, 0, 1, &to);
     const VcRect2D nothing = {{0, 0}, {0, 0}};
     vc.CmdSetScissor(c->commands, 0, 1, p->degenerate ? &nothing : &p->scissor);
-    p->depth_range[0] = v[4];
-    p->depth_range[1] = v[5];
+    p->depth_range[0] = near;
+    p->depth_range[1] = far;
     p->depth_dirty    = true;
 }
 
@@ -321,8 +508,7 @@ static void new_queries(Chip* c, u32 seen) {
  */
 void vk_pass_begin(Chip* c, const GpuPass* g) {
     VcRenderingAttachmentInfo color[GPU_TARGETS] = {0}, depth = {0}, stencil = {0};
-    u32 size[2] = {0}, n = 0;
-    bool ok = true;
+    u32 n = 0;
     vk_pass_end(c);
     memset(&c->pass, 0, sizeof c->pass);
     memset(c->bound, 0, sizeof c->bound);
@@ -332,28 +518,9 @@ void vk_pass_begin(Chip* c, const GpuPass* g) {
     if (g->seen)
         new_queries(c, g->seen);
     check_ahead(c);
-    for (u32 i = 0; i < GPU_TARGETS; i++) {
-        color[i] = (VcRenderingAttachmentInfo){.sType = VC_S_RENDERING_ATTACHMENT};
-        if (!g->color[i].view)
-            continue;
-        ok &= attach(c, &g->color[i], &color[i], size);
-        const VkThing* v    = vk_thing(c, g->color[i].view, VK_VIEW);
-        const VkFormat* f   = v ? vk_format(v->v.format) : NULL;
-        color[i].clearValue = clear_color(f ? (VkValue)f->value : VK_FLOATS, g->color[i].clear);
-        n                   = i + 1;
-    }
-    if (g->depth.view) {
-        ok &= attach(c, &g->depth, &depth, size);
-        depth.clearValue.depthStencil.depth = (f32)g->depth.clear[0];
-    }
-    if (g->stencil.view) {
-        ok &= attach(c, &g->stencil, &stencil, size);
-        if (g->depth.view)
-            stencil.imageView = depth.imageView;
-        stencil.clearValue.depthStencil.stencil = (u32)g->stencil.clear[0];
-    }
-    if (!ok || c->lost || !size[0])
+    if (!colors(c, g, color, &n) || !depths(c, g, &depth, &stencil) || c->lost || !c->pass.w)
         return;
+    const u32 size[2]          = {c->pass.w, c->pass.h};
     const VcRenderingInfo info = {.sType                = VC_S_RENDERING,
                                   .renderArea           = {{0, 0}, {size[0], size[1]}},
                                   .layerCount           = 1,
@@ -364,8 +531,7 @@ void vk_pass_begin(Chip* c, const GpuPass* g) {
     vk_barrier(c);
     vc.CmdBeginRendering(c->commands, &info);
     c->pass.render  = true;
-    c->pass.w       = size[0];
-    c->pass.h       = size[1];
+    c->pass.ncolors = n;
     c->pass.scissor = info.renderArea;
     set_viewport(c, (const f32[]){0, 0, (f32)size[0], (f32)size[1], 0, 1});
     static const f32 none[4] = {0};
@@ -411,6 +577,7 @@ void vk_pass_end(Chip* c) {
     if (p->render) {
         end_query(c);
         vc.CmdEndRendering(c->commands);
+        wipe(c);
     }
     const VkThing* t = p->render && p->seen ? vk_thing(c, p->seen, VK_BUFFER) : NULL;
     for (u32 i = 0; t && i < p->nqueries; i++)
@@ -509,6 +676,25 @@ void vk_bind(Chip* c, const GpuBind* b) {
 }
 
 /**
+ * Tell whether a pipeline draws into the formats and samples that the pass has.
+ * @param c (const Chip*)
+ * @param g (const GpuPipeline*)
+ * @return (bool)
+ */
+static bool draws_into(const Chip* c, const GpuPipeline* g) {
+    const VkPass* p   = &c->pass;
+    const VkFormat* d = vk_format(g->depth);
+    const VkFormat* s = vk_format(g->stencil);
+    bool ok           = MAX(g->samples, 1) == p->samples && (d ? d->format : 0) == p->depth &&
+                        (s ? s->format : 0) == p->stencil;
+    for (u32 i = 0; ok && i < GPU_TARGETS; i++) {
+        const VkFormat* f = vk_format(g->color[i].format);
+        ok                = (f ? f->format : 0) == p->colors[i];
+    }
+    return ok;
+}
+
+/**
  * Bring the pipeline and its bindings to the chip.
  * @param c (Chip*)
  * @return (const VkPipe*) NULL: nothing can be done with what is there
@@ -518,6 +704,10 @@ static const VkPipe* ready(Chip* c) {
     const VkPipe* p  = t ? t->pipe : NULL;
     if (!p || !p->pipeline || (p->g.workgroup[0] != 0) != c->pass.compute)
         return NULL;
+    if (c->pass.render && !draws_into(c, &p->g)) {
+        vk_damaged(c, "a pipeline for other attachments");
+        return NULL;
+    }
     if (c->dirty_pipeline)
         vc.CmdBindPipeline(c->commands, c->pass.compute ? VC_BIND_COMPUTE : VC_BIND_GRAPHICS,
                            p->pipeline);
@@ -542,7 +732,7 @@ static bool vertex_buffers(Chip* c, const VkPipe* p) {
             continue;
         const VkBound* b = &c->bound[GPU_STAGE_VERTEX][GPU_BIND_BUFFER][GPU_VERTEX_SLOT - i];
         const VkThing* t = vk_thing(c, b->id, VK_BUFFER);
-        if (!t) {
+        if (!t || b->at % 4 || b->at > t->mem.size) {
             vk_damaged(c, "a vertex buffer is missing");
             return false;
         }
@@ -656,7 +846,7 @@ void vk_dispatch(Chip* c, const GpuDispatch* g) {
     else if (!spend_dispatch(c, g->n, one))
         return;
     vk_barrier(c);
-    if (c->lost || !ready(c))
+    if (c->lost || (g->indirect && !s.p) || !ready(c))
         return;
     if (g->indirect)
         vc.CmdDispatchIndirect(c->commands, s.buffer, s.at);

@@ -8,7 +8,6 @@ enum {
     VK_QUERIES_MAX  = 4096,
     VK_POOLS_MAX    = 64,
     VK_SLOTS        = 128,
-    VK_IDS_MAX      = 1 << 20,
     VK_STENCILS     = 261,
     VK_DEPTH_BOTH   = 260
 };
@@ -48,6 +47,7 @@ typedef struct VkThing {
     GpuTexture t;
     GpuView v;
     VkPipe* pipe;
+    bool storage;
 } VkThing;
 
 typedef struct VkBound {
@@ -75,6 +75,9 @@ typedef struct VkPass {
     u8 asked[VK_QUERIES_MAX / 8];
     VcRect2D scissor;
     f32 depth_range[2];
+    u32 colors[GPU_TARGETS], depth, stencil, samples;
+    VcRenderingAttachmentInfo wipe[GPU_TARGETS + 2];
+    u32 ncolors;
 } VkPass;
 
 typedef struct Chip {
@@ -105,7 +108,8 @@ typedef struct Chip {
     VkBound bound[3][3][VK_SLOTS];
     u32 pipeline;
     bool dirty_set, dirty_pipeline;
-    VkSlice tally;
+    VkMem tally;
+    u32 samplers, allocations;
     VEC(VkSlice) checked;
     size_t next_checked;
     const u8 *ahead, *ahead_end;
@@ -128,6 +132,7 @@ VkThing* vk_thing(Chip* c, u32 id, VkKind kind);
 VkThing* vk_new_thing(Chip* c, u32 id, VkKind kind);
 void vk_drop(Chip* c, u32 id);
 const VkFormat* vk_format(u32 wire);
+VcFlags vk_features(Chip* c, u32 format);
 u32 vk_aspects(const VkFormat* f);
 VcHandle vk_image_view(Chip* c, const VkThing* t, u32 format, u32 type, VcSubresourceRange range,
                        VcFlags usage);

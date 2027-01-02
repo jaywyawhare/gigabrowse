@@ -38,6 +38,7 @@ static void test_layout_0(void) {
  * @return (void)
  */
 static void test_layout_1(void) {
+    SIZE(VcImageFormatProperties, VkImageFormatProperties);
     SIZE(VcPhysicalDeviceLimits, VkPhysicalDeviceLimits);
     AT(VcPhysicalDeviceLimits, VkPhysicalDeviceLimits, maxImageDimension1D);
     AT(VcPhysicalDeviceLimits, VkPhysicalDeviceLimits, maxImageDimension2D);

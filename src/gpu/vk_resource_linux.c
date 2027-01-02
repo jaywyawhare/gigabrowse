@@ -82,6 +82,18 @@ u32 vk_aspects(const VkFormat* f) {
 }
 
 /**
+ * Return what images of a format of Vulkan can be used for.
+ * @param c (Chip*)
+ * @param format (u32)
+ * @return (VcFlags)
+ */
+VcFlags vk_features(Chip* c, u32 format) {
+    VcFormatProperties p = {0};
+    vc.GetPhysicalDeviceFormatProperties(c->physical, format, &p);
+    return p.optimalTilingFeatures;
+}
+
+/**
  * Give an object memory of a kind that is wanted.
  * @param c (Chip*)
  * @param need (const VcMemoryRequirements*)
@@ -90,14 +102,17 @@ u32 vk_aspects(const VkFormat* f) {
  * @return (bool)
  */
 bool vk_memory(Chip* c, const VcMemoryRequirements* need, VcFlags want, VcHandle* out) {
-    for (u32 i = 0; i < c->memory.memoryTypeCount; i++) {
+    const bool room = c->allocations < c->limits.maxMemoryAllocationCount;
+    for (u32 i = 0; room && i < c->memory.memoryTypeCount; i++) {
         if (!(need->memoryTypeBits >> i & 1) ||
             (c->memory.memoryTypes[i].propertyFlags & want) != want)
             continue;
         const VcMemoryAllocateInfo info = {
             .sType = VC_S_ALLOCATE, .allocationSize = need->size, .memoryTypeIndex = i};
-        if (!vc.AllocateMemory(c->device, &info, NULL, out))
+        if (!vc.AllocateMemory(c->device, &info, NULL, out)) {
+            c->allocations++;
             return true;
+        }
     }
     vk_say(c, "no memory of %llu bytes", (unsigned long long)need->size);
     c->lost = true;
@@ -113,8 +128,10 @@ bool vk_memory(Chip* c, const VcMemoryRequirements* need, VcFlags want, VcHandle
 void vk_mem_free(Chip* c, VkMem* m) {
     if (m->buffer)
         vc.DestroyBuffer(c->device, m->buffer, NULL);
-    if (m->memory)
+    if (m->memory) {
         vc.FreeMemory(c->device, m->memory, NULL);
+        c->allocations--;
+    }
     *m = (VkMem){0};
 }
 
@@ -175,12 +192,16 @@ void vk_drop(Chip* c, u32 id) {
             vk_drop(c, (u32)i);
     if (t->view)
         vc.DestroyImageView(c->device, t->view, NULL);
-    if (t->sampler)
+    if (t->sampler) {
         vc.DestroySampler(c->device, t->sampler, NULL);
+        c->samplers--;
+    }
     if (t->image)
         vc.DestroyImage(c->device, t->image, NULL);
-    if (t->memory)
+    if (t->memory) {
         vc.FreeMemory(c->device, t->memory, NULL);
+        c->allocations--;
+    }
     vk_mem_free(c, &t->mem);
     vk_pipe_free(c, t->pipe);
     *t = (VkThing){0};
@@ -194,7 +215,7 @@ void vk_drop(Chip* c, u32 id) {
  * @return (VkThing*) or NULL
  */
 VkThing* vk_new_thing(Chip* c, u32 id, VkKind kind) {
-    if (!id || id >= VK_IDS_MAX || (kind == VK_NONE && id >= c->things.n))
+    if (!id || id >= GPU_IDS_MAX || (kind == VK_NONE && id >= c->things.n))
         return NULL;
     while (c->things.n <= id)
         vec_push(&c->things, (VkThing){0});
@@ -262,6 +283,10 @@ void vk_buffer_copy(Chip* c, const GpuBuffer* g, bool out) {
     if (!from || !from->mem.buffer || !g->size || g->from_at > from->mem.size ||
         g->size > from->mem.size - g->from_at || at > room || g->size > room - at)
         return;
+    if (from == to && at < g->from_at + g->size && g->from_at < at + g->size) {
+        vk_damaged(c, "a copy onto itself");
+        return;
+    }
     VcBufferCopy copy = {g->from_at, at, g->size};
     VcHandle into     = out ? 0 : to->mem.buffer;
     if (out) {
@@ -397,6 +422,27 @@ static bool cube_compatible(const GpuTexture* g) {
 }
 
 /**
+ * Tell whether a driver can make the image that is asked for.
+ * @param c (Chip*)
+ * @param g (const GpuTexture*)
+ * @param info (const VcImageCreateInfo*)
+ * @return (bool)
+ */
+static bool image_fits(Chip* c, const GpuTexture* g, const VcImageCreateInfo* info) {
+    const u32 most = MAX(MAX(g->w, g->h_), g->shape == GLSL_3D ? g->d : 1);
+    if (g->levels > 32u - (u32)__builtin_clz(most) || (g->line && (g->h_ != 1 || g->d != 1)))
+        return false;
+    if (g->samples > 1 && (g->levels != 1 || g->shape == GLSL_3D || g->line || g->writable))
+        return false;
+    VcImageFormatProperties p = {0};
+    return !vc.GetPhysicalDeviceImageFormatProperties(c->physical, info->format, info->imageType, 0,
+                                                      info->usage, info->flags, &p) &&
+           info->extent.width <= p.maxExtent[0] && info->extent.height <= p.maxExtent[1] &&
+           info->extent.depth <= p.maxExtent[2] && info->mipLevels <= p.maxMipLevels &&
+           info->arrayLayers <= p.maxArrayLayers && p.sampleCounts & info->samples;
+}
+
+/**
  * Make a texture.
  * @param c (Chip*)
  * @param g (const GpuTexture*)
@@ -429,6 +475,10 @@ void vk_texture_new(Chip* c, const GpuTexture* g) {
                                     .samples     = MAX(g->samples, 1),
                                     .usage       = image_usage(g, f)};
     VcMemoryRequirements need;
+    if (!image_fits(c, g, &info)) {
+        vk_damaged(c, "a texture that the chip cannot make");
+        return;
+    }
     if (!vk_ok(c, vc.CreateImage(c->device, &info, NULL, &t->image), "a texture cannot be made"))
         return;
     vc.GetImageMemoryRequirements(c->device, t->image, &need);
@@ -460,6 +510,48 @@ typedef struct Transfer {
 } Transfer;
 
 /**
+ * Tell whether one side of a part of a compressed level lies on whole blocks.
+ * @param at (u32)
+ * @param n (u32)
+ * @param block (u32)
+ * @param all (u32) texels of the level on that side
+ * @return (bool)
+ */
+static bool on_blocks(u32 at, u32 n, u32 block, u32 all) {
+    return at % block == 0 && (n % block == 0 || at + n == MAX(all, 1));
+}
+
+/**
+ * Tell whether a copy between a buffer and a texture can be given to the driver.
+ * @param g (const GpuRegion*)
+ * @param x (const Transfer*)
+ * @param bytes (u32*) gets the bytes of a block in the buffer
+ * @return (bool)
+ */
+static bool transfer_fits(const GpuRegion* g, const Transfer* x, u32* bytes) {
+    const GpuTexture* t = &x->t->t;
+    const VkFormat* f   = vk_format(t->format);
+    if (g->part > 2 || t->samples > 1 ||
+        !chip_inside(t, g->level, (u32[]){g->x, g->y, g->z}, (u32[]){g->w, g->h_, g->d}))
+        return false;
+    const u32 aspect = copied_aspect(f, g->part);
+    if (!(vk_aspects(f) & aspect))
+        return false;
+    *bytes          = aspect == VC_ASPECT_STENCIL ? 1
+                      : aspect == VC_ASPECT_DEPTH ? (f->format == 124 ? 2 : 4)
+                                                  : f->bytes;
+    const u32 align = aspect == VC_ASPECT_COLOR ? *bytes : 4;
+    const u32 rows  = (g->h_ + f->block - 1) / f->block;
+    const u64 last  = (u64)(g->w + f->block - 1) / f->block * *bytes;
+    return on_blocks(g->x, g->w, f->block, t->w >> g->level) &&
+           on_blocks(g->y, g->h_, f->block, t->h_ >> g->level) && x->at % align == 0 &&
+           g->row_bytes % *bytes == 0 && g->row_bytes >= last && g->row_bytes <= INT32_MAX &&
+           (g->d == 1 ||
+            (g->image_bytes % align == 0 && (u64)g->image_bytes >= (u64)g->row_bytes * rows)) &&
+           (u64)(g->d - 1) * g->image_bytes + (u64)(rows - 1) * g->row_bytes + last <= x->room;
+}
+
+/**
  * Write the copies between a buffer and a part of a texture, a layer at a time.
  * @param c (Chip*)
  * @param g (const GpuRegion*)
@@ -469,14 +561,9 @@ typedef struct Transfer {
 static void transfer(Chip* c, const GpuRegion* g, const Transfer* x) {
     const GpuTexture* t = &x->t->t;
     const VkFormat* f   = vk_format(t->format);
-    const u32 bytes     = g->part == 2 ? 1 : f->bytes;
-    const u32 rows      = (g->h_ + f->block - 1) / f->block;
-    const u64 last      = (u64)(g->w + f->block - 1) / f->block * bytes;
     const bool deep     = t->shape == GLSL_3D;
-    if (!chip_inside(t, g->level, (u32[]){g->x, g->y, g->z}, (u32[]){g->w, g->h_, g->d}) ||
-        g->row_bytes % bytes || g->row_bytes < last ||
-        (g->d > 1 && (u64)g->image_bytes < (u64)g->row_bytes * rows) ||
-        (u64)(g->d - 1) * g->image_bytes + (u64)(rows - 1) * g->row_bytes + last > x->room) {
+    u32 bytes           = 0;
+    if (!transfer_fits(g, x, &bytes)) {
         vk_damaged(c, "a copy that is not inside");
         return;
     }
@@ -569,6 +656,56 @@ static bool both_inside(Chip* c, const GpuCopy* g, const VkThing** from, const V
 }
 
 /**
+ * Tell whether two formats of Vulkan are one format, read with and without the curve of sRGB.
+ * @param a (u32)
+ * @param b (u32)
+ * @return (bool)
+ */
+static bool same_but_srgb(u32 a, u32 b) {
+    static const u8 pairs[][2] = {{37, 43},   {44, 50},   {133, 134},
+                                  {135, 136}, {137, 138}, {145, 146}};
+    bool same                  = a == b;
+    for (size_t i = 0; i < ARRAY_LEN(pairs); i++)
+        same |= (a == pairs[i][0] && b == pairs[i][1]) || (b == pairs[i][0] && a == pairs[i][1]);
+    return same;
+}
+
+/**
+ * Tell whether one side of a copy between compressed textures lies on whole blocks.
+ * @param from (u32)
+ * @param to (u32)
+ * @param n (u32)
+ * @param block (u32)
+ * @param a (u32) texels of the level it comes from
+ * @param b (u32) texels of the level it goes to
+ * @return (bool)
+ */
+static bool copied_blocks(u32 from, u32 to, u32 n, u32 block, u32 a, u32 b) {
+    return from % block == 0 && to % block == 0 &&
+           (n % block == 0 || from + n == MAX(a, 1) || to + n == MAX(b, 1));
+}
+
+/**
+ * Tell whether the driver can copy between two parts of textures.
+ * @param g (const GpuCopy*)
+ * @param from (const VkThing*)
+ * @param to (const VkThing*)
+ * @return (bool)
+ */
+static bool copy_fits(const GpuCopy* g, const VkThing* from, const VkThing* to) {
+    const VkFormat* a = vk_format(from->t.format);
+    const VkFormat* b = vk_format(to->t.format);
+    const bool self   = from == to && g->from_level == g->to_level &&
+                        (from->t.shape == GLSL_3D || g->from_z == g->to_z);
+    return same_but_srgb(a->format, b->format) &&
+           MAX(from->t.samples, 1) == MAX(to->t.samples, 1) && !self &&
+           copied_blocks((u32)g->sx, (u32)g->x, g->w, a->block, from->t.w >> g->from_level,
+                         to->t.w >> g->to_level) &&
+           copied_blocks((u32)g->sy, (u32)g->y, g->h_, a->block, from->t.h_ >> g->from_level,
+                         to->t.h_ >> g->to_level);
+}
+
+/**
  * Copy between textures of the same format.
  * @param c (Chip*)
  * @param g (const GpuCopy*)
@@ -578,6 +715,10 @@ void vk_texture_copy(Chip* c, const GpuCopy* g) {
     const VkThing *from, *to;
     if (!both_inside(c, g, &from, &to))
         return;
+    if (!copy_fits(g, from, to)) {
+        vk_damaged(c, "textures that cannot be copied");
+        return;
+    }
     const VkFormat* f = vk_format(from->t.format);
     const bool a = from->t.shape == GLSL_3D, b = to->t.shape == GLSL_3D;
     const VcImageCopy copy = {
@@ -592,6 +733,19 @@ void vk_texture_copy(Chip* c, const GpuCopy* g) {
 }
 
 /**
+ * Tell whether a texture can be an end of a blit: color, not integers, one sample.
+ * @param c (Chip*)
+ * @param t (const VkThing*)
+ * @param need (VcFlags) the blit of the format that is used
+ * @return (bool)
+ */
+static bool blits(Chip* c, const VkThing* t, VcFlags need) {
+    const VkFormat* f = vk_format(t->t.format);
+    return f->value == VK_FLOATS && f->block == 1 && f->wire != VK_STENCILS && t->t.samples <= 1 &&
+           vk_features(c, f->format) & need;
+}
+
+/**
  * Write the pixels of a texture into one of another format, as a canvas shows them.
  * @param c (Chip*)
  * @param g (const GpuCopy*)
@@ -600,8 +754,9 @@ void vk_texture_copy(Chip* c, const GpuCopy* g) {
 void vk_texture_draw(Chip* c, const GpuCopy* g) {
     const VkThing* from = vk_thing(c, g->from, VK_TEXTURE);
     const VkThing* to   = vk_thing(c, g->to, VK_TEXTURE);
-    if (!from || !to || !from->image || !to->image || from->t.w != to->t.w ||
-        from->t.h_ != to->t.h_) {
+    if (!from || !to || from == to || !from->image || !to->image || from->t.w != to->t.w ||
+        from->t.h_ != to->t.h_ || !blits(c, from, VC_FORMAT_BLIT_SRC) ||
+        !blits(c, to, VC_FORMAT_BLIT_DST)) {
         vk_damaged(c, "a picture of nothing");
         return;
     }
@@ -651,6 +806,17 @@ static bool view_type(u8 type, const GpuTexture* t, u32 layers, u32* out) {
 }
 
 /**
+ * Tell whether an image of a texture can be looked at in a format.
+ * @param t (const GpuTexture*)
+ * @param f (const VkFormat*) of the view
+ * @return (bool)
+ */
+static bool view_format(const GpuTexture* t, const VkFormat* f) {
+    const u32 of = vk_format(t->format)->format;
+    return f->format == of || (t->viewed && same_but_srgb(of, f->format));
+}
+
+/**
  * Make a view of a texture, for programs to read and write through.
  * @param c (Chip*)
  * @param g (const GpuView*)
@@ -661,7 +827,7 @@ void vk_view_new(Chip* c, const GpuView* g) {
     const VkThing* t  = vk_thing(c, g->texture, VK_TEXTURE);
     const VkFormat* f = vk_format(g->format);
     u32 type          = 0;
-    if (!v || !t || !t->image || !f || !g->levels || !g->layers ||
+    if (!v || !t || !t->image || !f || !g->levels || !g->layers || !view_format(&t->t, f) ||
         (u32)g->level + g->levels > t->t.levels || g->layer > chip_slices(&t->t) ||
         g->layers > chip_slices(&t->t) - g->layer || !view_type(g->type, &t->t, g->layers, &type)) {
         vk_damaged(c, "a view of nothing");
@@ -670,7 +836,9 @@ void vk_view_new(Chip* c, const GpuView* g) {
     v->v             = *g;
     const u32 aspect = g->format == VK_STENCILS ? VC_ASPECT_STENCIL : copied_aspect(f, 0);
     VcFlags usage    = VC_IMAGE_SAMPLED;
-    if (t->t.writable && g->levels == 1 && f->format != 43 && f->format != 50)
+    v->storage       = t->t.writable && g->levels == 1 && t->t.samples <= 1 &&
+                       vk_features(c, f->format) & VC_FORMAT_STORAGE;
+    if (v->storage)
         usage |= VC_IMAGE_STORAGE;
     v->view = vk_image_view(c, t, f->format, type,
                             (VcSubresourceRange){aspect, g->level, g->levels, g->layer, g->layers},
@@ -688,7 +856,8 @@ void vk_sampler_new(Chip* c, const GpuSamplerNew* g) {
     VkThing* s              = vk_new_thing(c, g->id, VK_SAMPLER);
     if (!s)
         return;
-    if (g->compare > 8 || !(g->lod_min >= 0 && g->lod_max >= g->lod_min)) {
+    if (g->compare > 8 || !(g->lod_min >= 0 && g->lod_max >= g->lod_min) ||
+        !__builtin_isfinite(g->lod_min) || c->samplers >= c->limits.maxSamplerAllocationCount) {
         vk_damaged(c, "a sampler that is not possible");
         return;
     }
@@ -706,5 +875,6 @@ void vk_sampler_new(Chip* c, const GpuSamplerNew* g) {
                                       .compareOp        = g->compare ? g->compare - 1u : 0,
                                       .minLod           = g->lod_min,
                                       .maxLod           = g->lod_max};
-    vk_ok(c, vc.CreateSampler(c->device, &info, NULL, &s->sampler), "a sampler cannot be made");
+    if (vk_ok(c, vc.CreateSampler(c->device, &info, NULL, &s->sampler), "a sampler cannot be made"))
+        c->samplers++;
 }

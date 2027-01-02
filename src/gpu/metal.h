@@ -125,6 +125,7 @@ typedef struct Chip {
     bool sizes_new[3];
     u64 most_draw, most_submit, spent;
     Slice tally;
+    id wipe;
 } Chip;
 
 enum {

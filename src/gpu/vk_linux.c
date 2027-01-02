@@ -508,6 +508,17 @@ static void pass_command(Chip* c, const GpuHead* h, const u8* data) {
 static void run_commands(Chip* c, const u8* p, u64 bytes, bool inside);
 
 /**
+ * Start to count work anew, while the chip does none.
+ * @param c (Chip*)
+ * @return (void)
+ */
+static void new_count(Chip* c) {
+    c->spent = 0;
+    if (c->tally.p)
+        memset(c->tally.p, 0, 4);
+}
+
+/**
  * Do the commands of one submit, and wait after each of its passes.
  * @param c (Chip*)
  * @param h (const GpuHead*)
@@ -520,8 +531,7 @@ static void run_work(Chip* c, const GpuHead* h, const u8* data) {
     vk_wait(c);
     gpu_budget_start(&budget, &timed, c->most_ms);
     c->budget = &budget;
-    c->spent  = 0;
-    c->tally  = (VkSlice){0};
+    new_count(c);
     run_commands(c, data, h->ndata, true);
     if (!c->lost)
         vk_wait(c);
@@ -566,7 +576,7 @@ static void perform(Chip* c, const GpuHead* h, const u8* data, const u8* next, c
     }
     if (c->budget && h->op == GPU_END && next < end && !c->lost) {
         vk_wait(c);
-        c->spent = 0;
+        new_count(c);
     }
 }
 

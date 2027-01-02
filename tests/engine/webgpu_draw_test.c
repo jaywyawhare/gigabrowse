@@ -43,6 +43,16 @@ typedef struct Case {
 } Case;
 
 static const Case cases[] = {
+    {"what a pass discards is zero",
+     "const t = target(), z = d.createTexture({size: [4, 4], format: 'depth32float', usage: 17}),"
+     "e = d.createCommandEncoder(), over = (load, store) => e.beginRenderPass({colorAttachments:"
+     "[{view: t.createView(), loadOp: load, clearValue: [1, 1, 1, 1], storeOp: store}],"
+     "depthStencilAttachment: {view: z.createView(), depthClearValue: 0.5, depthLoadOp: load,"
+     "depthStoreOp: store}}).end(); over('clear', 'store'); over('load', 'discard');"
+     "const r = d.createBuffer({size: 1024, usage: 9}); e.copyTextureToBuffer({texture: z},"
+     "{buffer: r, bytesPerRow: 256}, [4, 4]); const color = await pixels(e, t, [[1, 1]]);"
+     "await r.mapAsync(1); return color + ' ' + new Float32Array(r.getMappedRange())[65];",
+     "0,0,0,0 0"},
     {"queries count what passes",
      "const t = target(), p = made(COVER + RED), q = d.createQuerySet({type: 'occlusion', count: "
      "3}),"

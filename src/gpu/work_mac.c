@@ -238,6 +238,56 @@ static void attach(Chip* c, id at, const GpuPassTarget* t) {
 }
 
 /**
+ * Note in the pass that is run after one, that a discarded attachment is to be zero.
+ * @param c (Chip*)
+ * @param at (id) of that later pass
+ * @param t (const GpuPassTarget*)
+ * @return (bool) it was discarded
+ */
+static bool wipes(Chip* c, id at, const GpuPassTarget* t) {
+    const Thing* v = t->view ? chip_thing(c, t->view, THING_VIEW) : NULL;
+    if (!v || t->store)
+        return false;
+    SEND(void, (id), at, "setTexture:", v->main);
+    SEND(void, (NSUInt), at, "setDepthPlane:", t->plane);
+    SEND(void, (NSUInt), at, "setLoadAction:", LOAD_CLEAR);
+    SEND(void, (NSUInt), at, "setStoreAction:", STORE_STORE);
+    return true;
+}
+
+/**
+ * Keep a pass that clears what the one that begins discards.
+ * @param c (Chip*)
+ * @param g (const GpuPass*)
+ * @return (void)
+ */
+static void note_discards(Chip* c, const GpuPass* g) {
+    typedef struct Clear {
+        f64 v[4];
+    } Clear;
+
+    id pass   = ASK(id, CLS("MTLRenderPassDescriptor"), "renderPassDescriptor");
+    id colors = ASK(id, pass, "colorAttachments");
+    bool any  = false;
+    for (int i = 0; i < GPU_TARGETS; i++)
+        if (wipes(c, AT(colors, i), &g->color[i])) {
+            SEND(void, (Clear), AT(colors, i), "setClearColor:", (Clear){{0}});
+            any = true;
+        }
+    id depth = ASK(id, pass, "depthAttachment"), stencil = ASK(id, pass, "stencilAttachment");
+    if (wipes(c, depth, &g->depth)) {
+        SEND(void, (f64), depth, "setClearDepth:", 0.0);
+        any = true;
+    }
+    if (wipes(c, stencil, &g->stencil)) {
+        SEND(void, (u32), stencil, "setClearStencil:", 0u);
+        any = true;
+    }
+    if (any)
+        c->wipe = ASK(id, pass, "retain");
+}
+
+/**
  * Tell fragment programs between what a depth that they give has to be: the chip only keeps to it
  * for the depth of what is drawn.
  * @param c (Chip*)
@@ -418,6 +468,7 @@ static void begin_render(Chip* c, const GpuPass* g) {
         return;
     c->render = SEND(id, (id), chip_commands(c), "renderCommandEncoderWithDescriptor:", pass);
     ASK(id, c->render, "retain");
+    note_discards(c, g);
     memset(c->sizes, 0, sizeof c->sizes);
     memset(c->sizes_new, 1, sizeof c->sizes_new);
     depth_range(c, 0, 1);

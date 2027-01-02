@@ -104,6 +104,22 @@ typedef struct Inputs {
 } Inputs;
 
 /**
+ * Tell whether an attribute reads whole components from aligned places.
+ * @param f (const WgslFetch*)
+ * @return (bool)
+ */
+static bool attribute_aligned(const WgslFetch* f) {
+    u32 unit = f->bytes;
+    if (f->kind == WGSL_FETCH_UNORM10 || f->kind == WGSL_FETCH_SNORM10)
+        unit = 4;
+    else if (f->kind == WGSL_FETCH_BGRA)
+        unit = 1;
+    else if (unit != 1 && unit != 2 && unit != 4)
+        return false;
+    return f->offset % unit == 0 && f->stride % unit == 0;
+}
+
+/**
  * Say how the vertex buffers are read.
  * @param c (Chip*)
  * @param p (VkPipe*)
@@ -113,9 +129,13 @@ typedef struct Inputs {
  */
 static bool vertex_inputs(Chip* c, VkPipe* p, const u8* fetch, Inputs* in) {
     u32 nbindings = 0;
+    u64 taken     = 0;
     for (u32 i = 0; i < p->nattribs; i++) {
+        const u8* at = fetch + (size_t)i * sizeof(WgslFetch);
         WgslFetch f;
-        memcpy(&f, fetch + (size_t)i * sizeof f, sizeof f);
+        if (at[offsetof(WgslFetch, instance)] > 1)
+            return false;
+        memcpy(&f, at, sizeof f);
         const u32 format       = attribute_format(&f);
         const u32 buffer       = (u32)(GPU_VERTEX_SLOT - f.slot);
         VcFormatProperties has = {0};
@@ -124,8 +144,10 @@ static bool vertex_inputs(Chip* c, VkPipe* p, const u8* fetch, Inputs* in) {
         if (!(has.bufferFeatures & VC_FORMAT_VERTEX) || buffer >= GPU_VERTEX_BUFFERS ||
             f.location >= c->limits.maxVertexInputAttributes ||
             f.offset > c->limits.maxVertexInputAttributeOffset ||
-            f.stride > c->limits.maxVertexInputBindingStride)
+            f.stride > c->limits.maxVertexInputBindingStride || !attribute_aligned(&f) ||
+            f.location >= 64 || taken >> f.location & 1)
             return false;
+        taken |= 1ull << f.location;
         if (!(p->vertex_buffers >> buffer & 1))
             in->bindings[nbindings++] = (VcVertexBinding){buffer, f.stride, f.instance};
         p->vertex_buffers |= 1u << buffer;
@@ -158,19 +180,51 @@ typedef struct Outputs {
 } Outputs;
 
 /**
+ * Tell whether one color of a pipeline can be drawn and blended as it says.
+ * @param c (Chip*)
+ * @param b (const GpuBlend*)
+ * @param f (const VkFormat*)
+ * @param only (bool) it is the only color, at the first place
+ * @return (bool)
+ */
+static bool color_fits(Chip* c, const GpuBlend* b, const VkFormat* f, bool only) {
+    const VcFlags has = vk_features(c, f->format);
+    bool dual         = false;
+    for (int i = 0; i < 2; i++)
+        dual |= factor(b->from[i]) >= 15 || factor(b->to[i]) >= 15;
+    if (!(has & VC_FORMAT_COLOR) || vk_aspects(f) != VC_ASPECT_COLOR)
+        return false;
+    return !b->on || (has & VC_FORMAT_BLEND && f->value == VK_FLOATS && (only || !dual));
+}
+
+/**
+ * Tell whether the formats for depth and stencil of a pipeline are such, and one image.
+ * @param d (const VkFormat*) or NULL
+ * @param s (const VkFormat*) or NULL
+ * @return (bool)
+ */
+static bool depth_formats(const VkFormat* d, const VkFormat* s) {
+    return (!d || vk_aspects(d) & VC_ASPECT_DEPTH) && (!s || vk_aspects(s) & VC_ASPECT_STENCIL) &&
+           (!d || !s || d->format == s->format);
+}
+
+/**
  * Say what is done with what the fragment program gives.
+ * @param c (Chip*)
  * @param g (const GpuPipeline*)
  * @param out (Outputs*)
  * @return (bool)
  */
-static bool targets(const GpuPipeline* g, Outputs* out) {
-    u32 n = 0;
+static bool targets(Chip* c, const GpuPipeline* g, Outputs* out) {
+    u32 n = 0, used = 0;
+    for (u32 i = 0; i < GPU_TARGETS; i++)
+        used |= (u32)(g->color[i].format != 0) << i;
     for (u32 i = 0; i < GPU_TARGETS; i++) {
         const GpuBlend* b = &g->color[i];
         if (!b->format)
             continue;
         const VkFormat* f = vk_format(b->format);
-        if (!f)
+        if (!f || !color_fits(c, b, f, used == 1))
             return false;
         n               = i + 1;
         out->formats[i] = f->format;
@@ -189,6 +243,8 @@ static bool targets(const GpuPipeline* g, Outputs* out) {
         .sType = VC_S_COLOR_BLEND, .attachmentCount = n, .pAttachments = out->blend};
     const VkFormat* d = vk_format(g->depth);
     const VkFormat* s = vk_format(g->stencil);
+    if ((g->depth && !d) || (g->stencil && !s) || !depth_formats(d, s))
+        return false;
     out->rendering = (VcPipelineRenderingCreateInfo){.sType = VC_S_PIPELINE_RENDERING,
                                                      .colorAttachmentCount    = n,
                                                      .pColorAttachmentFormats = out->formats,
@@ -221,7 +277,7 @@ static bool targets(const GpuPipeline* g, Outputs* out) {
 static bool render_pipeline(Chip* c, VkPipe* p, const VcHandle* modules, const Inputs* in) {
     const GpuPipeline* g = &p->g;
     Outputs out          = {0};
-    if (!targets(g, &out))
+    if (!targets(c, g, &out))
         return false;
     const VcShaderStageCreateInfo stages[] = {{.sType  = VC_S_SHADER_STAGE,
                                                .stage  = VC_SHADER_VERTEX,
@@ -248,7 +304,7 @@ static bool render_pipeline(Chip* c, VkPipe* p, const VcHandle* modules, const I
                                          .lineWidth               = 1};
     const VcMultisampleState samples  = {.sType                 = VC_S_MULTISAMPLE,
                                          .rasterizationSamples  = MAX(g->samples, 1),
-                                         .alphaToCoverageEnable = g->coverage};
+                                         .alphaToCoverageEnable = g->coverage != 0};
     static const u32 changing[]       = {VC_DYNAMIC_VIEWPORT, VC_DYNAMIC_SCISSOR, VC_DYNAMIC_BLEND,
                                          VC_DYNAMIC_STENCIL_REFERENCE};
     const VcDynamicState dynamic      = {.sType             = VC_S_DYNAMIC_STATE,
@@ -271,13 +327,22 @@ static bool render_pipeline(Chip* c, VkPipe* p, const VcHandle* modules, const I
 }
 
 /**
- * Tell whether the bindings of a pipeline are each at a number that is for their kind, and no two
- * at one: a binding is filled in by its number and handed to the driver by its kind.
+ * Tell whether the bindings of a pipeline are each at a number that is for their kind, no two
+ * at one, and no stage has more of a kind than the chip takes: a binding is filled in by its number
+ * and handed to the driver by its kind.
+ * @param c (const Chip*)
  * @param p (const VkPipe*)
  * @return (bool)
  */
-static bool bindings_agree(const VkPipe* p) {
-    u8 taken[2 * WGSL_VK_STAGE] = {0};
+static bool bindings_agree(const Chip* c, const VkPipe* p) {
+    const VcPhysicalDeviceLimits* l = &c->limits;
+    const u32 most[]                = {[WGSL_DESC_UNIFORM] = l->maxPerStageDescriptorUniformBuffers,
+                                       [WGSL_DESC_STORAGE] = l->maxPerStageDescriptorStorageBuffers,
+                                       [WGSL_DESC_TEXTURE] = l->maxPerStageDescriptorSampledImages,
+                                       [WGSL_DESC_IMAGE]   = l->maxPerStageDescriptorStorageImages,
+                                       [WGSL_DESC_SAMPLER] = l->maxPerStageDescriptorSamplers};
+    u32 count[2][ARRAY_LEN(most)]   = {0};
+    u8 taken[2 * WGSL_VK_STAGE]     = {0};
     for (u32 i = 0; i < p->ndesc; i++) {
         const WgslDesc d = p->desc[i];
         if (d.binding >= 2 * WGSL_VK_STAGE || taken[d.binding]++)
@@ -286,6 +351,8 @@ static bool bindings_agree(const VkPipe* p) {
         if (local >= WGSL_VK_SAMPLER   ? d.kind != WGSL_DESC_SAMPLER
             : local >= WGSL_VK_TEXTURE ? d.kind != WGSL_DESC_TEXTURE && d.kind != WGSL_DESC_IMAGE
                                        : d.kind != WGSL_DESC_UNIFORM && d.kind != WGSL_DESC_STORAGE)
+            return false;
+        if (++count[d.binding / WGSL_VK_STAGE][d.kind] > most[d.kind])
             return false;
     }
     return true;
@@ -311,7 +378,8 @@ static bool states_known(const Chip* c, const GpuPipeline* g) {
         return true;
     }
     bool ok = g->primitive <= 4 && g->cull <= 2 && g->depth_func <= 7 &&
-              (g->samples <= 1 || g->samples == 4);
+              (g->samples <= 1 || g->samples == 4) && __builtin_isfinite(g->bias) &&
+              __builtin_isfinite(g->slope) && __builtin_isfinite(g->clamp);
     for (int i = 0; i < 2; i++) {
         const GpuFace* f = &g->face[i];
         ok &= f->func <= 7 && f->fail <= 7 && f->zfail <= 7 && f->pass <= 7;
@@ -335,7 +403,7 @@ static bool build(Chip* c, VkPipe* p, const u8* data) {
     VcHandle modules[2] = {0};
     Inputs in           = {0};
     memcpy(p->desc, desc, (size_t)p->ndesc * sizeof(WgslDesc));
-    if (!bindings_agree(p) || !states_known(c, &p->g))
+    if (!bindings_agree(c, p) || !states_known(c, &p->g))
         return false;
     bool ok = make_layout(c, p);
     for (int i = 0; ok && i < 2; i++)

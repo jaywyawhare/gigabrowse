@@ -8,10 +8,14 @@ typedef struct Seen {
     u64 handles, sizes[4096];
     u32 graphics, computes, samplers, views, view_type, view_layers;
     u32 dispatches, unfilled, destroyed, copies, copies_outside;
+    u32 draws, transfers, overlapping, passes, cleared;
+    VcViewport viewport;
+    VcDescriptorBufferInfo written[64];
+    u32 nwritten;
 } Seen;
 
 static Seen g_seen;
-static u8 g_map[1 << 22];
+static u8 g_map[(1 << 22) + 4096];
 
 /**
  * Pretend to make an object.
@@ -187,9 +191,11 @@ static void fake_update(VcDevice d, u32 n, const VcWriteDescriptorSet* w, u32 co
                         const void* c) {
     for (u32 i = 0; i < n; i++) {
         const u32 t = w[i].descriptorType;
-        if (t == VC_DESCRIPTOR_UNIFORM_BUFFER || t == VC_DESCRIPTOR_STORAGE_BUFFER)
+        if (t == VC_DESCRIPTOR_UNIFORM_BUFFER || t == VC_DESCRIPTOR_STORAGE_BUFFER) {
             g_seen.unfilled += !w[i].pBufferInfo->buffer;
-        else if (t == VC_DESCRIPTOR_SAMPLER)
+            if (n == 4 && g_seen.nwritten < ARRAY_LEN(g_seen.written))
+                g_seen.written[g_seen.nwritten++] = *w[i].pBufferInfo;
+        } else if (t == VC_DESCRIPTOR_SAMPLER)
             g_seen.unfilled += !w[i].pImageInfo->sampler;
         else
             g_seen.unfilled += !w[i].pImageInfo->imageView;
@@ -271,7 +277,7 @@ static void fake_destroy(VcDevice d, VcHandle o, const void* a) {}
  * @return (void)
  */
 static void fake_format(VcPhysicalDevice d, u32 f, VcFormatProperties* out) {
-    *out = (VcFormatProperties){.bufferFeatures = VC_FORMAT_VERTEX};
+    *out = (VcFormatProperties){.optimalTilingFeatures = ~0u, .bufferFeatures = VC_FORMAT_VERTEX};
 }
 
 /**
@@ -406,7 +412,11 @@ static void fake_clear(VcCommandBuffer b, VcHandle i, u32 layout, const VcClearV
  * @param i (const VcRenderingInfo*)
  * @return (void)
  */
-static void fake_pass(VcCommandBuffer b, const VcRenderingInfo* i) {}
+static void fake_pass(VcCommandBuffer b, const VcRenderingInfo* i) {
+    g_seen.passes++;
+    g_seen.cleared = i->colorAttachmentCount && i->pColorAttachments[0].loadOp == VC_LOAD_CLEAR &&
+                     i->pColorAttachments[0].storeOp == VC_STORE_STORE;
+}
 
 /**
  * End a pass.
@@ -423,7 +433,9 @@ static void fake_pass_end(VcCommandBuffer b) {}
  * @param v (const VcViewport*)
  * @return (void)
  */
-static void fake_viewport(VcCommandBuffer b, u32 at, u32 n, const VcViewport* v) {}
+static void fake_viewport(VcCommandBuffer b, u32 at, u32 n, const VcViewport* v) {
+    g_seen.viewport = *v;
+}
 
 /**
  * Set the scissor.
@@ -506,61 +518,164 @@ static void fake_sets(VcCommandBuffer b, u32 where, VcHandle l, u32 first, u32 n
                       const VcHandle* sets, u32 no, const u32* offsets) {}
 
 /**
+ * Say that any image up to a large size can be made.
+ * @param d (VcPhysicalDevice)
+ * @param f (u32)
+ * @param type (u32)
+ * @param tiling (u32)
+ * @param usage (VcFlags)
+ * @param flags (VcFlags)
+ * @param out (VcImageFormatProperties*)
+ * @return (VcResult)
+ */
+static VcResult fake_image_formats(VcPhysicalDevice d, u32 f, u32 type, u32 tiling, VcFlags usage,
+                                   VcFlags flags, VcImageFormatProperties* out) {
+    *out = (VcImageFormatProperties){.maxExtent      = {16384, 16384, 2048},
+                                     .maxMipLevels   = 15,
+                                     .maxArrayLayers = 2048,
+                                     .sampleCounts   = 5};
+    return 0;
+}
+
+/**
+ * Count a draw.
+ * @param b (VcCommandBuffer)
+ * @param count (u32)
+ * @param instances (u32)
+ * @param first (u32)
+ * @param one (u32)
+ * @return (void)
+ */
+static void fake_draw(VcCommandBuffer b, u32 count, u32 instances, u32 first, u32 one) {
+    g_seen.draws++;
+}
+
+/**
+ * Take the numbers that a program gets.
+ * @param b (VcCommandBuffer)
+ * @param l (VcHandle)
+ * @param stages (VcFlags)
+ * @param at (u32)
+ * @param n (u32)
+ * @param from (const void*)
+ * @return (void)
+ */
+static void fake_push(VcCommandBuffer b, VcHandle l, VcFlags stages, u32 at, u32 n,
+                      const void* from) {}
+
+/**
+ * Take an indirect dispatch.
+ * @param b (VcCommandBuffer)
+ * @param from (VcHandle)
+ * @param at (u64)
+ * @return (void)
+ */
+static void fake_dispatch_from(VcCommandBuffer b, VcHandle from, u64 at) { g_seen.dispatches++; }
+
+/**
+ * Count a copy into an image.
+ * @param b (VcCommandBuffer)
+ * @param from (VcHandle)
+ * @param to (VcHandle)
+ * @param layout (u32)
+ * @param n (u32)
+ * @param r (const VcBufferImageCopy*)
+ * @return (void)
+ */
+static void fake_to_image(VcCommandBuffer b, VcHandle from, VcHandle to, u32 layout, u32 n,
+                          const VcBufferImageCopy* r) {
+    g_seen.transfers++;
+}
+
+/**
+ * Note a copy of a buffer onto itself.
+ * @param b (VcCommandBuffer)
+ * @param from (VcHandle)
+ * @param to (VcHandle)
+ * @param n (u32)
+ * @param r (const VcBufferCopy*)
+ * @return (void)
+ */
+static void fake_copy(VcCommandBuffer b, VcHandle from, VcHandle to, u32 n, const VcBufferCopy* r) {
+    g_seen.overlapping += from == to;
+}
+
+/**
+ * Clear an image of depth or stencil.
+ * @param b (VcCommandBuffer)
+ * @param i (VcHandle)
+ * @param layout (u32)
+ * @param v (const void*)
+ * @param n (u32)
+ * @param r (const VcSubresourceRange*)
+ * @return (void)
+ */
+static void fake_clear_depth(VcCommandBuffer b, VcHandle i, u32 layout, const void* v, u32 n,
+                             const VcSubresourceRange* r) {}
+
+/**
  * Put the fake calls where those of a driver go. Those that are left NULL are not reached.
  * @return (void)
  */
 static void fake_calls(void) {
-    vc = (Vc){.CreateBuffer                      = fake_buffer,
-              .CreateImage                       = fake_image,
-              .CreateImageView                   = fake_view,
-              .CreateSampler                     = fake_sampler,
-              .CreateShaderModule                = fake_module,
-              .CreateDescriptorSetLayout         = fake_set_layout,
-              .CreatePipelineLayout              = fake_layout,
-              .CreateGraphicsPipelines           = fake_graphics,
-              .CreateComputePipelines            = fake_compute,
-              .CreateDescriptorPool              = fake_pool,
-              .AllocateDescriptorSets            = fake_set,
-              .UpdateDescriptorSets              = fake_update,
-              .AllocateMemory                    = fake_memory,
-              .MapMemory                         = fake_map,
-              .GetBufferMemoryRequirements       = fake_buffer_needs,
-              .GetImageMemoryRequirements        = fake_buffer_needs,
-              .BindBufferMemory                  = fake_bind_memory,
-              .BindImageMemory                   = fake_bind_memory,
-              .DestroyBuffer                     = fake_destroy_buffer,
-              .DestroyImage                      = fake_destroy,
-              .FreeMemory                        = fake_destroy,
-              .DestroyImageView                  = fake_destroy,
-              .DestroySampler                    = fake_destroy,
-              .DestroyShaderModule               = fake_destroy,
-              .DestroyDescriptorSetLayout        = fake_destroy,
-              .DestroyPipelineLayout             = fake_destroy,
-              .DestroyPipeline                   = fake_destroy,
-              .DestroyQueryPool                  = fake_destroy,
-              .GetPhysicalDeviceFormatProperties = fake_format,
-              .BeginCommandBuffer                = fake_begin,
-              .EndCommandBuffer                  = fake_end,
-              .QueueSubmit                       = fake_submit,
-              .WaitForFences                     = fake_wait,
-              .ResetFences                       = fake_reset,
-              .ResetDescriptorPool               = fake_reset_pool,
-              .CreateQueryPool                   = fake_queries,
-              .CmdCopyQueryPoolResults           = fake_results,
-              .CmdDispatch                       = fake_dispatch,
-              .CmdPipelineBarrier                = fake_barrier,
-              .CmdClearColorImage                = fake_clear,
-              .CmdBeginRendering                 = fake_pass,
-              .CmdEndRendering                   = fake_pass_end,
-              .CmdSetViewport                    = fake_viewport,
-              .CmdSetScissor                     = fake_scissor,
-              .CmdSetBlendConstants              = fake_blend,
-              .CmdSetStencilReference            = fake_stencil,
-              .CmdResetQueryPool                 = fake_reset_queries,
-              .CmdBeginQuery                     = fake_query,
-              .CmdEndQuery                       = fake_query_end,
-              .CmdBindPipeline                   = fake_use,
-              .CmdBindDescriptorSets             = fake_sets};
+    vc = (Vc){.CreateBuffer                           = fake_buffer,
+              .CreateImage                            = fake_image,
+              .CreateImageView                        = fake_view,
+              .CreateSampler                          = fake_sampler,
+              .CreateShaderModule                     = fake_module,
+              .CreateDescriptorSetLayout              = fake_set_layout,
+              .CreatePipelineLayout                   = fake_layout,
+              .CreateGraphicsPipelines                = fake_graphics,
+              .CreateComputePipelines                 = fake_compute,
+              .CreateDescriptorPool                   = fake_pool,
+              .AllocateDescriptorSets                 = fake_set,
+              .UpdateDescriptorSets                   = fake_update,
+              .AllocateMemory                         = fake_memory,
+              .MapMemory                              = fake_map,
+              .GetBufferMemoryRequirements            = fake_buffer_needs,
+              .GetImageMemoryRequirements             = fake_buffer_needs,
+              .BindBufferMemory                       = fake_bind_memory,
+              .BindImageMemory                        = fake_bind_memory,
+              .DestroyBuffer                          = fake_destroy_buffer,
+              .DestroyImage                           = fake_destroy,
+              .FreeMemory                             = fake_destroy,
+              .DestroyImageView                       = fake_destroy,
+              .DestroySampler                         = fake_destroy,
+              .DestroyShaderModule                    = fake_destroy,
+              .DestroyDescriptorSetLayout             = fake_destroy,
+              .DestroyPipelineLayout                  = fake_destroy,
+              .DestroyPipeline                        = fake_destroy,
+              .DestroyQueryPool                       = fake_destroy,
+              .GetPhysicalDeviceFormatProperties      = fake_format,
+              .BeginCommandBuffer                     = fake_begin,
+              .EndCommandBuffer                       = fake_end,
+              .QueueSubmit                            = fake_submit,
+              .WaitForFences                          = fake_wait,
+              .ResetFences                            = fake_reset,
+              .ResetDescriptorPool                    = fake_reset_pool,
+              .CreateQueryPool                        = fake_queries,
+              .CmdCopyQueryPoolResults                = fake_results,
+              .CmdDispatch                            = fake_dispatch,
+              .CmdPipelineBarrier                     = fake_barrier,
+              .CmdClearColorImage                     = fake_clear,
+              .CmdBeginRendering                      = fake_pass,
+              .CmdEndRendering                        = fake_pass_end,
+              .CmdSetViewport                         = fake_viewport,
+              .CmdSetScissor                          = fake_scissor,
+              .CmdSetBlendConstants                   = fake_blend,
+              .CmdSetStencilReference                 = fake_stencil,
+              .CmdResetQueryPool                      = fake_reset_queries,
+              .CmdBeginQuery                          = fake_query,
+              .CmdEndQuery                            = fake_query_end,
+              .CmdBindPipeline                        = fake_use,
+              .CmdBindDescriptorSets                  = fake_sets,
+              .CmdClearDepthStencilImage              = fake_clear_depth,
+              .CmdDraw                                = fake_draw,
+              .CmdPushConstants                       = fake_push,
+              .CmdDispatchIndirect                    = fake_dispatch_from,
+              .CmdCopyBufferToImage                   = fake_to_image,
+              .CmdCopyBuffer                          = fake_copy,
+              .GetPhysicalDeviceImageFormatProperties = fake_image_formats};
 }
 
 /**
@@ -569,16 +684,27 @@ static void fake_calls(void) {
  */
 static Chip* new_child(void) {
     static Chip c;
-    c                              = (Chip){0};
-    g_seen                         = (Seen){0};
-    c.told                         = 1e300;
-    c.most_draw                    = DRAW_WORK_MAX;
-    c.most_submit                  = SUBMIT_WORK_MAX;
-    c.most_ms                      = SUBMIT_MS_MAX;
-    c.memory.memoryTypeCount       = 1;
-    c.memory.memoryTypes[0]        = (__typeof__(c.memory.memoryTypes[0])){.propertyFlags = ~0u};
-    VcPhysicalDeviceLimits* l      = &c.limits;
-    l->maxSamplerAnisotropy        = 16;
+    c                            = (Chip){0};
+    g_seen                       = (Seen){0};
+    c.told                       = 1e300;
+    c.most_draw                  = DRAW_WORK_MAX;
+    c.most_submit                = SUBMIT_WORK_MAX;
+    c.most_ms                    = SUBMIT_MS_MAX;
+    c.memory.memoryTypeCount     = 1;
+    c.memory.memoryTypes[0]      = (__typeof__(c.memory.memoryTypes[0])){.propertyFlags = ~0u};
+    VcPhysicalDeviceLimits* l    = &c.limits;
+    l->maxSamplerAnisotropy      = 16;
+    l->maxMemoryAllocationCount  = 4096;
+    l->maxSamplerAllocationCount = 4000;
+    l->maxViewportDimensions[0] = l->maxViewportDimensions[1] = 16384;
+    l->viewportBoundsRange[0]                                 = -32768;
+    l->viewportBoundsRange[1]                                 = 32767;
+    l->minUniformBufferOffsetAlignment = l->minStorageBufferOffsetAlignment = 256;
+    l->maxUniformBufferRange                                                = 65536;
+    l->maxStorageBufferRange                                                = 1 << 27;
+    l->maxPerStageDescriptorUniformBuffers = l->maxPerStageDescriptorStorageBuffers = 64;
+    l->maxPerStageDescriptorSampledImages = l->maxPerStageDescriptorStorageImages = 64;
+    l->maxPerStageDescriptorSamplers                                              = 64;
     l->maxComputeWorkGroupCount[0] = l->maxComputeWorkGroupCount[1] = UINT32_MAX;
     l->maxComputeWorkGroupCount[2]                                  = UINT32_MAX;
     l->maxComputeWorkGroupSize[0] = l->maxComputeWorkGroupSize[1] = 1024;
@@ -899,6 +1025,353 @@ static void test_numbers(void) {
 }
 
 /**
+ * Put a color texture that can be drawn into and one view of all of it.
+ * @param list (Buf*)
+ * @param id (u32) of the texture; the view has the next
+ * @param side (u32)
+ * @return (void)
+ */
+static void drawable(Buf* list, u32 id, u32 side) {
+    put(list, GPU_TEXTURE_NEW,
+        &(GpuTexture){
+            .id = id, .format = 70, .levels = 1, .w = side, .h_ = side, .d = 1, .renderable = true},
+        sizeof(GpuTexture), NULL, 0);
+    put(list, GPU_VIEW_NEW,
+        &(GpuView){.id = id + 1, .texture = id, .format = 70, .type = 2, .levels = 1, .layers = 1},
+        sizeof(GpuView), NULL, 0);
+}
+
+/**
+ * A view has the format of its texture, or its twin with the curve of sRGB if that was said.
+ * @return (void)
+ */
+static void test_view_formats(void) {
+    static const u32 as[]   = {125, 71, 252, VK_STENCILS};
+    const GpuTexture shared = {.levels = 1, .w = SIDE, .h_ = SIDE, .d = 1};
+    for (size_t i = 0; i < ARRAY_LEN(as) + 1; i++) {
+        Chip* c      = new_child();
+        GpuTexture t = shared;
+        t.id         = TEXTURE;
+        t.format     = 70;
+        t.viewed     = i == ARRAY_LEN(as);
+        vk_texture_new(c, &t);
+        vk_view_new(c, &(GpuView){.id      = VIEW,
+                                  .texture = TEXTURE,
+                                  .format  = t.viewed ? 71 : as[i],
+                                  .type    = 2,
+                                  .levels  = 1,
+                                  .layers  = 1});
+        CHECK(c->lost == !t.viewed && g_seen.views == (u32)t.viewed);
+    }
+}
+
+/**
+ * Only a view of a texture that programs may write is bound as one to write to.
+ * @return (void)
+ */
+static void test_storage_views(void) {
+    static const WgslDesc one = {WGSL_VK_TEXTURE, WGSL_DESC_IMAGE};
+    const GpuBind bind        = {.stage = GPU_STAGE_COMPUTE, .kind = GPU_BIND_TEXTURE, .id = VIEW};
+    Buf list                  = {0};
+    for (int writable = 0; writable < 2; writable++) {
+        Chip* c = new_child();
+        CHECK(pipeline(c, (GpuPipeline){.workgroup = {1, 1, 1}}, &one, 1, NULL));
+        put(&list, GPU_TEXTURE_NEW,
+            &(GpuTexture){.id       = TEXTURE,
+                          .format   = 70,
+                          .levels   = 1,
+                          .w        = SIDE,
+                          .h_       = SIDE,
+                          .d        = 1,
+                          .writable = writable},
+            sizeof(GpuTexture), NULL, 0);
+        put(&list, GPU_VIEW_NEW,
+            &(GpuView){
+                .id = VIEW, .texture = TEXTURE, .format = 70, .type = 2, .levels = 1, .layers = 1},
+            sizeof(GpuView), NULL, 0);
+        put(&list, GPU_COMPUTE, &(GpuWork){0}, sizeof(GpuWork), NULL, 0);
+        put(&list, GPU_USE, &(GpuUse){.id = PIPE}, sizeof(GpuUse), NULL, 0);
+        put(&list, GPU_BIND, &(GpuBinds){0}, sizeof(GpuBinds), &bind, sizeof bind);
+        put(&list, GPU_DISPATCH, &(GpuDispatch){.n = {1, 1, 1}}, sizeof(GpuDispatch), NULL, 0);
+        run(c, &list);
+        CHECK(c->lost == !writable && g_seen.dispatches == (u32)writable);
+    }
+    buf_free(&list);
+}
+
+/**
+ * A binding that begins where the chip cannot begin one is not used.
+ * @return (void)
+ */
+static void test_offsets(void) {
+    static const WgslDesc one = {0, WGSL_DESC_STORAGE};
+    Buf list                  = {0};
+    for (u64 at = 0; at <= 4; at += 4) {
+        Chip* c            = new_child();
+        const GpuBind bind = {.stage = GPU_STAGE_COMPUTE, .id = BUFFER, .at = at, .size = 16};
+        CHECK(pipeline(c, (GpuPipeline){.workgroup = {1, 1, 1}}, &one, 1, NULL));
+        put(&list, GPU_BUFFER_NEW, &(GpuBuffer){.id = BUFFER, .size = 64}, sizeof(GpuBuffer), NULL,
+            0);
+        put(&list, GPU_COMPUTE, &(GpuWork){0}, sizeof(GpuWork), NULL, 0);
+        put(&list, GPU_USE, &(GpuUse){.id = PIPE}, sizeof(GpuUse), NULL, 0);
+        put(&list, GPU_BIND, &(GpuBinds){0}, sizeof(GpuBinds), &bind, sizeof bind);
+        put(&list, GPU_DISPATCH, &(GpuDispatch){.n = {1, 1, 1}}, sizeof(GpuDispatch), NULL, 0);
+        run(c, &list);
+        CHECK(c->lost == (at != 0) && g_seen.dispatches == (u32)(at == 0));
+    }
+    buf_free(&list);
+}
+
+/**
+ * Numbers of a viewport that mean nothing or lie far away are held to what the chip takes.
+ * @return (void)
+ */
+static void test_viewport(void) {
+    static const f32 bad[][6] = {{__builtin_nanf(""), 0, 8, 8, 0, 1},
+                                 {1e30f, -1e30f, 1e30f, 1e30f, -5, 9},
+                                 {0, 0, __builtin_inff(), 8, __builtin_nanf(""), 2}};
+    Buf list                  = {0};
+    for (size_t i = 0; i < ARRAY_LEN(bad); i++) {
+        Chip* c    = new_child();
+        GpuState s = {.kind = GPU_STATE_VIEWPORT};
+        memcpy(s.f, bad[i], sizeof bad[i]);
+        drawable(&list, TEXTURE, SIDE);
+        put(&list, GPU_PASS, &(GpuPass){.color[0].view = TEXTURE + 1}, sizeof(GpuPass), NULL, 0);
+        put(&list, GPU_STATE, &s, sizeof s, NULL, 0);
+        run(c, &list);
+        const VcViewport* v = &g_seen.viewport;
+        CHECK(!c->lost);
+        CHECK(v->x >= -32768 && v->x + v->width <= 32767 && v->width <= 16384);
+        CHECK(v->y >= -32768 && v->y <= 32767 && -v->height <= 16384);
+        CHECK(v->minDepth >= 0 && v->minDepth <= 1 && v->maxDepth >= 0 && v->maxDepth <= 1);
+    }
+    buf_free(&list);
+}
+
+/**
+ * Copies between bytes and a texture begin at places and read parts that the format has.
+ * @return (void)
+ */
+static void test_transfers(void) {
+    static const struct {
+        u32 format;
+        u8 samples, part;
+        u64 at;
+        bool fine;
+    } all[] = {{70, 1, 0, 0, true},         {70, 1, 0, 2, false}, {70, 1, 1, 0, false},
+               {70, 1, 7, 0, false},        {70, 4, 0, 0, false}, {VK_DEPTH_BOTH, 1, 2, 2, false},
+               {VK_STENCILS, 1, 1, 0, true}};
+
+    Buf list = {0};
+    for (size_t i = 0; i < ARRAY_LEN(all); i++) {
+        Chip* c = new_child();
+        put(&list, GPU_BUFFER_NEW, &(GpuBuffer){.id = BUFFER, .size = 4096}, sizeof(GpuBuffer),
+            NULL, 0);
+        put(&list, GPU_TEXTURE_NEW,
+            &(GpuTexture){.id         = TEXTURE,
+                          .format     = all[i].format,
+                          .samples    = all[i].samples,
+                          .levels     = 1,
+                          .w          = 8,
+                          .h_         = 8,
+                          .d          = 1,
+                          .renderable = true},
+            sizeof(GpuTexture), NULL, 0);
+        put(&list, GPU_PICTURE,
+            &(GpuPicture){.r      = {.id          = TEXTURE,
+                                     .w           = 8,
+                                     .h_          = 8,
+                                     .d           = 1,
+                                     .row_bytes   = 32,
+                                     .image_bytes = 256,
+                                     .part        = all[i].part},
+                          .buffer = BUFFER,
+                          .at     = all[i].at},
+            sizeof(GpuPicture), NULL, 0);
+        run(c, &list);
+        const bool stencil_part = all[i].format == VK_STENCILS;
+        CHECK(c->lost == !all[i].fine || stencil_part);
+        CHECK(stencil_part || g_seen.transfers == (u32)all[i].fine);
+    }
+    buf_free(&list);
+}
+
+/**
+ * Textures with more levels than their size has, or lines with a height, are not made.
+ * @return (void)
+ */
+static void test_shapes_of_images(void) {
+    const GpuTexture bad[] = {
+        {.levels = 6, .w = SIDE, .h_ = SIDE, .d = 1},
+        {.levels = 1, .w = SIDE, .h_ = SIDE, .d = 1, .line = true},
+        {.levels = 2, .w = SIDE, .h_ = SIDE, .d = 1, .samples = 4},
+        {.levels = 1, .w = SIDE, .h_ = SIDE, .d = 1, .samples = 4, .writable = true}};
+    for (size_t i = 0; i < ARRAY_LEN(bad); i++) {
+        Chip* c      = new_child();
+        GpuTexture t = bad[i];
+        t.id         = TEXTURE;
+        t.format     = 70;
+        vk_texture_new(c, &t);
+        CHECK(c->lost);
+    }
+}
+
+/**
+ * A pipeline draws only into attachments of its formats and samples, which all have one size.
+ * @return (void)
+ */
+static void test_attachments(void) {
+    Buf list = {0};
+    for (int wrong = 0; wrong < 4; wrong++) {
+        Chip* c       = new_child();
+        GpuPipeline g = drawing();
+        g.samples     = 1;
+        g.color[0]    = (GpuBlend){.format = wrong == 1 ? 125 : 70, .write = 15};
+        CHECK(pipeline(c, g, NULL, 0, NULL));
+        drawable(&list, TEXTURE, SIDE);
+        drawable(&list, OTHER + 1, wrong == 2 ? SIDE / 2 : SIDE);
+        GpuPass pass = {.color[0].view = TEXTURE + 1};
+        if (wrong == 2)
+            pass.color[1].view = OTHER + 2;
+        if (wrong == 3)
+            pass.depth.view = TEXTURE + 1;
+        put(&list, GPU_PASS, &pass, sizeof pass, NULL, 0);
+        put(&list, GPU_USE, &(GpuUse){.id = PIPE}, sizeof(GpuUse), NULL, 0);
+        put(&list, GPU_SHAPES, &(GpuShapes){.count = 3, .instances = 1}, sizeof(GpuShapes), NULL,
+            0);
+        run(c, &list);
+        CHECK(c->lost == (wrong != 0) && g_seen.draws == (u32)(wrong == 0));
+    }
+    buf_free(&list);
+}
+
+/**
+ * What a pass discards is cleared by a pass of its own after it; what it stores is not.
+ * @return (void)
+ */
+static void test_discard(void) {
+    Buf list = {0};
+    for (int store = 0; store < 2; store++) {
+        Chip* c = new_child();
+        drawable(&list, TEXTURE, SIDE);
+        GpuPass pass = {.color[0] = {.view = TEXTURE + 1, .load = true, .store = store}};
+        put(&list, GPU_PASS, &pass, sizeof pass, NULL, 0);
+        put(&list, GPU_END, &(GpuWork){0}, sizeof(GpuWork), NULL, 0);
+        run(c, &list);
+        CHECK(!c->lost && g_seen.passes == 2u - (u32)store && g_seen.cleared == (u32)!store);
+    }
+    buf_free(&list);
+}
+
+/**
+ * A buffer is not copied onto the same bytes of itself.
+ * @return (void)
+ */
+static void test_onto_itself(void) {
+    Buf list = {0};
+    Chip* c  = new_child();
+    put(&list, GPU_BUFFER_NEW, &(GpuBuffer){.id = BUFFER, .size = 64}, sizeof(GpuBuffer), NULL, 0);
+    put(&list, GPU_BUFFER_COPY, &(GpuBuffer){.id = BUFFER, .from = BUFFER, .at = 4, .size = 32},
+        sizeof(GpuBuffer), NULL, 0);
+    run(c, &list);
+    CHECK(c->lost && !g_seen.overlapping);
+    buf_free(&list);
+}
+
+/**
+ * A command with a yes or no that is neither is damaged.
+ * @return (void)
+ */
+static void test_bools(void) {
+    Buf list = {0};
+    put(&list, GPU_TEXTURE_NEW, &(GpuTexture){.id = TEXTURE}, sizeof(GpuTexture), NULL, 0);
+    CHECK(gpu_next((const u8*)list.p, list.n, 0, false));
+    ((u8*)list.p)[offsetof(GpuTexture, writable)] = 2;
+    CHECK(!gpu_next((const u8*)list.p, list.n, 0, false));
+    list.n = 0;
+    put(&list, GPU_PASS, &(GpuPass){0}, sizeof(GpuPass), NULL, 0);
+    ((u8*)list.p)[offsetof(GpuPass, stencil.store)] = 3;
+    CHECK(!gpu_next((const u8*)list.p, list.n, 0, false));
+    buf_free(&list);
+}
+
+/**
+ * What indirect work counts stays its own memory after a wait between passes.
+ * @return (void)
+ */
+static void test_tally(void) {
+    static const WgslDesc one = {0, WGSL_DESC_STORAGE};
+    const GpuBind bind        = {.stage = GPU_STAGE_COMPUTE, .id = BUFFER, .size = 64};
+    Buf work = {0}, list = {0};
+    Chip* c = new_child();
+    CHECK(pipeline(c, (GpuPipeline){.workgroup = {1, 1, 1}}, &one, 1, NULL));
+    CHECK(vk_checker(c));
+    put(&list, GPU_BUFFER_NEW, &(GpuBuffer){.id = BUFFER, .size = 64}, sizeof(GpuBuffer), NULL, 0);
+    run(c, &list);
+    for (int pass = 0; pass < 2; pass++) {
+        put(&work, GPU_COMPUTE, &(GpuWork){0}, sizeof(GpuWork), NULL, 0);
+        put(&work, GPU_USE, &(GpuUse){.id = PIPE}, sizeof(GpuUse), NULL, 0);
+        put(&work, GPU_BIND, &(GpuBinds){0}, sizeof(GpuBinds), &bind, sizeof bind);
+        for (int i = 0; i <= pass; i++)
+            put(&work, GPU_DISPATCH, &(GpuDispatch){.indirect = BUFFER}, sizeof(GpuDispatch), NULL,
+                0);
+        put(&work, GPU_END, &(GpuWork){0}, sizeof(GpuWork), NULL, 0);
+    }
+    put(&list, GPU_WORK, &(GpuWork){0}, sizeof(GpuWork), work.p, work.n);
+    run(c, &list);
+    CHECK(!c->lost && g_seen.nwritten == 12);
+    for (u32 i = 0; i < g_seen.nwritten; i++) {
+        const VcDescriptorBufferInfo* tally = &g_seen.written[i - i % 4 + 3];
+        CHECK(i % 4 == 3 || g_seen.written[i].buffer != tally->buffer ||
+              g_seen.written[i].offset != tally->offset);
+    }
+    buf_free(&work);
+    buf_free(&list);
+}
+
+/**
+ * Blending that the format cannot, attributes that are not aligned or named twice, and a yes or
+ * no of an attribute that is neither make no pipeline.
+ * @return (void)
+ */
+static void test_attributes(void) {
+    const WgslFetch fine = {
+        .kind = WGSL_FETCH_FLOAT, .bytes = 4, .n = 2, .slot = GPU_VERTEX_SLOT, .stride = 8};
+    GpuPipeline blended     = drawing();
+    blended.color[0].format = 73;
+    CHECK(!pipeline(new_child(), blended, NULL, 0, NULL));
+    WgslFetch bad[3] = {fine, fine, fine};
+    bad[0].offset    = 2;
+    bad[1].stride    = 6;
+    memset(&bad[2].instance, 2, 1);
+    for (size_t i = 0; i < ARRAY_LEN(bad); i++)
+        CHECK(!pipeline(new_child(), drawing(), NULL, 0, &bad[i]));
+}
+
+/**
+ * No more samplers live than the chip takes, and integers are not blitted.
+ * @return (void)
+ */
+static void test_counts_and_blits(void) {
+    Chip* c                             = new_child();
+    c->limits.maxSamplerAllocationCount = 1;
+    vk_sampler_new(c, &(GpuSamplerNew){.id = SAMPLER, .lod_max = 1});
+    vk_sampler_new(c, &(GpuSamplerNew){.id = OTHER, .lod_max = 1});
+    CHECK(c->lost && g_seen.samplers == 1);
+    c        = new_child();
+    Buf list = {0};
+    for (u32 id = TEXTURE; id <= TEXTURE + 1; id++)
+        put(&list, GPU_TEXTURE_NEW,
+            &(GpuTexture){.id = id, .format = 73, .levels = 1, .w = SIDE, .h_ = SIDE, .d = 1},
+            sizeof(GpuTexture), NULL, 0);
+    put(&list, GPU_TEXTURE_DRAW, &(GpuCopy){.from = TEXTURE, .to = TEXTURE + 1}, sizeof(GpuCopy),
+        NULL, 0);
+    run(c, &list);
+    CHECK(c->lost);
+    buf_free(&list);
+}
+
+/**
  * Run all tests.
  * @return (int)
  */
@@ -912,6 +1385,19 @@ int main(void) {
     test_samplers();
     test_views();
     test_numbers();
+    test_view_formats();
+    test_storage_views();
+    test_offsets();
+    test_viewport();
+    test_transfers();
+    test_shapes_of_images();
+    test_attachments();
+    test_discard();
+    test_onto_itself();
+    test_bools();
+    test_tally();
+    test_attributes();
+    test_counts_and_blits();
     TEST_DONE();
 }
 #else
