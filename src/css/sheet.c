@@ -818,7 +818,10 @@ static Rule* parse_statement(Rule* parent, Syn* y, Order* ord) {
     }
     if (kw == KW_property && !nested) {
         r = rule_new(s, parent, RULE_PROPERTY);
-        return property_statement(r, y->prelude) ? r : NULL;
+        if (property_statement(r, y->prelude))
+            return r;
+        rule_free(r);
+        return NULL;
     }
     if (kw == KW_namespace && top && !ord->past_namespace) {
         r = rule_new(s, parent, RULE_NAMESPACE);

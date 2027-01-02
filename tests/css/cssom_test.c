@@ -461,7 +461,8 @@ static void rule_edits(void) {
  */
 static void dropped(void) {
     Sheet* s = sheet_parse(S("a { b {} d: } @media print { a { e { } f: ; } } @property --x { "
-                             "syntax: '<length>'; inherits: false; initial-value: red }"),
+                             "syntax: '<length>'; inherits: false; initial-value: red } "
+                             "@property --g:}"),
                            S("http://x/"), ORIGIN_AUTHOR);
     CHECK(sheet_nrules(s) == 2 && rule_nchildren(sheet_rule(s, 0)) == 1);
     sheet_unref(s);
