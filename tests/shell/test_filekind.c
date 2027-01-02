@@ -676,6 +676,14 @@ static void rare_names(void) {
     IS("Resize.action", "App");
     IS("Game.ipa", "App");
     IS("help.chm", "Windows program");
+    static const char* const more[] = {"a.flatpak", "a.flatpakref", "a.flatpakrepo", "a.snap"};
+    for (size_t i = 0; i < ARRAY_LEN(more); i++)
+        IS(more[i], "Linux program");
+    static const char* const win[] = {
+        "a.msp", "a.msu", "a.scf", "a.gadget", "a.diagcab", "a.appref-ms", "a.settingcontent-ms"};
+    for (size_t i = 0; i < ARRAY_LEN(win); i++)
+        IS(win[i], "Windows program");
+    IS("a.apkm", "Android app");
     zip("Backup.shortcut");
     IS("a.zip", "Archive with a script");
 }
