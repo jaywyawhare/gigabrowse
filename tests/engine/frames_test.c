@@ -528,6 +528,8 @@ static void test_local(Browser* b) {
     CHECK(scratch_new(dir, "local"));
     put_page(dir, "one.html", "<title>one</title><a href=two.html>on</a>");
     put_page(dir, "two.html", "<title>two</title>");
+    put_page(dir, "own.js", "window.own = 1");
+    put_page(dir, "three.html", "<title>three</title><script src=own.js></script>");
     Page* p = page_new(b, &host, 400, 300, 1);
     page_navigate(p, S("data:text/html,<title>typed</title><p>x"));
     CHECK(gives(p, "document.title + self.origin", "typednull"));
@@ -542,6 +544,9 @@ static void test_local(Browser* b) {
     CHECK(page_is_far(p));
     CHECK(gives(p, "document.querySelector('a')?.click(), document.title", "two"));
     CHECK(page_is_far(p));
+    snprintf(url, sizeof url, "file://%s/three.html", dir);
+    page_navigate(p, str_c(url));
+    CHECK(gives(p, "document.title + window.own", "three1"));
     page_free(p);
     CHECK(scratch_free(dir));
 }

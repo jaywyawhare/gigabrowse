@@ -156,9 +156,10 @@ static bool headers_fine(Str lines) {
  */
 static SbVerdict check_fetch(const SbIdentity* who, const RmFetch* f) {
     static const char* const dests[] = {
-        "",         "audio",        "audioworklet", "font",        "image",         "json",
-        "manifest", "paintworklet", "report",       "script",      "serviceworker", "sharedworker",
-        "style",    "track",        "video",        "webidentity", "worker",        "xslt"};
+        "",         "audio",        "audioworklet", "font",   "image",         "json",
+        "manifest", "paintworklet", "report",       "script", "serviceworker", "sharedworker",
+        "style",    "text",         "track",        "video",  "webidentity",   "worker",
+        "xslt"};
     bool known = false;
     for (size_t i = 0; i < ARRAY_LEN(dests); i++)
         known |= str_eq(f->dest, str_c(dests[i]));

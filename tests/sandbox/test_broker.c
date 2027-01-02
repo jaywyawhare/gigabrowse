@@ -105,6 +105,8 @@ static void test_fetch(void) {
     CHECK(ask(&shop, RM_FETCH, &f) == SB_END);
     f.dest = S("image\r\nCookie: a=b");
     CHECK(ask(&shop, RM_FETCH, &f) == SB_END);
+    f.dest = S("text");
+    CHECK(ask(&shop, RM_FETCH, &f) == SB_ALLOW);
     f.dest = S("");
     CHECK(ask(&shop, RM_FETCH, &f) == SB_ALLOW);
     f.mode = MODE_NAVIGATE;
