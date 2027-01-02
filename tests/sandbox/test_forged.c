@@ -266,6 +266,8 @@ static void test_forged(void) {
     with("socket", false);
     with("delete", false);
     CHECK(!seen_delete);
+    with("flood", false);
+    CHECK(srv_poured < 40 << 20);
 }
 
 /**

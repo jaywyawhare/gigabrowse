@@ -18,6 +18,7 @@ struct FarRequest {
     Buf data, error;
     NetResponse kept;
     bool judge;
+    u64 unread;
 };
 
 /**
@@ -85,6 +86,7 @@ static bool send_some(FarRequest* q) {
         const Str part = str_sub(buf_str(&q->data), at, at + FAR_BLOCK_MAX / 2);
         if (!far_send_process(q->pr, FM_DATA, q->page, &(FmBlock){q->id, part}))
             break;
+        q->unread += part.n;
         at += part.n;
         went = true;
     }
@@ -548,7 +550,8 @@ void far_cancel(FarProcess* pr, u32 number, u64 id) {
 }
 
 /**
- * Note that the renderer has used some bytes of an answer, or holds more of them.
+ * Note that the renderer has used some bytes of an answer, or holds more of them. It has used no
+ * more than it was sent, whatever it says.
  * @param pr (FarProcess*)
  * @param number (u32) of the page
  * @param m (const FmRead*)
@@ -556,8 +559,11 @@ void far_cancel(FarProcess* pr, u32 number, u64 id) {
  */
 void far_read(FarProcess* pr, u32 number, const FmRead* m) {
     FarRequest* q = find(pr, number, m->id);
-    if (q && q->r)
-        net_unread(q->r, m->less ? (ptrdiff_t)m->n : -(ptrdiff_t)m->n);
+    if (!q || !q->r)
+        return;
+    const u64 n = m->less ? m->n : MIN(m->n, q->unread);
+    q->unread   = m->less ? q->unread + n : q->unread - n;
+    net_unread(q->r, m->less ? (ptrdiff_t)n : -(ptrdiff_t)n);
 }
 
 /**
