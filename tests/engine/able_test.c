@@ -103,10 +103,20 @@ int main(int argc, char** argv) {
              "e",
              "NotSupportedError");
     }
+    static const MediaPlatform decodes = {.encodes = but_aac};
+    media_set_platform(&decodes);
+    if (SANDBOXES)
+        told(true,
+             "typeof MediaRecorder + ' ' + new RTCPeerConnection().createDataChannel('d').label",
+             "undefined d");
     media_absent = true;
     for (int apart = 0; apart <= SANDBOXES; apart++) {
         told(apart, "document.createElement('video').canPlayType('video/webm') || 'no'", "no");
-        told(apart, RECORDED, "000000");
+        told(apart,
+             "typeof MediaRecorder + typeof RTCPeerConnection + ('MediaRecorder' in window) + "
+             "Object.getOwnPropertyNames(window).includes('RTCPeerConnection') + "
+             "typeof RTCSessionDescription",
+             "undefinedundefinedfalsefalsefunction");
     }
     sandbox_cool();
     TEST_DONE();

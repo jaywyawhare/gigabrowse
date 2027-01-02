@@ -1126,6 +1126,7 @@ f64 web_storage_usage(Web* w);
 Str web_user_agent(Web* w);
 bool web_gpc(Web* w);
 void web_put_mask(Web* w);
+bool web_lacks(const char* name);
 bool web_unshared(const Web* w);
 bool web_recent_activation(Web* w);
 void web_storage_rt_free(WebRT* rt);

@@ -15,10 +15,20 @@ void web_put_mask(Web* w) {
         w->apart = w->isolated;
     if (!w->apart)
         js_delete(w->cx, js_global(w->cx), S("SharedArrayBuffer"));
-    static const char* const coded[] = {"RTCPeerConnection", "MediaRecorder"};
-    const bool none = media_absent || (web_is_sealed() && !media_platform()->picture_encoder);
-    for (size_t i = 0; none && i < ARRAY_LEN(coded); i++)
-        js_delete(w->cx, js_global(w->cx), str_c(coded[i]));
+}
+
+/**
+ * Tell whether an interface is left out as the system has no means for it. A connection stays
+ * where nothing can be coded, for its data channels.
+ * @param name (const char*) of the interface
+ * @return (bool)
+ */
+bool web_lacks(const char* name) {
+    const bool records = !strcmp(name, "MediaRecorder");
+    if (!records && strcmp(name, "RTCPeerConnection") != 0)
+        return false;
+    const MediaPlatform* p = media_platform();
+    return media_absent || (records && web_is_sealed() && !p->picture_encoder && !p->sound_encoder);
 }
 
 /**

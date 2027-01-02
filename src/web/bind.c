@@ -1242,6 +1242,8 @@ static const WebName* find_name(Str s) {
 static bool name_exposed(Web* w, const WebName* n) {
     if (!wg_on() && (!strncmp(n->name, "GPU", 3) || !strncmp(n->name, "WGSL", 4)))
         return false;
+    if (web_lacks(n->name))
+        return false;
     if (w->worker && web_worker_is_worklet(w->worker))
         return web_ifaces[n->iface].flags & WIF_WORKLET;
     return (web_worker_service(w->worker) ? web_ifaces[n->iface].flags & WIF_SERVICE
