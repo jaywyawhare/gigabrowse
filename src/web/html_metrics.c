@@ -760,9 +760,9 @@ WEB_OP(Element, checkVisibility) {
         return JS_FALSE;
     const WVal* d = w->a[0].dict;
     bool op       = d[WD_CheckVisibilityOptions_checkOpacity].b ||
-              d[WD_CheckVisibilityOptions_opacityProperty].b,
-         vis = d[WD_CheckVisibilityOptions_checkVisibilityCSS].b ||
-               d[WD_CheckVisibilityOptions_visibilityProperty].b;
+                    d[WD_CheckVisibilityOptions_opacityProperty].b,
+         vis      = d[WD_CheckVisibilityOptions_checkVisibilityCSS].b ||
+                    d[WD_CheckVisibilityOptions_visibilityProperty].b;
     if (vis && cs_of(ELEM) && cs_of(ELEM)->visibility)
         return JS_FALSE;
     for (Node* p = NODE; p; p = flat_parent(p)) {
@@ -811,6 +811,23 @@ static Node* retarget(Node* n, Node* scope) {
 }
 
 /**
+ * Return the area of an image map when the hit is on an image that has one there, else what was
+ * hit.
+ * @param b (Box*)
+ * @param n (Node*)
+ * @param x (f32)
+ * @param y (f32)
+ * @return (Node*)
+ */
+static Node* through_map(Box* b, Node* n, f32 x, f32 y) {
+    if (!n || !el_is(n, T_img) || !b)
+        return n;
+    Rect c     = box_content_rect(b);
+    Element* a = web_area_at((Element*)n, x - c.x, y - c.y);
+    return a ? &a->n : n;
+}
+
+/**
  * elementFromPoint of a document or shadow root: the topmost element there, as that tree sees it.
  * @param w (WCall*)
  * @return (JSValue)
@@ -821,8 +838,9 @@ static JSValue element_at(WCall* w) {
         return JS_NULL;
     f32 x, y;
     page_scroll_pos(me->page, &x, &y);
-    Hit h = hit_test(page_layout(me->page), (f32)w->a[0].d + x, (f32)w->a[1].d + y);
-    return web_wrap_node(w->w, h.node ? retarget(h.node, NODE) : (Node*)doc_element(NODE->doc));
+    Hit h   = hit_test(page_layout(me->page), (f32)w->a[0].d + x, (f32)w->a[1].d + y);
+    Node* n = h.node ? through_map(h.box, h.node, h.x, h.y) : NULL;
+    return web_wrap_node(w->w, n ? retarget(n, NODE) : (Node*)doc_element(NODE->doc));
 }
 
 WEB_OP(Document, elementFromPoint) { return element_at(w); }
@@ -860,6 +878,10 @@ static JSValue elements_at(WCall* w) {
     f32 x, y;
     page_scroll_pos(me->page, &x, &y);
     Found f = {.scope = NODE};
+    Hit h   = hit_test(page_layout(me->page), (f32)w->a[0].d + x, (f32)w->a[1].d + y);
+    Node* n = h.node ? through_map(h.box, h.node, h.x, h.y) : NULL;
+    if (n && n != h.node)
+        vec_push(&f.v, retarget(n, NODE));
     hit_test_all(page_layout(me->page), (f32)w->a[0].d + x, (f32)w->a[1].d + y, found, &f);
     Element* r = doc_element(NODE->doc);
     if (r && (!f.v.n || vec_last(&f.v) != &r->n))

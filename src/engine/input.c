@@ -90,114 +90,6 @@ MouseInfo mouse_for(View* v, const MouseInfo* m, f32 x, f32 y) {
     return r;
 }
 
-/**
- * Read the numbers of a coords attribute; anything else separates them.
- * @param s (Str)
- * @param out (f32*)
- * @param max (size_t)
- * @return (size_t) how many were written
- */
-static size_t read_coords(Str s, f32* out, size_t max) {
-    size_t n = 0, i = 0;
-    while (n < max) {
-        while (i < s.n && !ch_digit((u8)s.p[i]) && s.p[i] != '-' && s.p[i] != '.')
-            i++;
-        if (i >= s.n)
-            break;
-        char b[24];
-        size_t l = 0;
-        for (; i < s.n && (ch_digit((u8)s.p[i]) || s.p[i] == '-' || s.p[i] == '.'); i++)
-            if (l + 1 < sizeof b)
-                b[l++] = s.p[i];
-        b[l]     = 0;
-        out[n++] = strtof(b, NULL);
-    }
-    return n;
-}
-
-/**
- * Tell whether a point is in a polygon, by the even-odd rule.
- * @param k (const f32*) x and y of each corner in turn
- * @param n (size_t) how many corners
- * @param x (f32)
- * @param y (f32)
- * @return (bool)
- */
-static bool in_polygon(const f32* k, size_t n, f32 x, f32 y) {
-    bool in = false;
-    if (n < 3)
-        return false;
-    for (size_t i = 0, j = n - 1; i < n; j = i++) {
-        f32 xi = k[2 * i], yi = k[2 * i + 1], xj = k[2 * j], yj = k[2 * j + 1];
-        if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi)
-            in = !in;
-    }
-    return in;
-}
-
-/**
- * Tell whether a point is in the shape of an area that is not the default one.
- * @param shape (Str)
- * @param coords (Str)
- * @param x (f32)
- * @param y (f32)
- * @return (bool)
- */
-static bool in_shape(Str shape, Str coords, f32 x, f32 y) {
-    f32 k[256];
-    size_t n = read_coords(coords, k, ARRAY_LEN(k));
-    if (str_starts(shape, S("circ")))
-        return n >= 3 && (x - k[0]) * (x - k[0]) + (y - k[1]) * (y - k[1]) <= k[2] * k[2];
-    if (str_starts(shape, S("poly")))
-        return in_polygon(k, n / 2, x, y);
-    return n >= 4 && x >= MIN(k[0], k[2]) && x < MAX(k[0], k[2]) && y >= MIN(k[1], k[3]) &&
-           y < MAX(k[1], k[3]);
-}
-
-/**
- * Find the map element with a name or id; NULL when the document has none.
- * @param doc (Document*)
- * @param name (Str)
- * @return (Element*)
- */
-static Element* image_map(Document* doc, Str name) {
-    for (Node* n = &doc->n; n; n = node_next(n, &doc->n))
-        if (el_is(n, T_map) &&
-            (str_eq(el_get((Element*)n, A_name), name) || str_eq(el_get((Element*)n, A_id), name)))
-            return (Element*)n;
-    return NULL;
-}
-
-/**
- * Return the <area> of an image map at x, y in the image, or NULL.
- * @param v (View*)
- * @param img (Element*)
- * @param x (f32)
- * @param y (f32)
- * @return (Element*)
- */
-static Element* area_at(View* v, Element* img, f32 x, f32 y) {
-    static Atom usemap, coords, shape;
-    if (!usemap) {
-        usemap = ATOM("usemap");
-        coords = ATOM("coords");
-        shape  = ATOM("shape");
-    }
-    Str u = el_get(img, usemap);
-    if (u.n < 2 || u.p[0] != '#')
-        return NULL;
-    Element* map = image_map(v->doc, str_sub(u, 1, u.n));
-    for (Node* n = map ? map->n.first : NULL; n; n = node_next(n, &map->n)) {
-        if (!el_is(n, T_area))
-            continue;
-        Element* a = (Element*)n;
-        Str kind   = el_get(a, shape);
-        if (str_ieq(kind, S("default")) || in_shape(kind, el_get(a, coords), x, y))
-            return a;
-    }
-    return NULL;
-}
-
 typedef struct Skip {
     View* v;
     Element* hit;
@@ -245,7 +137,7 @@ Spot spot_at(Page* top, f32 x, f32 y) {
         s.el = e;
         if (el_is(&e->n, T_img) && s.hit.box) {
             Rect c     = box_content_rect(s.hit.box);
-            Element* a = area_at(v, e, s.hit.x - c.x, s.hit.y - c.y);
+            Element* a = web_area_at(e, s.hit.x - c.x, s.hit.y - c.y);
             if (a)
                 s.el = a;
         }

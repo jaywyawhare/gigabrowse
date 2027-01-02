@@ -151,6 +151,8 @@ JSValue web_wrap_node(Web* w, Node* n);
 
 Node* web_unwrap_node(JSValue v);
 
+Element* web_area_at(Element* img, f32 x, f32 y);
+
 bool web_moving(Web* w);
 
 JSValue web_throw_dom(JSContext* cx, const char* name, const char* fmt, ...) PRINTF_LIKE(3, 4);

@@ -235,6 +235,16 @@ static void t_links(void) {
     click_n(1);
     M.meta = false;
     CHECK_STR(buf_str(&H.opened), S("http://example.test/dir/in _blank 0;"));
+    JS("var r = i.getBoundingClientRect(), x = r.x + 25, y = r.y + 25; "
+       "[document.elementFromPoint(x, y).id, document.elementsFromPoint(x, y)[0].id].join()",
+       "ar,ar");
+    JS("ar.shape = 'rect'; ar.coords = '20a9,20,30,30'; "
+       "document.elementFromPoint(r.x + 25, r.y + 25).id",
+       "ar");
+    JS("ar.shape = 'circle'; ar.coords = '25,25,0'; "
+       "document.elementFromPoint(r.x + 25, r.y + 25).id",
+       "i");
+    js("ar.coords = '25,25,10'");
     click("i");
     JS("location.hash", "#area");
     js("location.hash = ''");
