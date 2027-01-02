@@ -69,6 +69,7 @@ typedef struct WS {
     JSValue error, writer, ctl;
     VEC(JSValue) reqs;
     JSValue in_write, close_req, in_close, abort_promise, abort_reason;
+    JSValue of;
 } WS;
 
 typedef struct WW {

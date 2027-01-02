@@ -365,7 +365,7 @@ static bool chunk_size(Web* w, JSValue fn, JSValue chunk, f64* out) {
  * @param p (void*)
  * @return (void)
  */
-static void rs_trace(JSTracer* t, void* p) {
+void web_rs_trace(JSTracer* t, void* p) {
     RS* s = p;
     js_trace(t, s->reader);
     js_trace(t, s->ctl);
@@ -434,8 +434,7 @@ static void br_trace(JSTracer* t, void* p) {
     js_trace(t, ((BR*)p)->view);
 }
 
-JSValue web_readable_transfer(Web* to, void* self, bool check);
-WEB_CLASS(ReadableStream, .trace = rs_trace, .transfer = web_readable_transfer);
+WEB_CLASS(ReadableStream, .trace = web_rs_trace, .transfer = web_readable_transfer);
 WEB_CLASS(ReadableStreamDefaultReader, .trace = rd_trace, .finalize = rd_free);
 WEB_CLASS(ReadableStreamBYOBReader, .trace = rd_trace, .finalize = rd_free);
 WEB_CLASS(ReadableStreamDefaultController, .trace = rc_trace, .finalize = rc_free);
@@ -1917,6 +1916,25 @@ WEB_OP(ReadableStream, pipeThrough) {
 }
 
 /**
+ * Create a stream of an interface that inherits ReadableStream, fed from C.
+ * @param w (Web*)
+ * @param iface (WebIfaceId)
+ * @param pull (StreamFn)
+ * @param cancel (StreamFn)
+ * @param d (JSValue) given to both
+ * @param hwm (f64)
+ * @param bytes (bool) a byte stream
+ * @return (JSValue)
+ */
+JSValue web_readable_of(Web* w, WebIfaceId iface, StreamFn pull, StreamFn cancel, JSValue d,
+                        f64 hwm, bool bytes) {
+    JSValue s = SELF(web_obj_new(w, iface, sizeof(RS)));
+    rc_setup(w, s, (StreamAlgo){0}, (StreamAlgo){.c = pull, .self = d},
+             (StreamAlgo){.c = cancel, .self = d}, hwm, 0, bytes, 0);
+    return s;
+}
+
+/**
  * Create a stream whose pull and cancel are C functions called with d.
  * @param w (Web*)
  * @param pull (StreamFn)
@@ -1927,8 +1945,7 @@ WEB_OP(ReadableStream, pipeThrough) {
  * @return (JSValue)
  */
 JSValue web_readable(Web* w, StreamFn pull, StreamFn cancel, JSValue d, f64 hwm, bool bytes) {
-    return rs_create(w, (StreamAlgo){0}, (StreamAlgo){.c = pull, .self = d},
-                     (StreamAlgo){.c = cancel, .self = d}, hwm, 0, bytes);
+    return web_readable_of(w, WI_ReadableStream, pull, cancel, d, hwm, bytes);
 }
 
 /**

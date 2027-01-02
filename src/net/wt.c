@@ -378,6 +378,12 @@ void wt_command(WsConn* w, Str msg) {
         buf_free(&d);
         break;
     }
+    case WT_ORDER:
+        if (s && m.data.n == sizeof s->group) {
+            s->order = (i64)m.n;
+            memcpy(&s->group, m.data.p, sizeof s->group);
+        }
+        break;
     case WT_STATS:
         counts(t, m.id);
         return;

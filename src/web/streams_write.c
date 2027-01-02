@@ -6,7 +6,7 @@
  * @param p (void*)
  * @return (void)
  */
-static void ws_trace(JSTracer* t, void* p) {
+void web_ws_trace(JSTracer* t, void* p) {
     WS* s = p;
     js_trace(t, s->error);
     js_trace(t, s->writer);
@@ -16,6 +16,7 @@ static void ws_trace(JSTracer* t, void* p) {
     js_trace(t, s->in_close);
     js_trace(t, s->abort_promise);
     js_trace(t, s->abort_reason);
+    js_trace(t, s->of);
     for (size_t i = 0; i < s->reqs.n; i++)
         js_trace(t, s->reqs.p[i]);
 }
@@ -26,7 +27,7 @@ static void ws_trace(JSTracer* t, void* p) {
  * @param p (void*)
  * @return (void)
  */
-static void wstream_free(JSRuntime* rt, void* p) { vec_free(&((WS*)p)->reqs); }
+void web_ws_free(JSRuntime* rt, void* p) { vec_free(&((WS*)p)->reqs); }
 
 /**
  * Mark the stream and the promises of a writer.
@@ -66,8 +67,7 @@ static void wc_trace(JSTracer* t, void* p) {
  */
 static void wc_free(JSRuntime* rt, void* p) { queue_free(&((WC*)p)->q); }
 
-JSValue web_writable_transfer(Web* to, void* self, bool check);
-WEB_CLASS(WritableStream, .trace = ws_trace, .finalize = wstream_free,
+WEB_CLASS(WritableStream, .trace = web_ws_trace, .finalize = web_ws_free,
           .transfer = web_writable_transfer);
 WEB_CLASS(WritableStreamDefaultWriter, .trace = ww_trace);
 WEB_CLASS(WritableStreamDefaultController, .trace = wc_trace, .finalize = wc_free);
@@ -1325,6 +1325,24 @@ WEB_OP(TransformStreamDefaultController, terminate) {
 }
 
 /**
+ * Create a stream of an interface that inherits WritableStream, with a sink in C.
+ * @param w (Web*)
+ * @param iface (WebIfaceId)
+ * @param write (StreamFn)
+ * @param close (StreamFn)
+ * @param abort (StreamFn)
+ * @param d (JSValue) given to all three
+ * @return (JSValue)
+ */
+JSValue web_writable_of(Web* w, WebIfaceId iface, StreamFn write, StreamFn close, StreamFn abort,
+                        JSValue d) {
+    JSValue s = SELF(web_obj_new(w, iface, sizeof(WS)));
+    wc_setup(w, s, (StreamAlgo){0}, (StreamAlgo){.c = write, .self = d},
+             (StreamAlgo){.c = close, .self = d}, (StreamAlgo){.c = abort, .self = d}, 1, 0);
+    return s;
+}
+
+/**
  * Create a stream whose sink is C functions that get d; high water mark 1.
  * @param w (Web*)
  * @param write (StreamFn)
@@ -1334,9 +1352,7 @@ WEB_OP(TransformStreamDefaultController, terminate) {
  * @return (JSValue)
  */
 JSValue web_writable(Web* w, StreamFn write, StreamFn close, StreamFn abort, JSValue d) {
-    return ws_create(w, (StreamAlgo){0}, (StreamAlgo){.c = write, .self = d},
-                     (StreamAlgo){.c = close, .self = d}, (StreamAlgo){.c = abort, .self = d}, 1,
-                     0);
+    return web_writable_of(w, WI_WritableStream, write, close, abort, d);
 }
 
 typedef struct Strat {

@@ -92,6 +92,8 @@ typedef struct QuicStream {
     QIn in;
     u64 tx_max, rx_max, rx_final;
     int urgency;
+    u32 group;
+    i64 order;
     bool rx_done;
     bool paused, tell_max;
     bool reset, tell_reset, stop, tell_stop;

@@ -496,6 +496,7 @@ typedef enum {
     WT_READY,
     WT_DRAIN,
     WT_STATS,
+    WT_ORDER,
     WT_KINDS
 } WtKind;
 

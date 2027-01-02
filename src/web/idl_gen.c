@@ -3403,10 +3403,15 @@ JSValue wi_WebTransportDatagramDuplexStream_writable_get(WCall* w);
 JSValue wi_WebTransportError_ctor(WCall* w);
 JSValue wi_WebTransportError_source_get(WCall* w);
 JSValue wi_WebTransportError_streamErrorCode_get(WCall* w);
+JSValue wi_WebTransportSendStream_sendGroup_get(WCall* w);
+JSValue wi_WebTransportSendStream_sendGroup_set(WCall* w);
+JSValue wi_WebTransportSendStream_sendOrder_get(WCall* w);
+JSValue wi_WebTransportSendStream_sendOrder_set(WCall* w);
 JSValue wi_WebTransport_close(WCall* w);
 JSValue wi_WebTransport_closed_get(WCall* w);
 JSValue wi_WebTransport_congestionControl_get(WCall* w);
 JSValue wi_WebTransport_createBidirectionalStream(WCall* w);
+JSValue wi_WebTransport_createSendGroup(WCall* w);
 JSValue wi_WebTransport_createUnidirectionalStream(WCall* w);
 JSValue wi_WebTransport_ctor(WCall* w);
 JSValue wi_WebTransport_datagrams_get(WCall* w);
@@ -3957,6 +3962,9 @@ extern const WebClassOps wc_WebSocket;
 extern const WebClassOps wc_WebTransport;
 extern const WebClassOps wc_WebTransportBidirectionalStream;
 extern const WebClassOps wc_WebTransportDatagramDuplexStream;
+extern const WebClassOps wc_WebTransportReceiveStream;
+extern const WebClassOps wc_WebTransportSendGroup;
+extern const WebClassOps wc_WebTransportSendStream;
 extern const WebClassOps wc_Window;
 extern const WebClassOps wc_WindowClient;
 extern const WebClassOps wc_Worker;
@@ -45872,11 +45880,13 @@ static const WebType t3138[] = {{WT_DICT, 0, 304, NULL, 0, NULL}};
 static const WebArg a3139[]  = {
     {.name = "options", .t = t3138, .optional = 1, .variadic = 0, .dk = WD_EMPTY}};
 static const WebSig g3140[]  = {{a3139, 1, 0, 0, t136}};
-static const WebType t3141[] = {{WT_DICT, 0, 305, NULL, 0, NULL}};
-static const WebArg a3142[]  = {
+static const WebType t3141[] = {{WT_IFACE, 0, WI_WebTransportSendGroup, NULL, 0, NULL}};
+static const WebSig g3142[]  = {{NULL, 0, 0, 0, t3141}};
+static const WebType t3143[] = {{WT_DICT, 0, 305, NULL, 0, NULL}};
+static const WebArg a3144[]  = {
     {.name = "url", .t = t144, .optional = 0, .variadic = 0, .dk = WD_NONE},
-    {.name = "options", .t = t3141, .optional = 1, .variadic = 0, .dk = WD_EMPTY}};
-static const WebSig g3143[]             = {{a3142, 2, 1, 0, NULL}};
+    {.name = "options", .t = t3143, .optional = 1, .variadic = 0, .dk = WD_EMPTY}};
+static const WebSig g3145[]             = {{a3144, 2, 1, 0, NULL}};
 static const WebMember m_WebTransport[] = {{.name   = "getStats",
                                             .kind   = WM_OP,
                                             .flags  = WMF_PROMISE,
@@ -45964,34 +45974,41 @@ static const WebMember m_WebTransport[] = {{.name   = "getStats",
                                             .flags = 0,
                                             .fn = wi_WebTransport_incomingUnidirectionalStreams_get,
                                             .set  = NULL,
-                                            .type = t134}};
-static const WebType t3144[] = {{WT_IFACE, 0, WI_WebTransportReceiveStream, NULL, 0, NULL}};
-static const WebType t3145[] = {{WT_IFACE, 0, WI_WebTransportSendStream, NULL, 0, NULL}};
+                                            .type = t134},
+                                           {.name   = "createSendGroup",
+                                            .kind   = WM_OP,
+                                            .flags  = 0,
+                                            .fn     = wi_WebTransport_createSendGroup,
+                                            .length = 0,
+                                            .sigs   = g3142,
+                                            .nsigs  = 1}};
+static const WebType t3146[] = {{WT_IFACE, 0, WI_WebTransportReceiveStream, NULL, 0, NULL}};
+static const WebType t3147[] = {{WT_IFACE, 0, WI_WebTransportSendStream, NULL, 0, NULL}};
 static const WebMember m_WebTransportBidirectionalStream[] = {
     {.name  = "readable",
      .kind  = WM_ATTR,
      .flags = 0,
      .fn    = wi_WebTransportBidirectionalStream_readable_get,
      .set   = NULL,
-     .type  = t3144},
+     .type  = t3146},
     {.name  = "writable",
      .kind  = WM_ATTR,
      .flags = 0,
      .fn    = wi_WebTransportBidirectionalStream_writable_get,
      .set   = NULL,
-     .type  = t3145}};
-static const WebType t3146[] = {{WT_DICT, 0, 306, NULL, 0, NULL}};
-static const WebArg a3147[]  = {
-    {.name = "options", .t = t3146, .optional = 1, .variadic = 0, .dk = WD_EMPTY}};
-static const WebType t3148[] = {{WT_ABSENT, 0, 0, NULL, 0, "WebTransportDatagramsWritable"}};
-static const WebSig g3149[]  = {{a3147, 1, 0, 0, t3148}};
+     .type  = t3147}};
+static const WebType t3148[] = {{WT_DICT, 0, 306, NULL, 0, NULL}};
+static const WebArg a3149[]  = {
+    {.name = "options", .t = t3148, .optional = 1, .variadic = 0, .dk = WD_EMPTY}};
+static const WebType t3150[] = {{WT_ABSENT, 0, 0, NULL, 0, "WebTransportDatagramsWritable"}};
+static const WebSig g3151[]  = {{a3149, 1, 0, 0, t3150}};
 static const WebMember m_WebTransportDatagramDuplexStream[] = {
     {.name   = "createWritable",
      .kind   = WM_OP,
      .flags  = 0,
      .fn     = wi_WebTransportDatagramDuplexStream_createWritable,
      .length = 0,
-     .sigs   = g3149,
+     .sigs   = g3151,
      .nsigs  = 1},
     {.name  = "readable",
      .kind  = WM_ATTR,
@@ -46198,17 +46215,17 @@ static const WebMember m_WorkerNavigator[] = {
      .fn    = wi_NavigatorGPU_gpu_get,
      .set   = NULL,
      .type  = t2300}};
-static const WebType t3150[] = {{WT_DICT, 0, 307, NULL, 0, NULL}};
-static const WebArg a3151[]  = {
+static const WebType t3152[] = {{WT_DICT, 0, 307, NULL, 0, NULL}};
+static const WebArg a3153[]  = {
     {.name = "moduleURL", .t = t144, .optional = 0, .variadic = 0, .dk = WD_NONE},
-    {.name = "options", .t = t3150, .optional = 1, .variadic = 0, .dk = WD_EMPTY}};
-static const WebSig g3152[]             = {{a3151, 2, 1, 0, t136}};
+    {.name = "options", .t = t3152, .optional = 1, .variadic = 0, .dk = WD_EMPTY}};
+static const WebSig g3154[]             = {{a3153, 2, 1, 0, t136}};
 static const WebMember m_Worklet[]      = {{.name   = "addModule",
                                             .kind   = WM_OP,
                                             .flags  = WMF_PROMISE,
                                             .fn     = wi_Worklet_addModule,
                                             .length = 1,
-                                            .sigs   = g3152,
+                                            .sigs   = g3154,
                                             .nsigs  = 1}};
 static const WebMember m_AudioWorklet[] = {{.name  = "port",
                                             .kind  = WM_ATTR,
@@ -46216,19 +46233,19 @@ static const WebMember m_AudioWorklet[] = {{.name  = "port",
                                             .fn    = wi_AudioWorklet_port_get,
                                             .set   = NULL,
                                             .type  = t121}};
-static const WebType t3153[] = {{WT_CALLBACK, 0, 0, NULL, 0, "AudioWorkletProcessorConstructor"}};
-static const WebArg a3154[]  = {
+static const WebType t3155[] = {{WT_CALLBACK, 0, 0, NULL, 0, "AudioWorkletProcessorConstructor"}};
+static const WebArg a3156[]  = {
     {.name = "name", .t = t38, .optional = 0, .variadic = 0, .dk = WD_NONE},
-    {.name = "processorCtor", .t = t3153, .optional = 0, .variadic = 0, .dk = WD_NONE}};
-static const WebSig g3155[]  = {{a3154, 2, 2, 0, t4}};
-static const WebType t3156[] = {{WT_ABSENT, 0, 0, NULL, 0, "WorkletPerformance"}};
+    {.name = "processorCtor", .t = t3155, .optional = 0, .variadic = 0, .dk = WD_NONE}};
+static const WebSig g3157[]  = {{a3156, 2, 2, 0, t4}};
+static const WebType t3158[] = {{WT_ABSENT, 0, 0, NULL, 0, "WorkletPerformance"}};
 static const WebMember m_AudioWorkletGlobalScope[] = {
     {.name   = "registerProcessor",
      .kind   = WM_OP,
      .flags  = 0,
      .fn     = wi_AudioWorkletGlobalScope_registerProcessor,
      .length = 2,
-     .sigs   = g3155,
+     .sigs   = g3157,
      .nsigs  = 1},
     {.name  = "currentFrame",
      .kind  = WM_ATTR,
@@ -46260,12 +46277,12 @@ static const WebMember m_AudioWorkletGlobalScope[] = {
      .fn    = wi_AudioWorkletGlobalScope_port_get,
      .set   = NULL,
      .type  = t121}};
-static const WebType t3157[] = {{WT_IFACE, 0, WI_WritableStreamDefaultWriter, NULL, 0, NULL}};
-static const WebSig g3158[]  = {{NULL, 0, 0, 0, t3157}};
-static const WebArg a3159[]  = {
+static const WebType t3159[] = {{WT_IFACE, 0, WI_WritableStreamDefaultWriter, NULL, 0, NULL}};
+static const WebSig g3160[]  = {{NULL, 0, 0, 0, t3159}};
+static const WebArg a3161[]  = {
     {.name = "underlyingSink", .t = t63, .optional = 1, .variadic = 0, .dk = WD_NONE},
     {.name = "strategy", .t = t2463, .optional = 1, .variadic = 0, .dk = WD_EMPTY}};
-static const WebSig g3160[]               = {{a3159, 2, 0, 0, NULL}};
+static const WebSig g3162[]               = {{a3161, 2, 0, 0, NULL}};
 static const WebMember m_WritableStream[] = {{.name  = "locked",
                                               .kind  = WM_ATTR,
                                               .flags = 0,
@@ -46291,9 +46308,22 @@ static const WebMember m_WritableStream[] = {{.name  = "locked",
                                               .flags  = 0,
                                               .fn     = wi_WritableStream_getWriter,
                                               .length = 0,
-                                              .sigs   = g3158,
+                                              .sigs   = g3160,
                                               .nsigs  = 1}};
-static const WebType t3161[] = {{WT_ABSENT, WTF_NULL, 0, NULL, 0, "WebTransportSendGroup"}};
+static const WebType t3163[] = {{WT_IFACE, WTF_NULL, WI_WebTransportSendGroup, NULL, 0, NULL}};
+static const WebMember m_WebTransportSendStream[] = {
+    {.name  = "sendGroup",
+     .kind  = WM_ATTR,
+     .flags = 0,
+     .fn    = wi_WebTransportSendStream_sendGroup_get,
+     .set   = wi_WebTransportSendStream_sendGroup_set,
+     .type  = t3163},
+    {.name  = "sendOrder",
+     .kind  = WM_ATTR,
+     .flags = 0,
+     .fn    = wi_WebTransportSendStream_sendOrder_get,
+     .set   = wi_WebTransportSendStream_sendOrder_set,
+     .type  = t6}};
 static const WebMember m_WritableStreamDefaultController[] = {
     {.name  = "signal",
      .kind  = WM_ATTR,
@@ -46308,10 +46338,10 @@ static const WebMember m_WritableStreamDefaultController[] = {
      .length = 0,
      .sigs   = g2443,
      .nsigs  = 1}};
-static const WebSig g3162[] = {{a2476, 1, 0, 0, t136}};
-static const WebArg a3163[] = {
+static const WebSig g3164[] = {{a2476, 1, 0, 0, t136}};
+static const WebArg a3165[] = {
     {.name = "stream", .t = t340, .optional = 0, .variadic = 0, .dk = WD_NONE}};
-static const WebSig g3164[]                            = {{a3163, 1, 1, 0, NULL}};
+static const WebSig g3166[]                            = {{a3165, 1, 1, 0, NULL}};
 static const WebMember m_WritableStreamDefaultWriter[] = {
     {.name  = "closed",
      .kind  = WM_ATTR,
@@ -46357,15 +46387,15 @@ static const WebMember m_WritableStreamDefaultWriter[] = {
      .flags  = WMF_PROMISE,
      .fn     = wi_WritableStreamDefaultWriter_write,
      .length = 0,
-     .sigs   = g3162,
+     .sigs   = g3164,
      .nsigs  = 1}};
-static const WebSig g3165[]               = {{a391, 1, 1, 0, t38}};
+static const WebSig g3167[]               = {{a391, 1, 1, 0, t38}};
 static const WebMember m_XMLSerializer[]  = {{.name   = "serializeToString",
                                               .kind   = WM_OP,
                                               .flags  = 0,
                                               .fn     = wi_XMLSerializer_serializeToString,
                                               .length = 1,
-                                              .sigs   = g3165,
+                                              .sigs   = g3167,
                                               .nsigs  = 1}};
 static const WebMember m_XPathEvaluator[] = {{.name   = "createExpression",
                                               .kind   = WM_OP,
@@ -46388,17 +46418,17 @@ static const WebMember m_XPathEvaluator[] = {{.name   = "createExpression",
                                               .length = 2,
                                               .sigs   = g1380,
                                               .nsigs  = 1}};
-static const WebArg a3166[]               = {
+static const WebArg a3168[]               = {
     {.name = "contextNode", .t = t17, .optional = 0, .variadic = 0, .dk = WD_NONE},
     {.name = "type", .t = t24, .optional = 1, .variadic = 0, .dk = WD_NUM, .num = 0},
     {.name = "result", .t = t1377, .optional = 1, .variadic = 0, .dk = WD_NULL}};
-static const WebSig g3167[]                = {{a3166, 3, 1, 0, t1379}};
+static const WebSig g3169[]                = {{a3168, 3, 1, 0, t1379}};
 static const WebMember m_XPathExpression[] = {{.name   = "evaluate",
                                                .kind   = WM_OP,
                                                .flags  = 0,
                                                .fn     = wi_XPathExpression_evaluate,
                                                .length = 1,
-                                               .sigs   = g3167,
+                                               .sigs   = g3169,
                                                .nsigs  = 1}};
 static const WebMember m_XPathResult[]     = {
     {.name = "ANY_TYPE", .kind = WM_CONST, .num = 0},
@@ -46467,34 +46497,34 @@ static const WebMember m_XPathResult[]     = {
      .length = 1,
      .sigs   = g2309,
      .nsigs  = 1}};
-static const WebArg a3168[] = {
+static const WebArg a3170[] = {
     {.name = "condition", .t = t16, .optional = 1, .variadic = 0, .dk = WD_FALSE},
     {.name = "data", .t = t12, .optional = 0, .variadic = 1, .dk = WD_NONE}};
-static const WebSig g3169[] = {{a3168, 2, 0, 1, t4}};
-static const WebArg a3170[] = {
-    {.name = "data", .t = t12, .optional = 0, .variadic = 1, .dk = WD_NONE}};
-static const WebSig g3171[] = {{a3170, 1, 0, 1, t4}};
+static const WebSig g3171[] = {{a3170, 2, 0, 1, t4}};
 static const WebArg a3172[] = {
+    {.name = "data", .t = t12, .optional = 0, .variadic = 1, .dk = WD_NONE}};
+static const WebSig g3173[] = {{a3172, 1, 0, 1, t4}};
+static const WebArg a3174[] = {
     {.name = "tabularData", .t = t12, .optional = 1, .variadic = 0, .dk = WD_NONE},
     {.name = "properties", .t = t124, .optional = 1, .variadic = 0, .dk = WD_NONE}};
-static const WebSig g3173[] = {{a3172, 2, 0, 0, t4}};
-static const WebArg a3174[] = {
-    {.name = "item", .t = t12, .optional = 1, .variadic = 0, .dk = WD_NONE},
-    {.name = "options", .t = t66, .optional = 1, .variadic = 0, .dk = WD_NONE}};
 static const WebSig g3175[] = {{a3174, 2, 0, 0, t4}};
 static const WebArg a3176[] = {
-    {.name = "label", .t = t38, .optional = 1, .variadic = 0, .dk = WD_STR, .str = "default"}};
-static const WebSig g3177[] = {{a3176, 1, 0, 0, t4}};
+    {.name = "item", .t = t12, .optional = 1, .variadic = 0, .dk = WD_NONE},
+    {.name = "options", .t = t66, .optional = 1, .variadic = 0, .dk = WD_NONE}};
+static const WebSig g3177[] = {{a3176, 2, 0, 0, t4}};
 static const WebArg a3178[] = {
+    {.name = "label", .t = t38, .optional = 1, .variadic = 0, .dk = WD_STR, .str = "default"}};
+static const WebSig g3179[] = {{a3178, 1, 0, 0, t4}};
+static const WebArg a3180[] = {
     {.name = "label", .t = t38, .optional = 1, .variadic = 0, .dk = WD_STR, .str = "default"},
     {.name = "data", .t = t12, .optional = 0, .variadic = 1, .dk = WD_NONE}};
-static const WebSig g3179[]        = {{a3178, 2, 0, 1, t4}};
+static const WebSig g3181[]        = {{a3180, 2, 0, 1, t4}};
 static const WebMember m_console[] = {{.name   = "assert",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_assert,
                                        .length = 0,
-                                       .sigs   = g3169,
+                                       .sigs   = g3171,
                                        .nsigs  = 1},
                                       {.name   = "clear",
                                        .kind   = WM_OP,
@@ -46508,91 +46538,91 @@ static const WebMember m_console[] = {{.name   = "assert",
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_debug,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "error",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_error,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "info",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_info,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "log",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_log,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "table",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_table,
                                        .length = 0,
-                                       .sigs   = g3173,
+                                       .sigs   = g3175,
                                        .nsigs  = 1},
                                       {.name   = "trace",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_trace,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "warn",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_warn,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "dir",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_dir,
                                        .length = 0,
-                                       .sigs   = g3175,
+                                       .sigs   = g3177,
                                        .nsigs  = 1},
                                       {.name   = "dirxml",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_dirxml,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "count",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_count,
                                        .length = 0,
-                                       .sigs   = g3177,
+                                       .sigs   = g3179,
                                        .nsigs  = 1},
                                       {.name   = "countReset",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_countReset,
                                        .length = 0,
-                                       .sigs   = g3177,
+                                       .sigs   = g3179,
                                        .nsigs  = 1},
                                       {.name   = "group",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_group,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "groupCollapsed",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_groupCollapsed,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "groupEnd",
                                        .kind   = WM_OP,
@@ -46606,79 +46636,79 @@ static const WebMember m_console[] = {{.name   = "assert",
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_time,
                                        .length = 0,
-                                       .sigs   = g3177,
+                                       .sigs   = g3179,
                                        .nsigs  = 1},
                                       {.name   = "timeLog",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_timeLog,
                                        .length = 0,
-                                       .sigs   = g3179,
+                                       .sigs   = g3181,
                                        .nsigs  = 1},
                                       {.name   = "timeEnd",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_timeEnd,
                                        .length = 0,
-                                       .sigs   = g3177,
+                                       .sigs   = g3179,
                                        .nsigs  = 1},
                                       {.name   = "timeStamp",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_timeStamp,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "profile",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_profile,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1},
                                       {.name   = "profileEnd",
                                        .kind   = WM_OP,
                                        .flags  = WMF_STATIC,
                                        .fn     = wi_console_profileEnd,
                                        .length = 0,
-                                       .sigs   = g3171,
+                                       .sigs   = g3173,
                                        .nsigs  = 1}};
-static const WebDictMember d3180[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
-                                      {.name = "iv", .t = t1784, .required = 1, .dk = WD_NONE}};
-static const WebType t3181[]       = {{WT_OCTET, WTF_ENFORCE, 0, NULL, 0, NULL}};
 static const WebDictMember d3182[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
-                                      {.name = "counter", .t = t1784, .required = 1, .dk = WD_NONE},
-                                      {.name = "length", .t = t3181, .required = 1, .dk = WD_NONE}};
-static const WebType t3183[]       = {{WT_USHORT, WTF_ENFORCE, 0, NULL, 0, NULL}};
+                                      {.name = "iv", .t = t1784, .required = 1, .dk = WD_NONE}};
+static const WebType t3183[]       = {{WT_OCTET, WTF_ENFORCE, 0, NULL, 0, NULL}};
 static const WebDictMember d3184[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
+                                      {.name = "counter", .t = t1784, .required = 1, .dk = WD_NONE},
                                       {.name = "length", .t = t3183, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3185[] = {
+static const WebType t3185[]       = {{WT_USHORT, WTF_ENFORCE, 0, NULL, 0, NULL}};
+static const WebDictMember d3186[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
+                                      {.name = "length", .t = t3185, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3187[] = {
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "additionalData", .t = t1784, .required = 0, .dk = WD_NONE},
     {.name = "iv", .t = t1784, .required = 1, .dk = WD_NONE},
-    {.name = "tagLength", .t = t3181, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3186[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3187[] = {
+    {.name = "tagLength", .t = t3183, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3188[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3189[] = {
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "namedCurve", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3188[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
-                                      {.name = "public", .t = t2601, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3189[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
-                                      {.name = "hash", .t = t1725, .required = 1, .dk = WD_NONE}};
 static const WebDictMember d3190[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
+                                      {.name = "public", .t = t2601, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3191[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
+                                      {.name = "hash", .t = t1725, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3192[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "hash", .t = t1725, .required = 1, .dk = WD_NONE},
                                       {.name = "info", .t = t1784, .required = 1, .dk = WD_NONE},
                                       {.name = "salt", .t = t1784, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3191[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3193[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "hash", .t = t1725, .required = 1, .dk = WD_NONE},
                                       {.name = "length", .t = t1958, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3192[] = {
+static const WebDictMember d3194[] = {
     {.name = "count", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "direction", .t = t2126, .required = 0, .dk = WD_STR, .str = "next"},
     {.name = "query", .t = t12, .required = 0, .dk = WD_NULL}};
-static const WebType t3193[]       = {{WT_DICT, 0, 308, NULL, 0, NULL}};
-static const WebType t3194[]       = {{WT_SEQ, 0, 0, t3193, 1, NULL}};
-static const WebDictMember d3195[] = {{.name = "alg", .t = t38, .required = 0, .dk = WD_NONE},
+static const WebType t3195[]       = {{WT_DICT, 0, 308, NULL, 0, NULL}};
+static const WebType t3196[]       = {{WT_SEQ, 0, 0, t3195, 1, NULL}};
+static const WebDictMember d3197[] = {{.name = "alg", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "crv", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "d", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "dp", .t = t38, .required = 0, .dk = WD_NONE},
@@ -46689,7 +46719,7 @@ static const WebDictMember d3195[] = {{.name = "alg", .t = t38, .required = 0, .
                                       {.name = "key_ops", .t = t124, .required = 0, .dk = WD_NONE},
                                       {.name = "kty", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "n", .t = t38, .required = 0, .dk = WD_NONE},
-                                      {.name = "oth", .t = t3194, .required = 0, .dk = WD_NONE},
+                                      {.name = "oth", .t = t3196, .required = 0, .dk = WD_NONE},
                                       {.name = "p", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "priv", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "pub", .t = t38, .required = 0, .dk = WD_NONE},
@@ -46698,126 +46728,126 @@ static const WebDictMember d3195[] = {{.name = "alg", .t = t38, .required = 0, .
                                       {.name = "use", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "x", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "y", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3196[] = {
+static const WebDictMember d3198[] = {
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "hash", .t = t1725, .required = 1, .dk = WD_NONE},
     {.name = "iterations", .t = t1958, .required = 1, .dk = WD_NONE},
     {.name = "salt", .t = t1784, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3197[] = {
+static const WebDictMember d3199[] = {
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "modulusLength", .t = t1958, .required = 1, .dk = WD_NONE},
     {.name = "publicExponent", .t = t861, .required = 1, .dk = WD_NONE},
     {.name = "hash", .t = t1725, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3198[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3200[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "label", .t = t1784, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3199[] = {
+static const WebDictMember d3201[] = {
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "saltLength", .t = t1958, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3200[] = {
+static const WebDictMember d3202[] = {
     {.name = "endContainer", .t = t17, .required = 1, .dk = WD_NONE},
     {.name = "endOffset", .t = t1, .required = 1, .dk = WD_NONE},
     {.name = "startContainer", .t = t17, .required = 1, .dk = WD_NONE},
     {.name = "startOffset", .t = t1, .required = 1, .dk = WD_NONE}};
-static const WebType t3201[]       = {{WT_ENUM, 0, 133, NULL, 0, NULL}};
-static const WebType t3202[]       = {{WT_UDOUBLE, 0, 0, NULL, 0, NULL},
+static const WebType t3203[]       = {{WT_ENUM, 0, 133, NULL, 0, NULL}};
+static const WebType t3204[]       = {{WT_UDOUBLE, 0, 0, NULL, 0, NULL},
                                       {WT_IFACE, 0, WI_CSSNumericValue, NULL, 0, NULL},
                                       {WT_STR, 0, 0, NULL, 0, NULL}};
-static const WebType t3203[]       = {{WT_UNION, 0, 0, t3202, 3, NULL}};
-static const WebType t3204[]       = {{WT_ENUM, 0, 134, NULL, 0, NULL}};
-static const WebDictMember d3205[] = {
+static const WebType t3205[]       = {{WT_UNION, 0, 0, t3204, 3, NULL}};
+static const WebType t3206[]       = {{WT_ENUM, 0, 134, NULL, 0, NULL}};
+static const WebDictMember d3207[] = {
     {.name = "delay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "direction", .t = t3201, .required = 0, .dk = WD_STR, .str = "normal"},
-    {.name = "duration", .t = t3203, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "direction", .t = t3203, .required = 0, .dk = WD_STR, .str = "normal"},
+    {.name = "duration", .t = t3205, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "easing", .t = t38, .required = 0, .dk = WD_STR, .str = "linear"},
     {.name = "endDelay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "fill", .t = t3204, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "fill", .t = t3206, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "iterationStart", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "iterations", .t = t148, .required = 0, .dk = WD_NUM, .num = 1.0},
     {.name = "playbackRate", .t = t91, .required = 0, .dk = WD_NUM, .num = 1.0}};
-static const WebType t3206[]       = {{WT_UNION, 0, 0, t76, 2, NULL}};
-static const WebDictMember d3207[] = {
+static const WebType t3208[]       = {{WT_UNION, 0, 0, t76, 2, NULL}};
+static const WebDictMember d3209[] = {
     {.name = "delay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "direction", .t = t3201, .required = 0, .dk = WD_STR, .str = "normal"},
-    {.name = "duration", .t = t3203, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "direction", .t = t3203, .required = 0, .dk = WD_STR, .str = "normal"},
+    {.name = "duration", .t = t3205, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "easing", .t = t38, .required = 0, .dk = WD_STR, .str = "linear"},
     {.name = "endDelay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "fill", .t = t3204, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "fill", .t = t3206, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "iterationStart", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "iterations", .t = t148, .required = 0, .dk = WD_NUM, .num = 1.0},
     {.name = "playbackRate", .t = t91, .required = 0, .dk = WD_NUM, .num = 1.0},
-    {.name = "activeDuration", .t = t3206, .required = 0, .dk = WD_NONE},
+    {.name = "activeDuration", .t = t3208, .required = 0, .dk = WD_NONE},
     {.name = "currentIteration", .t = t1753, .required = 0, .dk = WD_NONE},
-    {.name = "endTime", .t = t3206, .required = 0, .dk = WD_NONE},
+    {.name = "endTime", .t = t3208, .required = 0, .dk = WD_NONE},
     {.name = "localTime", .t = t77, .required = 0, .dk = WD_NONE},
     {.name = "progress", .t = t401, .required = 0, .dk = WD_NONE},
-    {.name = "startTime", .t = t3206, .required = 0, .dk = WD_NONE}};
-static const WebType t3208[] = {{WT_UDOUBLE, 0, 0, NULL, 0, NULL}, {WT_STR, 0, 0, NULL, 0, NULL}};
-static const WebType t3209[] = {{WT_UNION, 0, 0, t3208, 2, NULL}};
-static const WebDictMember d3210[] = {
+    {.name = "startTime", .t = t3208, .required = 0, .dk = WD_NONE}};
+static const WebType t3210[] = {{WT_UDOUBLE, 0, 0, NULL, 0, NULL}, {WT_STR, 0, 0, NULL, 0, NULL}};
+static const WebType t3211[] = {{WT_UNION, 0, 0, t3210, 2, NULL}};
+static const WebDictMember d3212[] = {
     {.name = "delay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "direction", .t = t3201, .required = 0, .dk = WD_NONE},
-    {.name = "duration", .t = t3209, .required = 0, .dk = WD_NONE},
+    {.name = "direction", .t = t3203, .required = 0, .dk = WD_NONE},
+    {.name = "duration", .t = t3211, .required = 0, .dk = WD_NONE},
     {.name = "easing", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "endDelay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "fill", .t = t3204, .required = 0, .dk = WD_NONE},
+    {.name = "fill", .t = t3206, .required = 0, .dk = WD_NONE},
     {.name = "iterationStart", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "iterations", .t = t148, .required = 0, .dk = WD_NONE},
     {.name = "playbackRate", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3211[] = {
+static const WebDictMember d3213[] = {
     {.name = "delay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "direction", .t = t3201, .required = 0, .dk = WD_STR, .str = "normal"},
-    {.name = "duration", .t = t3203, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "direction", .t = t3203, .required = 0, .dk = WD_STR, .str = "normal"},
+    {.name = "duration", .t = t3205, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "easing", .t = t38, .required = 0, .dk = WD_STR, .str = "linear"},
     {.name = "endDelay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "fill", .t = t3204, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "fill", .t = t3206, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "iterationStart", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "iterations", .t = t148, .required = 0, .dk = WD_NUM, .num = 1.0},
     {.name = "playbackRate", .t = t91, .required = 0, .dk = WD_NUM, .num = 1.0},
     {.name = "composite", .t = t62, .required = 0, .dk = WD_STR, .str = "replace"},
     {.name = "iterationComposite", .t = t69, .required = 0, .dk = WD_STR, .str = "replace"},
     {.name = "pseudoElement", .t = t61, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3212[] = {
+static const WebDictMember d3214[] = {
     {.name = "originTime", .t = t91, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3213[] = {
+static const WebDictMember d3215[] = {
     {.name = "axis", .t = t81, .required = 0, .dk = WD_STR, .str = "block"},
     {.name = "source", .t = t60, .required = 0, .dk = WD_NONE}};
-static const WebType t3214[]       = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_SEQ, 0, 0, t86, 1, NULL}};
-static const WebType t3215[]       = {{WT_UNION, 0, 0, t3214, 2, NULL}};
-static const WebDictMember d3216[] = {
+static const WebType t3216[]       = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_SEQ, 0, 0, t86, 1, NULL}};
+static const WebType t3217[]       = {{WT_UNION, 0, 0, t3216, 2, NULL}};
+static const WebDictMember d3218[] = {
     {.name = "axis", .t = t81, .required = 0, .dk = WD_STR, .str = "block"},
-    {.name = "inset", .t = t3215, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "inset", .t = t3217, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "subject", .t = t85, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3217[] = {
+static const WebDictMember d3219[] = {
     {.name = "length", .t = t1, .required = 1, .dk = WD_NONE},
     {.name = "numberOfChannels", .t = t1, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "sampleRate", .t = t90, .required = 1, .dk = WD_NONE}};
-static const WebType t3218[]       = {{WT_ENUM, 0, 135, NULL, 0, NULL}};
-static const WebDictMember d3219[] = {
-    {.name = "endings", .t = t3218, .required = 0, .dk = WD_STR, .str = "transparent"},
+static const WebType t3220[]       = {{WT_ENUM, 0, 135, NULL, 0, NULL}};
+static const WebDictMember d3221[] = {
+    {.name = "endings", .t = t3220, .required = 0, .dk = WD_STR, .str = "transparent"},
     {.name = "type", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3220[] = {
-    {.name = "endings", .t = t3218, .required = 0, .dk = WD_STR, .str = "transparent"},
+static const WebDictMember d3222[] = {
+    {.name = "endings", .t = t3220, .required = 0, .dk = WD_STR, .str = "transparent"},
     {.name = "type", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "lastModified", .t = t6, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3221[] = {
+static const WebDictMember d3223[] = {
     {.name = "highWaterMark", .t = t148, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3222[] = {
+static const WebDictMember d3224[] = {
     {.name = "inherits", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "initialValue", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "syntax", .t = t38, .required = 0, .dk = WD_STR, .str = "*"}};
-static const WebDictMember d3223[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3225[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "query", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3224[] = {
+static const WebDictMember d3226[] = {
     {.name = "ignoreMethod", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "ignoreSearch", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "ignoreVary", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3225[] = {
+static const WebDictMember d3227[] = {
     {.name = "ignoreMethod", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "ignoreSearch", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "ignoreVary", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cacheName", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3226[] = {{.name = "a", .t = t148, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3228[] = {{.name = "a", .t = t148, .required = 0, .dk = WD_NONE},
                                       {.name = "b", .t = t148, .required = 0, .dk = WD_NONE},
                                       {.name = "c", .t = t148, .required = 0, .dk = WD_NONE},
                                       {.name = "d", .t = t148, .required = 0, .dk = WD_NONE},
@@ -46829,153 +46859,153 @@ static const WebDictMember d3226[] = {{.name = "a", .t = t148, .required = 0, .d
                                       {.name = "m22", .t = t148, .required = 0, .dk = WD_NONE},
                                       {.name = "m41", .t = t148, .required = 0, .dk = WD_NONE},
                                       {.name = "m42", .t = t148, .required = 0, .dk = WD_NONE}};
-static const WebType t3227[]       = {{WT_ENUM, 0, 136, NULL, 0, NULL}};
-static const WebType t3228[]       = {{WT_DICT, 0, 309, NULL, 0, NULL}};
-static const WebDictMember d3229[] = {
+static const WebType t3229[]       = {{WT_ENUM, 0, 136, NULL, 0, NULL}};
+static const WebType t3230[]       = {{WT_DICT, 0, 309, NULL, 0, NULL}};
+static const WebDictMember d3231[] = {
     {.name = "alpha", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "colorSpace", .t = t2177, .required = 0, .dk = WD_STR, .str = "srgb"},
-    {.name = "colorType", .t = t3227, .required = 0, .dk = WD_STR, .str = "unorm8"},
+    {.name = "colorType", .t = t3229, .required = 0, .dk = WD_STR, .str = "unorm8"},
     {.name = "desynchronized", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "toneMapping", .t = t3228, .required = 0, .dk = WD_EMPTY},
+    {.name = "toneMapping", .t = t3230, .required = 0, .dk = WD_EMPTY},
     {.name = "willReadFrequently", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3230[] = {
+static const WebDictMember d3232[] = {
     {.name = "colorSpace", .t = t2177, .required = 0, .dk = WD_NONE},
     {.name = "pixelFormat", .t = t2176, .required = 0, .dk = WD_STR, .str = "rgba-unorm8"}};
-static const WebDictMember d3231[] = {
+static const WebDictMember d3233[] = {
     {.name = "w", .t = t148, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "x", .t = t148, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "y", .t = t148, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "z", .t = t148, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3232[] = {
+static const WebDictMember d3234[] = {
     {.name = "transfer", .t = t64, .required = 0, .dk = WD_EMPTY}};
-static const WebDictMember d3233[] = {
+static const WebDictMember d3235[] = {
     {.name = "includeUncontrolled", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "type", .t = t325, .required = 0, .dk = WD_STR, .str = "window"}};
-static const WebType t3234[]       = {{WT_DICT, 0, 310, NULL, 0, NULL}};
-static const WebType t3235[]       = {{WT_DICT, 0, 311, NULL, 0, NULL}};
-static const WebType t3236[]       = {{WT_DICT, 0, 312, NULL, 0, NULL}};
-static const WebType t3237[]       = {{WT_DICT, 0, 313, NULL, 0, NULL}};
-static const WebType t3238[]       = {{WT_DICT, 0, 314, NULL, 0, NULL}};
-static const WebDictMember d3239[] = {
+static const WebType t3236[]       = {{WT_DICT, 0, 310, NULL, 0, NULL}};
+static const WebType t3237[]       = {{WT_DICT, 0, 311, NULL, 0, NULL}};
+static const WebType t3238[]       = {{WT_DICT, 0, 312, NULL, 0, NULL}};
+static const WebType t3239[]       = {{WT_DICT, 0, 313, NULL, 0, NULL}};
+static const WebType t3240[]       = {{WT_DICT, 0, 314, NULL, 0, NULL}};
+static const WebDictMember d3241[] = {
     {.name = "appid", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "appidExclude", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "credBlob", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "credProps", .t = t3234, .required = 0, .dk = WD_NONE},
+    {.name = "credProps", .t = t3236, .required = 0, .dk = WD_NONE},
     {.name = "getCredBlob", .t = t122, .required = 0, .dk = WD_NONE},
     {.name = "hmacCreateSecret", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "hmacGetSecret", .t = t3235, .required = 0, .dk = WD_NONE},
-    {.name = "largeBlob", .t = t3236, .required = 0, .dk = WD_NONE},
-    {.name = "payment", .t = t3237, .required = 0, .dk = WD_NONE},
-    {.name = "prf", .t = t3238, .required = 0, .dk = WD_NONE},
+    {.name = "hmacGetSecret", .t = t3237, .required = 0, .dk = WD_NONE},
+    {.name = "largeBlob", .t = t3238, .required = 0, .dk = WD_NONE},
+    {.name = "payment", .t = t3239, .required = 0, .dk = WD_NONE},
+    {.name = "prf", .t = t3240, .required = 0, .dk = WD_NONE},
     {.name = "remoteClientDataJSON", .t = t16, .required = 0, .dk = WD_NONE}};
-static const WebType t3240[]       = {{WT_DICT, 0, 315, NULL, 0, NULL}};
-static const WebType t3241[]       = {{WT_DICT, 0, 316, NULL, 0, NULL}};
-static const WebType t3242[]       = {{WT_SEQ, 0, 0, t3241, 1, NULL}};
-static const WebType t3243[]       = {{WT_DICT, 0, 317, NULL, 0, NULL}};
-static const WebType t3244[]       = {{WT_DICT, 0, 318, NULL, 0, NULL}};
-static const WebType t3245[]       = {{WT_SEQ, 0, 0, t3244, 1, NULL}};
-static const WebType t3246[]       = {{WT_DICT, 0, 319, NULL, 0, NULL}};
-static const WebType t3247[]       = {{WT_DICT, 0, 320, NULL, 0, NULL}};
-static const WebDictMember d3248[] = {
+static const WebType t3242[]       = {{WT_DICT, 0, 315, NULL, 0, NULL}};
+static const WebType t3243[]       = {{WT_DICT, 0, 316, NULL, 0, NULL}};
+static const WebType t3244[]       = {{WT_SEQ, 0, 0, t3243, 1, NULL}};
+static const WebType t3245[]       = {{WT_DICT, 0, 317, NULL, 0, NULL}};
+static const WebType t3246[]       = {{WT_DICT, 0, 318, NULL, 0, NULL}};
+static const WebType t3247[]       = {{WT_SEQ, 0, 0, t3246, 1, NULL}};
+static const WebType t3248[]       = {{WT_DICT, 0, 319, NULL, 0, NULL}};
+static const WebType t3249[]       = {{WT_DICT, 0, 320, NULL, 0, NULL}};
+static const WebDictMember d3250[] = {
     {.name = "attestation", .t = t38, .required = 0, .dk = WD_STR, .str = "none"},
     {.name = "attestationFormats", .t = t124, .required = 0, .dk = WD_EMPTY},
-    {.name = "authenticatorSelection", .t = t3240, .required = 0, .dk = WD_NONE},
+    {.name = "authenticatorSelection", .t = t3242, .required = 0, .dk = WD_NONE},
     {.name = "challenge", .t = t38, .required = 1, .dk = WD_NONE},
-    {.name = "excludeCredentials", .t = t3242, .required = 0, .dk = WD_EMPTY},
-    {.name = "extensions", .t = t3243, .required = 0, .dk = WD_NONE},
+    {.name = "excludeCredentials", .t = t3244, .required = 0, .dk = WD_EMPTY},
+    {.name = "extensions", .t = t3245, .required = 0, .dk = WD_NONE},
     {.name = "hints", .t = t124, .required = 0, .dk = WD_EMPTY},
-    {.name = "pubKeyCredParams", .t = t3245, .required = 1, .dk = WD_NONE},
-    {.name = "rp", .t = t3246, .required = 1, .dk = WD_NONE},
+    {.name = "pubKeyCredParams", .t = t3247, .required = 1, .dk = WD_NONE},
+    {.name = "rp", .t = t3248, .required = 1, .dk = WD_NONE},
     {.name = "timeout", .t = t1, .required = 0, .dk = WD_NONE},
-    {.name = "user", .t = t3247, .required = 1, .dk = WD_NONE}};
-static const WebType t3249[]       = {{WT_DICT, 0, 321, NULL, 0, NULL}};
-static const WebType t3250[]       = {{WT_SEQ, 0, 0, t3249, 1, NULL}};
-static const WebType t3251[]       = {{WT_DICT, 0, 322, NULL, 0, NULL}};
-static const WebType t3252[]       = {{WT_DICT, 0, 323, NULL, 0, NULL}};
-static const WebDictMember d3253[] = {
-    {.name = "attestation", .t = t38, .required = 0, .dk = WD_STR, .str = "none"},
-    {.name = "attestationFormats", .t = t124, .required = 0, .dk = WD_EMPTY},
-    {.name = "authenticatorSelection", .t = t3240, .required = 0, .dk = WD_NONE},
-    {.name = "challenge", .t = t1784, .required = 1, .dk = WD_NONE},
-    {.name = "excludeCredentials", .t = t3250, .required = 0, .dk = WD_EMPTY},
-    {.name = "extensions", .t = t3251, .required = 0, .dk = WD_NONE},
-    {.name = "hints", .t = t124, .required = 0, .dk = WD_EMPTY},
-    {.name = "pubKeyCredParams", .t = t3245, .required = 1, .dk = WD_NONE},
-    {.name = "rp", .t = t3246, .required = 1, .dk = WD_NONE},
-    {.name = "timeout", .t = t1, .required = 0, .dk = WD_NONE},
-    {.name = "user", .t = t3252, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3254[] = {
-    {.name = "allowCredentials", .t = t3242, .required = 0, .dk = WD_EMPTY},
-    {.name = "challenge", .t = t38, .required = 1, .dk = WD_NONE},
-    {.name = "extensions", .t = t3243, .required = 0, .dk = WD_NONE},
-    {.name = "hints", .t = t124, .required = 0, .dk = WD_EMPTY},
-    {.name = "rpId", .t = t38, .required = 0, .dk = WD_NONE},
-    {.name = "timeout", .t = t1, .required = 0, .dk = WD_NONE},
-    {.name = "userVerification", .t = t38, .required = 0, .dk = WD_STR, .str = "preferred"}};
+    {.name = "user", .t = t3249, .required = 1, .dk = WD_NONE}};
+static const WebType t3251[]       = {{WT_DICT, 0, 321, NULL, 0, NULL}};
+static const WebType t3252[]       = {{WT_SEQ, 0, 0, t3251, 1, NULL}};
+static const WebType t3253[]       = {{WT_DICT, 0, 322, NULL, 0, NULL}};
+static const WebType t3254[]       = {{WT_DICT, 0, 323, NULL, 0, NULL}};
 static const WebDictMember d3255[] = {
-    {.name = "allowCredentials", .t = t3250, .required = 0, .dk = WD_EMPTY},
+    {.name = "attestation", .t = t38, .required = 0, .dk = WD_STR, .str = "none"},
+    {.name = "attestationFormats", .t = t124, .required = 0, .dk = WD_EMPTY},
+    {.name = "authenticatorSelection", .t = t3242, .required = 0, .dk = WD_NONE},
     {.name = "challenge", .t = t1784, .required = 1, .dk = WD_NONE},
-    {.name = "extensions", .t = t3251, .required = 0, .dk = WD_NONE},
+    {.name = "excludeCredentials", .t = t3252, .required = 0, .dk = WD_EMPTY},
+    {.name = "extensions", .t = t3253, .required = 0, .dk = WD_NONE},
+    {.name = "hints", .t = t124, .required = 0, .dk = WD_EMPTY},
+    {.name = "pubKeyCredParams", .t = t3247, .required = 1, .dk = WD_NONE},
+    {.name = "rp", .t = t3248, .required = 1, .dk = WD_NONE},
+    {.name = "timeout", .t = t1, .required = 0, .dk = WD_NONE},
+    {.name = "user", .t = t3254, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3256[] = {
+    {.name = "allowCredentials", .t = t3244, .required = 0, .dk = WD_EMPTY},
+    {.name = "challenge", .t = t38, .required = 1, .dk = WD_NONE},
+    {.name = "extensions", .t = t3245, .required = 0, .dk = WD_NONE},
     {.name = "hints", .t = t124, .required = 0, .dk = WD_EMPTY},
     {.name = "rpId", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "timeout", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "userVerification", .t = t38, .required = 0, .dk = WD_STR, .str = "preferred"}};
-static const WebDictMember d3256[] = {
+static const WebDictMember d3257[] = {
+    {.name = "allowCredentials", .t = t3252, .required = 0, .dk = WD_EMPTY},
+    {.name = "challenge", .t = t1784, .required = 1, .dk = WD_NONE},
+    {.name = "extensions", .t = t3253, .required = 0, .dk = WD_NONE},
+    {.name = "hints", .t = t124, .required = 0, .dk = WD_EMPTY},
+    {.name = "rpId", .t = t38, .required = 0, .dk = WD_NONE},
+    {.name = "timeout", .t = t1, .required = 0, .dk = WD_NONE},
+    {.name = "userVerification", .t = t38, .required = 0, .dk = WD_STR, .str = "preferred"}};
+static const WebDictMember d3258[] = {
     {.name = "credentialId", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "rpId", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3257[] = {
+static const WebDictMember d3259[] = {
     {.name = "allAcceptedCredentialIds", .t = t124, .required = 1, .dk = WD_NONE},
     {.name = "rpId", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "userId", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3258[] = {
+static const WebDictMember d3260[] = {
     {.name = "displayName", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "rpId", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "userId", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebType t3259[]       = {{WT_DICT, 0, 324, NULL, 0, NULL}};
-static const WebType t3260[]       = {{WT_DICT, 0, 325, NULL, 0, NULL}};
-static const WebType t3261[]       = {{WT_DICT, 0, 326, NULL, 0, NULL}};
-static const WebType t3262[]       = {{WT_ENUM, 0, 137, NULL, 0, NULL}};
-static const WebType t3263[]       = {{WT_DICT, 0, 327, NULL, 0, NULL}};
-static const WebDictMember d3264[] = {
-    {.name = "digital", .t = t3259, .required = 0, .dk = WD_NONE},
-    {.name = "federated", .t = t3260, .required = 0, .dk = WD_NONE},
-    {.name = "identity", .t = t3261, .required = 0, .dk = WD_NONE},
-    {.name = "mediation", .t = t3262, .required = 0, .dk = WD_STR, .str = "optional"},
-    {.name = "otp", .t = t3263, .required = 0, .dk = WD_NONE},
+static const WebType t3261[]       = {{WT_DICT, 0, 324, NULL, 0, NULL}};
+static const WebType t3262[]       = {{WT_DICT, 0, 325, NULL, 0, NULL}};
+static const WebType t3263[]       = {{WT_DICT, 0, 326, NULL, 0, NULL}};
+static const WebType t3264[]       = {{WT_ENUM, 0, 137, NULL, 0, NULL}};
+static const WebType t3265[]       = {{WT_DICT, 0, 327, NULL, 0, NULL}};
+static const WebDictMember d3266[] = {
+    {.name = "digital", .t = t3261, .required = 0, .dk = WD_NONE},
+    {.name = "federated", .t = t3262, .required = 0, .dk = WD_NONE},
+    {.name = "identity", .t = t3263, .required = 0, .dk = WD_NONE},
+    {.name = "mediation", .t = t3264, .required = 0, .dk = WD_STR, .str = "optional"},
+    {.name = "otp", .t = t3265, .required = 0, .dk = WD_NONE},
     {.name = "password", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "publicKey", .t = t354, .required = 0, .dk = WD_NONE},
     {.name = "signal", .t = t11, .required = 0, .dk = WD_NONE},
     {.name = "uiMode", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebType t3265[]       = {{WT_DICT, 0, 328, NULL, 0, NULL}};
-static const WebType t3266[]       = {{WT_DICT, 0, 329, NULL, 0, NULL}};
-static const WebType t3267[]       = {{WT_DICT, 0, 330, NULL, 0, NULL},
+static const WebType t3267[]       = {{WT_DICT, 0, 328, NULL, 0, NULL}};
+static const WebType t3268[]       = {{WT_DICT, 0, 329, NULL, 0, NULL}};
+static const WebType t3269[]       = {{WT_DICT, 0, 330, NULL, 0, NULL},
                                       {WT_IFACE, 0, WI_HTMLFormElement, NULL, 0, NULL}};
-static const WebType t3268[]       = {{WT_UNION, 0, 0, t3267, 2, NULL}};
-static const WebDictMember d3269[] = {
-    {.name = "digital", .t = t3265, .required = 0, .dk = WD_NONE},
-    {.name = "federated", .t = t3266, .required = 0, .dk = WD_NONE},
-    {.name = "mediation", .t = t3262, .required = 0, .dk = WD_STR, .str = "optional"},
-    {.name = "password", .t = t3268, .required = 0, .dk = WD_NONE},
+static const WebType t3270[]       = {{WT_UNION, 0, 0, t3269, 2, NULL}};
+static const WebDictMember d3271[] = {
+    {.name = "digital", .t = t3267, .required = 0, .dk = WD_NONE},
+    {.name = "federated", .t = t3268, .required = 0, .dk = WD_NONE},
+    {.name = "mediation", .t = t3264, .required = 0, .dk = WD_STR, .str = "optional"},
+    {.name = "password", .t = t3270, .required = 0, .dk = WD_NONE},
     {.name = "publicKey", .t = t350, .required = 0, .dk = WD_NONE},
     {.name = "signal", .t = t11, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3270[] = {{.name = "extends", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3271[] = {{.name = "reason", .t = t395, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3272[] = {
+static const WebDictMember d3272[] = {{.name = "extends", .t = t38, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3273[] = {{.name = "reason", .t = t395, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3274[] = {
     {.name = "quota", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "requested", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3273[] = {
+static const WebDictMember d3275[] = {
     {.name = "errorDetail", .t = t405, .required = 1, .dk = WD_NONE},
     {.name = "httpRequestStatusCode", .t = t2, .required = 0, .dk = WD_NONE},
     {.name = "receivedAlert", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "sctpCauseCode", .t = t2, .required = 0, .dk = WD_NONE},
     {.name = "sdpLineNumber", .t = t2, .required = 0, .dk = WD_NONE},
     {.name = "sentAlert", .t = t1, .required = 0, .dk = WD_NONE}};
-static const WebType t3274[]       = {{WT_ULONG, WTF_NULL | WTF_CLAMP, 0, NULL, 0, NULL}};
-static const WebDictMember d3275[] = {
+static const WebType t3276[]       = {{WT_ULONG, WTF_NULL | WTF_CLAMP, 0, NULL, 0, NULL}};
+static const WebDictMember d3277[] = {
     {.name = "source", .t = t411, .required = 0, .dk = WD_STR, .str = "stream"},
-    {.name = "streamErrorCode", .t = t3274, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3276[] = {
+    {.name = "streamErrorCode", .t = t3276, .required = 0, .dk = WD_NULL}};
+static const WebDictMember d3278[] = {
     {.name = "a", .t = t148, .required = 0, .dk = WD_NONE},
     {.name = "b", .t = t148, .required = 0, .dk = WD_NONE},
     {.name = "c", .t = t148, .required = 0, .dk = WD_NONE},
@@ -46999,16 +47029,16 @@ static const WebDictMember d3276[] = {
     {.name = "m34", .t = t148, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "m43", .t = t148, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "m44", .t = t148, .required = 0, .dk = WD_NUM, .num = 1}};
-static const WebDictMember d3277[] = {
+static const WebDictMember d3279[] = {
     {.name = "height", .t = t148, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "width", .t = t148, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "x", .t = t148, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "y", .t = t148, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3278[] = {{.name = "p1", .t = t453, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3280[] = {{.name = "p1", .t = t453, .required = 0, .dk = WD_NONE},
                                       {.name = "p2", .t = t453, .required = 0, .dk = WD_NONE},
                                       {.name = "p3", .t = t453, .required = 0, .dk = WD_NONE},
                                       {.name = "p4", .t = t453, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3279[] = {
+static const WebDictMember d3281[] = {
     {.name = "badInput", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "customError", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "patternMismatch", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47019,11 +47049,11 @@ static const WebDictMember d3279[] = {
     {.name = "tooShort", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "typeMismatch", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "valueMissing", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3280[] = {
+static const WebDictMember d3282[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3281[] = {
+static const WebDictMember d3283[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47031,57 +47061,57 @@ static const WebDictMember d3281[] = {
     {.name = "animationName", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "elapsedTime", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "pseudoElement", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3282[] = {
+static const WebDictMember d3284[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "currentTime", .t = t77, .required = 0, .dk = WD_NULL},
     {.name = "timelineTime", .t = t77, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3283[] = {
+static const WebDictMember d3285[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "inputBuffer", .t = t561, .required = 1, .dk = WD_NONE},
     {.name = "outputBuffer", .t = t561, .required = 1, .dk = WD_NONE},
     {.name = "playbackTime", .t = t91, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3284[] = {
+static const WebDictMember d3286[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "data", .t = t132, .required = 1, .dk = WD_NONE},
     {.name = "timecode", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3285[] = {
+static const WebDictMember d3287[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "clipboardData", .t = t568, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3286[] = {
+static const WebDictMember d3288[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "code", .t = t24, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "reason", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "wasClean", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3287[] = {
+static const WebDictMember d3289[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "command", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "source", .t = t60, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3288[] = {{.name = "name", .t = t144, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3290[] = {{.name = "name", .t = t144, .required = 0, .dk = WD_NONE},
                                       {.name = "value", .t = t144, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3289[] = {
+static const WebDictMember d3291[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "changed", .t = t579, .required = 0, .dk = WD_NONE},
     {.name = "deleted", .t = t579, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3290[] = {
+static const WebDictMember d3292[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "detail", .t = t12, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3291[] = {
+static const WebDictMember d3293[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47090,7 +47120,7 @@ static const WebDictMember d3291[] = {
     {.name = "filename", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "lineno", .t = t1, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "message", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3292[] = {
+static const WebDictMember d3294[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47099,7 +47129,7 @@ static const WebDictMember d3292[] = {
     {.name = "origin", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "ports", .t = t598, .required = 0, .dk = WD_EMPTY},
     {.name = "source", .t = t597, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3293[] = {
+static const WebDictMember d3295[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47109,19 +47139,19 @@ static const WebDictMember d3293[] = {
     {.name = "replacesClientId", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "request", .t = t602, .required = 1, .dk = WD_NONE},
     {.name = "resultingClientId", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebType t3294[] = {{WT_DICT, 0, 331, NULL, 0, NULL}};
-static const WebType t3295[] = {{WT_DICT, 0, 332, NULL, 0, NULL}, {WT_ENUM, 0, 138, NULL, 0, NULL}};
-static const WebType t3296[] = {{WT_UNION, 0, 0, t3295, 2, NULL}};
-static const WebDictMember d3297[] = {
-    {.name = "condition", .t = t3294, .required = 1, .dk = WD_NONE},
-    {.name = "source", .t = t3296, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3298[] = {
+static const WebType t3296[] = {{WT_DICT, 0, 331, NULL, 0, NULL}};
+static const WebType t3297[] = {{WT_DICT, 0, 332, NULL, 0, NULL}, {WT_ENUM, 0, 138, NULL, 0, NULL}};
+static const WebType t3298[] = {{WT_UNION, 0, 0, t3297, 2, NULL}};
+static const WebDictMember d3299[] = {
+    {.name = "condition", .t = t3296, .required = 1, .dk = WD_NONE},
+    {.name = "source", .t = t3298, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3300[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "action", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "notification", .t = t613, .required = 1, .dk = WD_NONE}};
-static const WebType t3299[] = {
+static const WebType t3301[] = {
     {WT_BUFFER, 0, 0, NULL, 0, NULL},      {WT_TYPED, 0, JS_I8, NULL, 0, NULL},
     {WT_TYPED, 0, JS_I16, NULL, 0, NULL},  {WT_TYPED, 0, JS_I32, NULL, 0, NULL},
     {WT_TYPED, 0, JS_U8, NULL, 0, NULL},   {WT_TYPED, 0, JS_U16, NULL, 0, NULL},
@@ -47130,63 +47160,63 @@ static const WebType t3299[] = {
     {WT_TYPED, 0, JS_F16, NULL, 0, NULL},  {WT_TYPED, 0, JS_F32, NULL, 0, NULL},
     {WT_TYPED, 0, JS_F64, NULL, 0, NULL},  {WT_TYPED, 0, JS_DATAVIEW, NULL, 0, NULL},
     {WT_USV, 0, 0, NULL, 0, NULL}};
-static const WebType t3300[]       = {{WT_UNION, WTF_NULL, 0, t3299, 15, NULL}};
-static const WebDictMember d3301[] = {
+static const WebType t3302[]       = {{WT_UNION, WTF_NULL, 0, t3301, 15, NULL}};
+static const WebDictMember d3303[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "data", .t = t3300, .required = 0, .dk = WD_NULL},
+    {.name = "data", .t = t3302, .required = 0, .dk = WD_NULL},
     {.name = "notification", .t = t618, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3302[] = {
+static const WebDictMember d3304[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "lastChance", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "tag", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3303[] = {
-    {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "fontfaces", .t = t626, .required = 0, .dk = WD_EMPTY}};
-static const WebDictMember d3304[] = {
-    {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "formData", .t = t630, .required = 1, .dk = WD_NONE}};
 static const WebDictMember d3305[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "error", .t = t634, .required = 1, .dk = WD_NONE}};
+    {.name = "fontfaces", .t = t626, .required = 0, .dk = WD_EMPTY}};
 static const WebDictMember d3306[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "gamepad", .t = t2264, .required = 0, .dk = WD_NULL}};
+    {.name = "formData", .t = t630, .required = 1, .dk = WD_NONE}};
 static const WebDictMember d3307[] = {
+    {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "error", .t = t634, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3308[] = {
+    {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "gamepad", .t = t2264, .required = 0, .dk = WD_NULL}};
+static const WebDictMember d3309[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "newURL", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "oldURL", .t = t144, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3308[] = {
+static const WebDictMember d3310[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "newVersion", .t = t645, .required = 0, .dk = WD_NULL},
     {.name = "oldVersion", .t = t129, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3309[] = {
+static const WebDictMember d3311[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "matches", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "media", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3310[] = {
+static const WebDictMember d3312[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "track", .t = t652, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3311[] = {
+static const WebDictMember d3313[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47195,15 +47225,15 @@ static const WebDictMember d3311[] = {
     {.name = "origin", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "ports", .t = t598, .required = 0, .dk = WD_EMPTY},
     {.name = "source", .t = t657, .required = 0, .dk = WD_NULL}};
-static const WebType t3312[]       = {{WT_ENUM, 0, 139, NULL, 0, NULL}};
-static const WebType t3313[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "NavigationPrecommitHandler"}};
-static const WebType t3314[]       = {{WT_ENUM, 0, 140, NULL, 0, NULL}};
-static const WebDictMember d3315[] = {
-    {.name = "focusReset", .t = t3312, .required = 0, .dk = WD_NONE},
+static const WebType t3314[]       = {{WT_ENUM, 0, 139, NULL, 0, NULL}};
+static const WebType t3315[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "NavigationPrecommitHandler"}};
+static const WebType t3316[]       = {{WT_ENUM, 0, 140, NULL, 0, NULL}};
+static const WebDictMember d3317[] = {
+    {.name = "focusReset", .t = t3314, .required = 0, .dk = WD_NONE},
     {.name = "handler", .t = t2243, .required = 0, .dk = WD_NONE},
-    {.name = "precommitHandler", .t = t3313, .required = 0, .dk = WD_NONE},
-    {.name = "scroll", .t = t3314, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3316[] = {
+    {.name = "precommitHandler", .t = t3315, .required = 0, .dk = WD_NONE},
+    {.name = "scroll", .t = t3316, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3318[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47218,73 +47248,73 @@ static const WebDictMember d3316[] = {
     {.name = "signal", .t = t11, .required = 1, .dk = WD_NONE},
     {.name = "sourceElement", .t = t60, .required = 0, .dk = WD_NULL},
     {.name = "userInitiated", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3317[] = {
+static const WebDictMember d3319[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "from", .t = t673, .required = 1, .dk = WD_NONE},
     {.name = "navigationType", .t = t672, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3318[] = {
+static const WebDictMember d3320[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "renderedBuffer", .t = t561, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3319[] = {
+static const WebDictMember d3321[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "viewTransition", .t = t680, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3320[] = {
+static const WebDictMember d3322[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "activation", .t = t684, .required = 0, .dk = WD_NULL},
     {.name = "viewTransition", .t = t680, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3321[] = {
+static const WebDictMember d3323[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "persisted", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3322[] = {
+static const WebDictMember d3324[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "pictureInPictureWindow", .t = t691, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3323[] = {
+static const WebDictMember d3325[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "hasUAVisualTransition", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "state", .t = t12, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3324[] = {
+static const WebDictMember d3326[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "lengthComputable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "loaded", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "total", .t = t91, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3325[] = {
+static const WebDictMember d3327[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "promise", .t = t63, .required = 1, .dk = WD_NONE},
     {.name = "reason", .t = t12, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3326[] = {
-    {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "tone", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3327[] = {
-    {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "channel", .t = t707, .required = 1, .dk = WD_NONE}};
 static const WebDictMember d3328[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "error", .t = t711, .required = 1, .dk = WD_NONE}};
+    {.name = "tone", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
 static const WebDictMember d3329[] = {
+    {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "channel", .t = t707, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3330[] = {
+    {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "error", .t = t711, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3331[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47293,13 +47323,13 @@ static const WebDictMember d3329[] = {
     {.name = "errorText", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "port", .t = t715, .required = 0, .dk = WD_NONE},
     {.name = "url", .t = t144, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3330[] = {
+static const WebDictMember d3332[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "candidate", .t = t719, .required = 0, .dk = WD_NONE},
     {.name = "url", .t = t720, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3331[] = {
+static const WebDictMember d3333[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47307,7 +47337,7 @@ static const WebDictMember d3331[] = {
     {.name = "streams", .t = t726, .required = 0, .dk = WD_EMPTY},
     {.name = "track", .t = t652, .required = 1, .dk = WD_NONE},
     {.name = "transceiver", .t = t727, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3332[] = {
+static const WebDictMember d3334[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47323,7 +47353,7 @@ static const WebDictMember d3332[] = {
     {.name = "sourceFile", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "statusCode", .t = t24, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "violatedDirective", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3333[] = {
+static const WebDictMember d3335[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47332,24 +47362,24 @@ static const WebDictMember d3333[] = {
     {.name = "oldValue", .t = t61, .required = 0, .dk = WD_NULL},
     {.name = "storageArea", .t = t735, .required = 0, .dk = WD_NULL},
     {.name = "url", .t = t144, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3334[] = {
+static const WebDictMember d3336[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "submitter", .t = t741, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3335[] = {
+static const WebDictMember d3337[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "newState", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "oldState", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "source", .t = t60, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3336[] = {
+static const WebDictMember d3338[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "track", .t = t748, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3337[] = {
+static const WebDictMember d3339[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47357,7 +47387,7 @@ static const WebDictMember d3337[] = {
     {.name = "elapsedTime", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "propertyName", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "pseudoElement", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3338[] = {
+static const WebDictMember d3340[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47365,7 +47395,7 @@ static const WebDictMember d3338[] = {
     {.name = "sourceCapabilities", .t = t757, .required = 0, .dk = WD_NULL},
     {.name = "view", .t = t756, .required = 0, .dk = WD_NULL},
     {.name = "which", .t = t1, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3339[] = {
+static const WebDictMember d3341[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47374,7 +47404,7 @@ static const WebDictMember d3339[] = {
     {.name = "view", .t = t756, .required = 0, .dk = WD_NULL},
     {.name = "which", .t = t1, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "data", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3340[] = {
+static const WebDictMember d3342[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47383,7 +47413,7 @@ static const WebDictMember d3340[] = {
     {.name = "view", .t = t756, .required = 0, .dk = WD_NULL},
     {.name = "which", .t = t1, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "relatedTarget", .t = t545, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3341[] = {
+static const WebDictMember d3343[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47396,7 +47426,7 @@ static const WebDictMember d3341[] = {
     {.name = "inputType", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "isComposing", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "targetRanges", .t = t773, .required = 0, .dk = WD_EMPTY}};
-static const WebDictMember d3342[] = {
+static const WebDictMember d3344[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47425,7 +47455,7 @@ static const WebDictMember d3342[] = {
     {.name = "keyCode", .t = t1, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "location", .t = t1, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "repeat", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3343[] = {
+static const WebDictMember d3345[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47456,7 +47486,7 @@ static const WebDictMember d3343[] = {
     {.name = "relatedTarget", .t = t545, .required = 0, .dk = WD_NULL},
     {.name = "screenX", .t = t2, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "screenY", .t = t2, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3344[] = {
+static const WebDictMember d3346[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47488,7 +47518,7 @@ static const WebDictMember d3344[] = {
     {.name = "screenX", .t = t2, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "screenY", .t = t2, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "dataTransfer", .t = t568, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3345[] = {
+static const WebDictMember d3347[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47534,7 +47564,7 @@ static const WebDictMember d3345[] = {
     {.name = "tiltY", .t = t2, .required = 0, .dk = WD_NONE},
     {.name = "twist", .t = t2, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "width", .t = t91, .required = 0, .dk = WD_NUM, .num = 1}};
-static const WebDictMember d3346[] = {
+static const WebDictMember d3348[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47570,9 +47600,9 @@ static const WebDictMember d3346[] = {
     {.name = "deltaY", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "deltaZ", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "momentum", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3347[]       = {{WT_IFACE, 0, WI_Touch, NULL, 0, NULL}};
-static const WebType t3348[]       = {{WT_SEQ, 0, 0, t3347, 1, NULL}};
-static const WebDictMember d3349[] = {
+static const WebType t3349[]       = {{WT_IFACE, 0, WI_Touch, NULL, 0, NULL}};
+static const WebType t3350[]       = {{WT_SEQ, 0, 0, t3349, 1, NULL}};
+static const WebDictMember d3351[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -47594,25 +47624,25 @@ static const WebDictMember d3349[] = {
     {.name = "modifierSymbol", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "modifierSymbolLock", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "shiftKey", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "changedTouches", .t = t3348, .required = 0, .dk = WD_EMPTY},
-    {.name = "targetTouches", .t = t3348, .required = 0, .dk = WD_EMPTY},
-    {.name = "touches", .t = t3348, .required = 0, .dk = WD_EMPTY}};
-static const WebDictMember d3350[] = {
+    {.name = "changedTouches", .t = t3350, .required = 0, .dk = WD_EMPTY},
+    {.name = "targetTouches", .t = t3350, .required = 0, .dk = WD_EMPTY},
+    {.name = "touches", .t = t3350, .required = 0, .dk = WD_EMPTY}};
+static const WebDictMember d3352[] = {
     {.name = "bubbles", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "cancelable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "statusMessage", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3351[] = {{.name = "capture", .t = t16, .required = 0, .dk = WD_FALSE},
+static const WebDictMember d3353[] = {{.name = "capture", .t = t16, .required = 0, .dk = WD_FALSE},
                                       {.name = "once", .t = t16, .required = 0, .dk = WD_FALSE},
                                       {.name = "passive", .t = t16, .required = 0, .dk = WD_NONE},
                                       {.name = "signal", .t = t11, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3352[] = {{.name = "capture", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3353[] = {{.name = "capture", .t = t16, .required = 0, .dk = WD_FALSE},
+static const WebDictMember d3354[] = {{.name = "capture", .t = t16, .required = 0, .dk = WD_FALSE}};
+static const WebDictMember d3355[] = {{.name = "capture", .t = t16, .required = 0, .dk = WD_FALSE},
                                       {.name = "passive", .t = t16, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3354[] = {
+static const WebDictMember d3356[] = {
     {.name = "offset", .t = t86, .required = 0, .dk = WD_NONE},
     {.name = "rangeName", .t = t61, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3355[] = {
+static const WebDictMember d3357[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
@@ -47620,16 +47650,16 @@ static const WebDictMember d3355[] = {
     {.name = "maxDecibels", .t = t91, .required = 0, .dk = WD_NUM, .num = -30},
     {.name = "minDecibels", .t = t91, .required = 0, .dk = WD_NUM, .num = -100},
     {.name = "smoothingTimeConstant", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.8}};
-static const WebDictMember d3356[] = {
+static const WebDictMember d3358[] = {
     {.name = "buffer", .t = t869, .required = 0, .dk = WD_NONE},
     {.name = "detune", .t = t90, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "loop", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "loopEnd", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "loopStart", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "playbackRate", .t = t90, .required = 0, .dk = WD_NUM, .num = 1}};
-static const WebDictMember d3357[] = {
+static const WebDictMember d3359[] = {
     {.name = "offset", .t = t90, .required = 0, .dk = WD_NUM, .num = 1}};
-static const WebDictMember d3358[] = {
+static const WebDictMember d3360[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
@@ -47637,18 +47667,18 @@ static const WebDictMember d3358[] = {
     {.name = "frequency", .t = t90, .required = 0, .dk = WD_NUM, .num = 440},
     {.name = "periodicWave", .t = t879, .required = 0, .dk = WD_NONE},
     {.name = "type", .t = t878, .required = 0, .dk = WD_STR, .str = "sine"}};
-static const WebType t3359[] = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_DOUBLE, 0, 0, NULL, 0, NULL}};
-static const WebType t3360[] = {{WT_RECORD, 0, 0, t3359, 2, NULL}};
-static const WebDictMember d3361[] = {
+static const WebType t3361[] = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_DOUBLE, 0, 0, NULL, 0, NULL}};
+static const WebType t3362[] = {{WT_RECORD, 0, 0, t3361, 2, NULL}};
+static const WebDictMember d3363[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "numberOfInputs", .t = t1, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "numberOfOutputs", .t = t1, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "outputChannelCount", .t = t2713, .required = 0, .dk = WD_NONE},
-    {.name = "parameterData", .t = t3360, .required = 0, .dk = WD_NONE},
+    {.name = "parameterData", .t = t3362, .required = 0, .dk = WD_NONE},
     {.name = "processorOptions", .t = t63, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3362[] = {
+static const WebDictMember d3364[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
@@ -47657,62 +47687,62 @@ static const WebDictMember d3362[] = {
     {.name = "frequency", .t = t90, .required = 0, .dk = WD_NUM, .num = 350},
     {.name = "gain", .t = t90, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "type", .t = t889, .required = 0, .dk = WD_STR, .str = "lowpass"}};
-static const WebDictMember d3363[] = {
+static const WebDictMember d3365[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "numberOfInputs", .t = t1, .required = 0, .dk = WD_NUM, .num = 6}};
-static const WebDictMember d3364[] = {
+static const WebDictMember d3366[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "numberOfOutputs", .t = t1, .required = 0, .dk = WD_NUM, .num = 6}};
-static const WebDictMember d3365[] = {
+static const WebDictMember d3367[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "buffer", .t = t869, .required = 0, .dk = WD_NONE},
     {.name = "disableNormalization", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3366[] = {
+static const WebDictMember d3368[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "delayTime", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "maxDelayTime", .t = t91, .required = 0, .dk = WD_NUM, .num = 1}};
-static const WebType t3367[] = {{WT_FLOAT, 0, 0, NULL, 0, NULL}, {WT_ENUM, 0, 141, NULL, 0, NULL}};
-static const WebType t3368[] = {{WT_UNION, 0, 0, t3367, 2, NULL}};
-static const WebDictMember d3369[] = {
+static const WebType t3369[] = {{WT_FLOAT, 0, 0, NULL, 0, NULL}, {WT_ENUM, 0, 141, NULL, 0, NULL}};
+static const WebType t3370[] = {{WT_UNION, 0, 0, t3369, 2, NULL}};
+static const WebDictMember d3371[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "attack", .t = t90, .required = 0, .dk = WD_NUM, .num = 0.003},
     {.name = "knee", .t = t90, .required = 0, .dk = WD_NUM, .num = 30},
-    {.name = "makeupGain", .t = t3368, .required = 0, .dk = WD_STR, .str = "automatic"},
+    {.name = "makeupGain", .t = t3370, .required = 0, .dk = WD_STR, .str = "automatic"},
     {.name = "ratio", .t = t90, .required = 0, .dk = WD_NUM, .num = 12},
     {.name = "release", .t = t90, .required = 0, .dk = WD_NUM, .num = 0.25},
     {.name = "threshold", .t = t90, .required = 0, .dk = WD_NUM, .num = -24}};
-static const WebDictMember d3370[] = {
+static const WebDictMember d3372[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "gain", .t = t90, .required = 0, .dk = WD_NUM, .num = 1.0}};
-static const WebDictMember d3371[] = {
+static const WebDictMember d3373[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "feedback", .t = t974, .required = 1, .dk = WD_NONE},
     {.name = "feedforward", .t = t974, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3372[] = {
+static const WebDictMember d3374[] = {
     {.name = "mediaElement", .t = t916, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3373[] = {
+static const WebDictMember d3375[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3374[] = {
-    {.name = "mediaStream", .t = t725, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3375[] = {
-    {.name = "mediaStreamTrack", .t = t652, .required = 1, .dk = WD_NONE}};
 static const WebDictMember d3376[] = {
+    {.name = "mediaStream", .t = t725, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3377[] = {
+    {.name = "mediaStreamTrack", .t = t652, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3378[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
@@ -47730,158 +47760,158 @@ static const WebDictMember d3376[] = {
     {.name = "positionZ", .t = t90, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "refDistance", .t = t91, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "rolloffFactor", .t = t91, .required = 0, .dk = WD_NUM, .num = 1}};
-static const WebDictMember d3377[] = {
+static const WebDictMember d3379[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "pan", .t = t90, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3378[] = {
+static const WebDictMember d3380[] = {
     {.name = "channelCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "channelCountMode", .t = t857, .required = 0, .dk = WD_NONE},
     {.name = "channelInterpretation", .t = t858, .required = 0, .dk = WD_NONE},
     {.name = "curve", .t = t114, .required = 0, .dk = WD_NONE},
     {.name = "oversample", .t = t939, .required = 0, .dk = WD_STR, .str = "none"}};
-static const WebDictMember d3379[] = {
+static const WebDictMember d3381[] = {
     {.name = "disableNormalization", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3380[] = {
+static const WebDictMember d3382[] = {
     {.name = "contextTime", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "performanceTime", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3381[] = {{.name = "type", .t = t120, .required = 1, .dk = WD_NONE}};
-static const WebType t3382[] = {{WT_ENUM, 0, 142, NULL, 0, NULL}, {WT_DOUBLE, 0, 0, NULL, 0, NULL}};
-static const WebType t3383[] = {{WT_UNION, 0, 0, t3382, 2, NULL}};
-static const WebType t3384[] = {{WT_ENUM, 0, 143, NULL, 0, NULL}, {WT_ULONG, 0, 0, NULL, 0, NULL}};
+static const WebDictMember d3383[] = {{.name = "type", .t = t120, .required = 1, .dk = WD_NONE}};
+static const WebType t3384[] = {{WT_ENUM, 0, 142, NULL, 0, NULL}, {WT_DOUBLE, 0, 0, NULL, 0, NULL}};
 static const WebType t3385[] = {{WT_UNION, 0, 0, t3384, 2, NULL}};
-static const WebDictMember d3386[] = {
-    {.name = "latencyHint", .t = t3383, .required = 0, .dk = WD_STR, .str = "interactive"},
-    {.name = "renderSizeHint", .t = t3385, .required = 0, .dk = WD_STR, .str = "default"},
+static const WebType t3386[] = {{WT_ENUM, 0, 143, NULL, 0, NULL}, {WT_ULONG, 0, 0, NULL, 0, NULL}};
+static const WebType t3387[] = {{WT_UNION, 0, 0, t3386, 2, NULL}};
+static const WebDictMember d3388[] = {
+    {.name = "latencyHint", .t = t3385, .required = 0, .dk = WD_STR, .str = "interactive"},
+    {.name = "renderSizeHint", .t = t3387, .required = 0, .dk = WD_STR, .str = "default"},
     {.name = "sampleRate", .t = t90, .required = 0, .dk = WD_NONE},
     {.name = "sinkId", .t = t1002, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3387[] = {
+static const WebDictMember d3389[] = {
     {.name = "length", .t = t407, .required = 0, .dk = WD_NULL},
     {.name = "numberOfChannels", .t = t1, .required = 0, .dk = WD_NUM, .num = 1},
-    {.name = "renderSizeHint", .t = t3385, .required = 0, .dk = WD_STR, .str = "default"},
+    {.name = "renderSizeHint", .t = t3387, .required = 0, .dk = WD_STR, .str = "default"},
     {.name = "sampleRate", .t = t90, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3388[] = {
+static const WebDictMember d3390[] = {
     {.name = "unsanitized", .t = t124, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3389[] = {{.name = "name", .t = t144, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3391[] = {{.name = "name", .t = t144, .required = 0, .dk = WD_NONE},
                                       {.name = "url", .t = t144, .required = 0, .dk = WD_NONE}};
-static const WebType t3390[]       = {{WT_LLONG, WTF_NULL, 0, NULL, 0, NULL}};
-static const WebType t3391[]       = {{WT_ENUM, 0, 144, NULL, 0, NULL}};
-static const WebDictMember d3392[] = {
+static const WebType t3392[]       = {{WT_LLONG, WTF_NULL, 0, NULL, 0, NULL}};
+static const WebType t3393[]       = {{WT_ENUM, 0, 144, NULL, 0, NULL}};
+static const WebDictMember d3394[] = {
     {.name = "domain", .t = t720, .required = 0, .dk = WD_NULL},
     {.name = "expires", .t = t401, .required = 0, .dk = WD_NULL},
-    {.name = "maxAge", .t = t3390, .required = 0, .dk = WD_NULL},
+    {.name = "maxAge", .t = t3392, .required = 0, .dk = WD_NULL},
     {.name = "name", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "partitioned", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "path", .t = t144, .required = 0, .dk = WD_STR, .str = "/"},
-    {.name = "sameSite", .t = t3391, .required = 0, .dk = WD_STR, .str = "strict"},
+    {.name = "sameSite", .t = t3393, .required = 0, .dk = WD_STR, .str = "strict"},
     {.name = "value", .t = t144, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3393[] = {
+static const WebDictMember d3395[] = {
     {.name = "domain", .t = t720, .required = 0, .dk = WD_NULL},
     {.name = "name", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "partitioned", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "path", .t = t144, .required = 0, .dk = WD_STR, .str = "/"}};
-static const WebDictMember d3394[] = {
+static const WebDictMember d3396[] = {
     {.name = "withCredentials", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3395[] = {
+static const WebDictMember d3397[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "mappedAtCreation", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "size", .t = t828, .required = 1, .dk = WD_NONE},
     {.name = "usage", .t = t1958, .required = 1, .dk = WD_NONE}};
-static const WebType t3396[]       = {{WT_ENUM, 0, 95, NULL, 0, NULL}};
-static const WebType t3397[]       = {{WT_SEQ, 0, 0, t1951, 1, NULL}};
-static const WebDictMember d3398[] = {
+static const WebType t3398[]       = {{WT_ENUM, 0, 95, NULL, 0, NULL}};
+static const WebType t3399[]       = {{WT_SEQ, 0, 0, t1951, 1, NULL}};
+static const WebDictMember d3400[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "dimension", .t = t2072, .required = 0, .dk = WD_STR, .str = "2d"},
     {.name = "format", .t = t1951, .required = 1, .dk = WD_NONE},
     {.name = "mipLevelCount", .t = t1958, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "sampleCount", .t = t1958, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "size", .t = t1985, .required = 1, .dk = WD_NONE},
-    {.name = "textureBindingViewDimension", .t = t3396, .required = 0, .dk = WD_NONE},
+    {.name = "textureBindingViewDimension", .t = t3398, .required = 0, .dk = WD_NONE},
     {.name = "usage", .t = t1958, .required = 1, .dk = WD_NONE},
-    {.name = "viewFormats", .t = t3397, .required = 0, .dk = WD_EMPTY}};
-static const WebType t3399[]       = {{WT_ENUM, 0, 145, NULL, 0, NULL}};
-static const WebType t3400[]       = {{WT_ENUM, 0, 146, NULL, 0, NULL}};
-static const WebType t3401[]       = {{WT_ENUM, 0, 147, NULL, 0, NULL}};
-static const WebType t3402[]       = {{WT_ENUM, 0, 148, NULL, 0, NULL}};
-static const WebDictMember d3403[] = {
+    {.name = "viewFormats", .t = t3399, .required = 0, .dk = WD_EMPTY}};
+static const WebType t3401[]       = {{WT_ENUM, 0, 145, NULL, 0, NULL}};
+static const WebType t3402[]       = {{WT_ENUM, 0, 146, NULL, 0, NULL}};
+static const WebType t3403[]       = {{WT_ENUM, 0, 147, NULL, 0, NULL}};
+static const WebType t3404[]       = {{WT_ENUM, 0, 148, NULL, 0, NULL}};
+static const WebDictMember d3405[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "addressModeU", .t = t3399, .required = 0, .dk = WD_STR, .str = "clamp-to-edge"},
-    {.name = "addressModeV", .t = t3399, .required = 0, .dk = WD_STR, .str = "clamp-to-edge"},
-    {.name = "addressModeW", .t = t3399, .required = 0, .dk = WD_STR, .str = "clamp-to-edge"},
-    {.name = "compare", .t = t3400, .required = 0, .dk = WD_NONE},
+    {.name = "addressModeU", .t = t3401, .required = 0, .dk = WD_STR, .str = "clamp-to-edge"},
+    {.name = "addressModeV", .t = t3401, .required = 0, .dk = WD_STR, .str = "clamp-to-edge"},
+    {.name = "addressModeW", .t = t3401, .required = 0, .dk = WD_STR, .str = "clamp-to-edge"},
+    {.name = "compare", .t = t3402, .required = 0, .dk = WD_NONE},
     {.name = "lodMaxClamp", .t = t90, .required = 0, .dk = WD_NUM, .num = 32},
     {.name = "lodMinClamp", .t = t90, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "magFilter", .t = t3401, .required = 0, .dk = WD_STR, .str = "nearest"},
+    {.name = "magFilter", .t = t3403, .required = 0, .dk = WD_STR, .str = "nearest"},
     {.name = "maxAnisotropy", .t = t1808, .required = 0, .dk = WD_NUM, .num = 1},
-    {.name = "minFilter", .t = t3401, .required = 0, .dk = WD_STR, .str = "nearest"},
-    {.name = "mipmapFilter", .t = t3402, .required = 0, .dk = WD_STR, .str = "nearest"}};
-static const WebType t3404[]       = {{WT_DICT, 0, 333, NULL, 0, NULL}};
-static const WebType t3405[]       = {{WT_SEQ, 0, 0, t3404, 1, NULL}};
-static const WebDictMember d3406[] = {
+    {.name = "minFilter", .t = t3403, .required = 0, .dk = WD_STR, .str = "nearest"},
+    {.name = "mipmapFilter", .t = t3404, .required = 0, .dk = WD_STR, .str = "nearest"}};
+static const WebType t3406[]       = {{WT_DICT, 0, 333, NULL, 0, NULL}};
+static const WebType t3407[]       = {{WT_SEQ, 0, 0, t3406, 1, NULL}};
+static const WebDictMember d3408[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "entries", .t = t3405, .required = 1, .dk = WD_NONE}};
-static const WebType t3407[]       = {{WT_IFACE, WTF_NULL, WI_GPUBindGroupLayout, NULL, 0, NULL}};
-static const WebType t3408[]       = {{WT_SEQ, 0, 0, t3407, 1, NULL}};
-static const WebDictMember d3409[] = {
+    {.name = "entries", .t = t3407, .required = 1, .dk = WD_NONE}};
+static const WebType t3409[]       = {{WT_IFACE, WTF_NULL, WI_GPUBindGroupLayout, NULL, 0, NULL}};
+static const WebType t3410[]       = {{WT_SEQ, 0, 0, t3409, 1, NULL}};
+static const WebDictMember d3411[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "bindGroupLayouts", .t = t3408, .required = 1, .dk = WD_NONE},
+    {.name = "bindGroupLayouts", .t = t3410, .required = 1, .dk = WD_NONE},
     {.name = "immediateSize", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebType t3410[]       = {{WT_DICT, 0, 334, NULL, 0, NULL}};
-static const WebType t3411[]       = {{WT_SEQ, 0, 0, t3410, 1, NULL}};
-static const WebDictMember d3412[] = {
+static const WebType t3412[]       = {{WT_DICT, 0, 334, NULL, 0, NULL}};
+static const WebType t3413[]       = {{WT_SEQ, 0, 0, t3412, 1, NULL}};
+static const WebDictMember d3414[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "entries", .t = t3411, .required = 1, .dk = WD_NONE},
+    {.name = "entries", .t = t3413, .required = 1, .dk = WD_NONE},
     {.name = "layout", .t = t1081, .required = 1, .dk = WD_NONE}};
-static const WebType t3413[]       = {{WT_DICT, 0, 335, NULL, 0, NULL}};
-static const WebType t3414[]       = {{WT_SEQ, 0, 0, t3413, 1, NULL}};
-static const WebDictMember d3415[] = {
+static const WebType t3415[]       = {{WT_DICT, 0, 335, NULL, 0, NULL}};
+static const WebType t3416[]       = {{WT_SEQ, 0, 0, t3415, 1, NULL}};
+static const WebDictMember d3417[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "code", .t = t144, .required = 1, .dk = WD_NONE},
-    {.name = "compilationHints", .t = t3414, .required = 0, .dk = WD_EMPTY}};
-static const WebType t3416[]       = {{WT_IFACE, 0, WI_GPUPipelineLayout, NULL, 0, NULL},
+    {.name = "compilationHints", .t = t3416, .required = 0, .dk = WD_EMPTY}};
+static const WebType t3418[]       = {{WT_IFACE, 0, WI_GPUPipelineLayout, NULL, 0, NULL},
                                       {WT_ENUM, 0, 149, NULL, 0, NULL}};
-static const WebType t3417[]       = {{WT_UNION, 0, 0, t3416, 2, NULL}};
-static const WebType t3418[]       = {{WT_DICT, 0, 336, NULL, 0, NULL}};
-static const WebDictMember d3419[] = {
+static const WebType t3419[]       = {{WT_UNION, 0, 0, t3418, 2, NULL}};
+static const WebType t3420[]       = {{WT_DICT, 0, 336, NULL, 0, NULL}};
+static const WebDictMember d3421[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "layout", .t = t3417, .required = 1, .dk = WD_NONE},
-    {.name = "compute", .t = t3418, .required = 1, .dk = WD_NONE}};
-static const WebType t3420[]       = {{WT_DICT, 0, 337, NULL, 0, NULL}};
-static const WebType t3421[]       = {{WT_DICT, 0, 338, NULL, 0, NULL}};
-static const WebType t3422[]       = {{WT_DICT, 0, 339, NULL, 0, NULL}};
-static const WebType t3423[]       = {{WT_DICT, 0, 340, NULL, 0, NULL}};
-static const WebType t3424[]       = {{WT_DICT, 0, 341, NULL, 0, NULL}};
-static const WebDictMember d3425[] = {
+    {.name = "layout", .t = t3419, .required = 1, .dk = WD_NONE},
+    {.name = "compute", .t = t3420, .required = 1, .dk = WD_NONE}};
+static const WebType t3422[]       = {{WT_DICT, 0, 337, NULL, 0, NULL}};
+static const WebType t3423[]       = {{WT_DICT, 0, 338, NULL, 0, NULL}};
+static const WebType t3424[]       = {{WT_DICT, 0, 339, NULL, 0, NULL}};
+static const WebType t3425[]       = {{WT_DICT, 0, 340, NULL, 0, NULL}};
+static const WebType t3426[]       = {{WT_DICT, 0, 341, NULL, 0, NULL}};
+static const WebDictMember d3427[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "layout", .t = t3417, .required = 1, .dk = WD_NONE},
-    {.name = "depthStencil", .t = t3420, .required = 0, .dk = WD_NONE},
-    {.name = "fragment", .t = t3421, .required = 0, .dk = WD_NONE},
-    {.name = "multisample", .t = t3422, .required = 0, .dk = WD_EMPTY},
-    {.name = "primitive", .t = t3423, .required = 0, .dk = WD_EMPTY},
-    {.name = "vertex", .t = t3424, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3426[] = {
+    {.name = "layout", .t = t3419, .required = 1, .dk = WD_NONE},
+    {.name = "depthStencil", .t = t3422, .required = 0, .dk = WD_NONE},
+    {.name = "fragment", .t = t3423, .required = 0, .dk = WD_NONE},
+    {.name = "multisample", .t = t3424, .required = 0, .dk = WD_EMPTY},
+    {.name = "primitive", .t = t3425, .required = 0, .dk = WD_EMPTY},
+    {.name = "vertex", .t = t3426, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3428[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebType t3427[]       = {{WT_ENUM, WTF_NULL, 88, NULL, 0, NULL}};
-static const WebType t3428[]       = {{WT_SEQ, 0, 0, t3427, 1, NULL}};
-static const WebDictMember d3429[] = {
+static const WebType t3429[]       = {{WT_ENUM, WTF_NULL, 88, NULL, 0, NULL}};
+static const WebType t3430[]       = {{WT_SEQ, 0, 0, t3429, 1, NULL}};
+static const WebDictMember d3431[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "colorFormats", .t = t3428, .required = 1, .dk = WD_NONE},
+    {.name = "colorFormats", .t = t3430, .required = 1, .dk = WD_NONE},
     {.name = "depthStencilFormat", .t = t1951, .required = 0, .dk = WD_NONE},
     {.name = "sampleCount", .t = t1958, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "depthReadOnly", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "stencilReadOnly", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3430[] = {
+static const WebDictMember d3432[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "count", .t = t1958, .required = 1, .dk = WD_NONE},
     {.name = "type", .t = t2022, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3431[] = {
-    {.name = "durability", .t = t1137, .required = 0, .dk = WD_STR, .str = "default"}};
-static const WebType t3432[]       = {{WT_UNION, WTF_NULL, 0, t1121, 2, NULL}};
 static const WebDictMember d3433[] = {
+    {.name = "durability", .t = t1137, .required = 0, .dk = WD_STR, .str = "default"}};
+static const WebType t3434[]       = {{WT_UNION, WTF_NULL, 0, t1121, 2, NULL}};
+static const WebDictMember d3435[] = {
     {.name = "autoIncrement", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "keyPath", .t = t3432, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3434[] = {
+    {.name = "keyPath", .t = t3434, .required = 0, .dk = WD_NULL}};
+static const WebDictMember d3436[] = {
     {.name = "aspectRatio", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "autoGainControl", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "backgroundBlur", .t = t16, .required = 0, .dk = WD_TRUE},
@@ -47928,33 +47958,33 @@ static const WebDictMember d3434[] = {
     {.name = "whiteBalanceMode", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "width", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "zoom", .t = t16, .required = 0, .dk = WD_TRUE}};
-static const WebType t3435[] = {{WT_BOOL, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 176, NULL, 0, NULL}};
-static const WebType t3436[] = {{WT_UNION, 0, 0, t3435, 2, NULL}};
-static const WebDictMember d3437[] = {
-    {.name = "audio", .t = t3436, .required = 0, .dk = WD_FALSE},
+static const WebType t3437[] = {{WT_BOOL, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 176, NULL, 0, NULL}};
+static const WebType t3438[] = {{WT_UNION, 0, 0, t3437, 2, NULL}};
+static const WebDictMember d3439[] = {
+    {.name = "audio", .t = t3438, .required = 0, .dk = WD_FALSE},
     {.name = "peerIdentity", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "preferCurrentTab", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "semantics", .t = t1140, .required = 0, .dk = WD_NONE},
-    {.name = "video", .t = t3436, .required = 0, .dk = WD_FALSE}};
-static const WebType t3438[]       = {{WT_ENUM, 0, 150, NULL, 0, NULL}};
-static const WebType t3439[]       = {{WT_ABSENT, 0, 0, NULL, 0, "CaptureController"}};
-static const WebType t3440[]       = {{WT_ENUM, 0, 151, NULL, 0, NULL}};
-static const WebType t3441[]       = {{WT_ENUM, 0, 152, NULL, 0, NULL}};
-static const WebType t3442[]       = {{WT_ENUM, 0, 153, NULL, 0, NULL}};
-static const WebType t3443[]       = {{WT_ENUM, 0, 154, NULL, 0, NULL}};
-static const WebType t3444[]       = {{WT_ENUM, 0, 155, NULL, 0, NULL}};
-static const WebDictMember d3445[] = {
-    {.name = "audio", .t = t3436, .required = 0, .dk = WD_FALSE},
-    {.name = "audioSelection", .t = t3438, .required = 0, .dk = WD_NONE},
-    {.name = "controller", .t = t3439, .required = 0, .dk = WD_NONE},
-    {.name = "monitorTypeSurfaces", .t = t3440, .required = 0, .dk = WD_NONE},
+    {.name = "video", .t = t3438, .required = 0, .dk = WD_FALSE}};
+static const WebType t3440[]       = {{WT_ENUM, 0, 150, NULL, 0, NULL}};
+static const WebType t3441[]       = {{WT_ABSENT, 0, 0, NULL, 0, "CaptureController"}};
+static const WebType t3442[]       = {{WT_ENUM, 0, 151, NULL, 0, NULL}};
+static const WebType t3443[]       = {{WT_ENUM, 0, 152, NULL, 0, NULL}};
+static const WebType t3444[]       = {{WT_ENUM, 0, 153, NULL, 0, NULL}};
+static const WebType t3445[]       = {{WT_ENUM, 0, 154, NULL, 0, NULL}};
+static const WebType t3446[]       = {{WT_ENUM, 0, 155, NULL, 0, NULL}};
+static const WebDictMember d3447[] = {
+    {.name = "audio", .t = t3438, .required = 0, .dk = WD_FALSE},
+    {.name = "audioSelection", .t = t3440, .required = 0, .dk = WD_NONE},
+    {.name = "controller", .t = t3441, .required = 0, .dk = WD_NONE},
+    {.name = "monitorTypeSurfaces", .t = t3442, .required = 0, .dk = WD_NONE},
     {.name = "preferCurrentTab", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "selfBrowserSurface", .t = t3441, .required = 0, .dk = WD_NONE},
-    {.name = "surfaceSwitching", .t = t3442, .required = 0, .dk = WD_NONE},
-    {.name = "systemAudio", .t = t3443, .required = 0, .dk = WD_NONE},
-    {.name = "video", .t = t3436, .required = 0, .dk = WD_TRUE},
-    {.name = "windowAudio", .t = t3444, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3446[] = {
+    {.name = "selfBrowserSurface", .t = t3443, .required = 0, .dk = WD_NONE},
+    {.name = "surfaceSwitching", .t = t3444, .required = 0, .dk = WD_NONE},
+    {.name = "systemAudio", .t = t3445, .required = 0, .dk = WD_NONE},
+    {.name = "video", .t = t3438, .required = 0, .dk = WD_TRUE},
+    {.name = "windowAudio", .t = t3446, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3448[] = {
     {.name = "audioBitrateMode", .t = t1152, .required = 0, .dk = WD_STR, .str = "variable"},
     {.name = "audioBitsPerSecond", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "bitsPerSecond", .t = t1, .required = 0, .dk = WD_NONE},
@@ -47962,128 +47992,128 @@ static const WebDictMember d3446[] = {
     {.name = "videoBitsPerSecond", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "videoKeyFrameIntervalCount", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "videoKeyFrameIntervalDuration", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebType t3447[] = {{WT_DICT, 0, 342, NULL, 0, NULL}};
-static const WebType t3448[] = {{WT_SEQ, 0, 0, t16, 1, NULL}};
-static const WebType t3449[] = {{WT_DICT, 0, 343, NULL, 0, NULL}};
-static const WebType t3450[] = {{WT_DICT, 0, 344, NULL, 0, NULL}};
-static const WebType t3451[] = {{WT_BOOL, 0, 0, NULL, 0, NULL}, {WT_STR, 0, 0, NULL, 0, NULL}};
-static const WebType t3452[] = {{WT_UNION, 0, 0, t3451, 2, NULL}};
-static const WebType t3453[] = {{WT_SEQ, 0, 0, t3452, 1, NULL}};
-static const WebDictMember d3454[] = {
-    {.name = "aspectRatio", .t = t3447, .required = 0, .dk = WD_NONE},
-    {.name = "autoGainControl", .t = t3448, .required = 0, .dk = WD_NONE},
-    {.name = "backgroundBlur", .t = t3448, .required = 0, .dk = WD_NONE},
-    {.name = "backgroundSegmentationMask", .t = t3448, .required = 0, .dk = WD_NONE},
-    {.name = "brightness", .t = t3449, .required = 0, .dk = WD_NONE},
-    {.name = "channelCount", .t = t3450, .required = 0, .dk = WD_NONE},
-    {.name = "colorTemperature", .t = t3449, .required = 0, .dk = WD_NONE},
-    {.name = "contrast", .t = t3449, .required = 0, .dk = WD_NONE},
+static const WebType t3449[] = {{WT_DICT, 0, 342, NULL, 0, NULL}};
+static const WebType t3450[] = {{WT_SEQ, 0, 0, t16, 1, NULL}};
+static const WebType t3451[] = {{WT_DICT, 0, 343, NULL, 0, NULL}};
+static const WebType t3452[] = {{WT_DICT, 0, 344, NULL, 0, NULL}};
+static const WebType t3453[] = {{WT_BOOL, 0, 0, NULL, 0, NULL}, {WT_STR, 0, 0, NULL, 0, NULL}};
+static const WebType t3454[] = {{WT_UNION, 0, 0, t3453, 2, NULL}};
+static const WebType t3455[] = {{WT_SEQ, 0, 0, t3454, 1, NULL}};
+static const WebDictMember d3456[] = {
+    {.name = "aspectRatio", .t = t3449, .required = 0, .dk = WD_NONE},
+    {.name = "autoGainControl", .t = t3450, .required = 0, .dk = WD_NONE},
+    {.name = "backgroundBlur", .t = t3450, .required = 0, .dk = WD_NONE},
+    {.name = "backgroundSegmentationMask", .t = t3450, .required = 0, .dk = WD_NONE},
+    {.name = "brightness", .t = t3451, .required = 0, .dk = WD_NONE},
+    {.name = "channelCount", .t = t3452, .required = 0, .dk = WD_NONE},
+    {.name = "colorTemperature", .t = t3451, .required = 0, .dk = WD_NONE},
+    {.name = "contrast", .t = t3451, .required = 0, .dk = WD_NONE},
     {.name = "cursor", .t = t124, .required = 0, .dk = WD_NONE},
     {.name = "deviceId", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "displaySurface", .t = t38, .required = 0, .dk = WD_NONE},
-    {.name = "echoCancellation", .t = t3453, .required = 0, .dk = WD_NONE},
-    {.name = "exposureCompensation", .t = t3449, .required = 0, .dk = WD_NONE},
+    {.name = "echoCancellation", .t = t3455, .required = 0, .dk = WD_NONE},
+    {.name = "exposureCompensation", .t = t3451, .required = 0, .dk = WD_NONE},
     {.name = "exposureMode", .t = t124, .required = 0, .dk = WD_NONE},
-    {.name = "exposureTime", .t = t3449, .required = 0, .dk = WD_NONE},
-    {.name = "eyeGazeCorrection", .t = t3448, .required = 0, .dk = WD_NONE},
-    {.name = "faceFraming", .t = t3448, .required = 0, .dk = WD_NONE},
+    {.name = "exposureTime", .t = t3451, .required = 0, .dk = WD_NONE},
+    {.name = "eyeGazeCorrection", .t = t3450, .required = 0, .dk = WD_NONE},
+    {.name = "faceFraming", .t = t3450, .required = 0, .dk = WD_NONE},
     {.name = "facingMode", .t = t124, .required = 0, .dk = WD_NONE},
-    {.name = "focusDistance", .t = t3449, .required = 0, .dk = WD_NONE},
+    {.name = "focusDistance", .t = t3451, .required = 0, .dk = WD_NONE},
     {.name = "focusMode", .t = t124, .required = 0, .dk = WD_NONE},
-    {.name = "frameRate", .t = t3447, .required = 0, .dk = WD_NONE},
-    {.name = "gestureReactions", .t = t3448, .required = 0, .dk = WD_NONE},
+    {.name = "frameRate", .t = t3449, .required = 0, .dk = WD_NONE},
+    {.name = "gestureReactions", .t = t3450, .required = 0, .dk = WD_NONE},
     {.name = "groupId", .t = t38, .required = 0, .dk = WD_NONE},
-    {.name = "height", .t = t3450, .required = 0, .dk = WD_NONE},
+    {.name = "height", .t = t3452, .required = 0, .dk = WD_NONE},
     {.name = "humanFaceDetectionMode", .t = t124, .required = 0, .dk = WD_NONE},
-    {.name = "iso", .t = t3449, .required = 0, .dk = WD_NONE},
-    {.name = "latency", .t = t3447, .required = 0, .dk = WD_NONE},
+    {.name = "iso", .t = t3451, .required = 0, .dk = WD_NONE},
+    {.name = "latency", .t = t3449, .required = 0, .dk = WD_NONE},
     {.name = "logicalSurface", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "noiseSuppression", .t = t3448, .required = 0, .dk = WD_NONE},
-    {.name = "pan", .t = t3449, .required = 0, .dk = WD_NONE},
-    {.name = "powerEfficient", .t = t3448, .required = 0, .dk = WD_NONE},
-    {.name = "powerEfficientPixelFormat", .t = t3448, .required = 0, .dk = WD_NONE},
+    {.name = "noiseSuppression", .t = t3450, .required = 0, .dk = WD_NONE},
+    {.name = "pan", .t = t3451, .required = 0, .dk = WD_NONE},
+    {.name = "powerEfficient", .t = t3450, .required = 0, .dk = WD_NONE},
+    {.name = "powerEfficientPixelFormat", .t = t3450, .required = 0, .dk = WD_NONE},
     {.name = "resizeMode", .t = t124, .required = 0, .dk = WD_NONE},
-    {.name = "sampleRate", .t = t3450, .required = 0, .dk = WD_NONE},
-    {.name = "sampleSize", .t = t3450, .required = 0, .dk = WD_NONE},
-    {.name = "saturation", .t = t3449, .required = 0, .dk = WD_NONE},
-    {.name = "sharpness", .t = t3449, .required = 0, .dk = WD_NONE},
-    {.name = "tilt", .t = t3449, .required = 0, .dk = WD_NONE},
-    {.name = "torch", .t = t3448, .required = 0, .dk = WD_NONE},
-    {.name = "voiceIsolation", .t = t3448, .required = 0, .dk = WD_NONE},
+    {.name = "sampleRate", .t = t3452, .required = 0, .dk = WD_NONE},
+    {.name = "sampleSize", .t = t3452, .required = 0, .dk = WD_NONE},
+    {.name = "saturation", .t = t3451, .required = 0, .dk = WD_NONE},
+    {.name = "sharpness", .t = t3451, .required = 0, .dk = WD_NONE},
+    {.name = "tilt", .t = t3451, .required = 0, .dk = WD_NONE},
+    {.name = "torch", .t = t3450, .required = 0, .dk = WD_NONE},
+    {.name = "voiceIsolation", .t = t3450, .required = 0, .dk = WD_NONE},
     {.name = "whiteBalanceMode", .t = t124, .required = 0, .dk = WD_NONE},
-    {.name = "width", .t = t3450, .required = 0, .dk = WD_NONE},
-    {.name = "zoom", .t = t3449, .required = 0, .dk = WD_NONE}};
-static const WebType t3455[] = {{WT_DOUBLE, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 345, NULL, 0, NULL}};
-static const WebType t3456[] = {{WT_UNION, 0, 0, t3455, 2, NULL}};
-static const WebType t3457[] = {{WT_BOOL, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 346, NULL, 0, NULL}};
+    {.name = "width", .t = t3452, .required = 0, .dk = WD_NONE},
+    {.name = "zoom", .t = t3451, .required = 0, .dk = WD_NONE}};
+static const WebType t3457[] = {{WT_DOUBLE, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 345, NULL, 0, NULL}};
 static const WebType t3458[] = {{WT_UNION, 0, 0, t3457, 2, NULL}};
-static const WebType t3459[] = {{WT_ULONG, WTF_CLAMP, 0, NULL, 0, NULL},
-                                {WT_DICT, 0, 347, NULL, 0, NULL}};
+static const WebType t3459[] = {{WT_BOOL, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 346, NULL, 0, NULL}};
 static const WebType t3460[] = {{WT_UNION, 0, 0, t3459, 2, NULL}};
-static const WebType t3461[] = {
+static const WebType t3461[] = {{WT_ULONG, WTF_CLAMP, 0, NULL, 0, NULL},
+                                {WT_DICT, 0, 347, NULL, 0, NULL}};
+static const WebType t3462[] = {{WT_UNION, 0, 0, t3461, 2, NULL}};
+static const WebType t3463[] = {
     {WT_STR, 0, 0, NULL, 0, NULL}, {WT_SEQ, 0, 0, t38, 1, NULL}, {WT_DICT, 0, 348, NULL, 0, NULL}};
-static const WebType t3462[] = {{WT_UNION, 0, 0, t3461, 3, NULL}};
-static const WebType t3463[] = {{WT_BOOL, 0, 0, NULL, 0, NULL},
-                                {WT_STR, 0, 0, NULL, 0, NULL},
-                                {WT_DICT, 0, 349, NULL, 0, NULL}};
 static const WebType t3464[] = {{WT_UNION, 0, 0, t3463, 3, NULL}};
 static const WebType t3465[] = {{WT_BOOL, 0, 0, NULL, 0, NULL},
+                                {WT_STR, 0, 0, NULL, 0, NULL},
+                                {WT_DICT, 0, 349, NULL, 0, NULL}};
+static const WebType t3466[] = {{WT_UNION, 0, 0, t3465, 3, NULL}};
+static const WebType t3467[] = {{WT_BOOL, 0, 0, NULL, 0, NULL},
                                 {WT_DOUBLE, 0, 0, NULL, 0, NULL},
                                 {WT_DICT, 0, 345, NULL, 0, NULL}};
-static const WebType t3466[] = {{WT_UNION, 0, 0, t3465, 3, NULL}};
-static const WebType t3467[] = {{WT_DICT, 0, 350, NULL, 0, NULL}};
-static const WebType t3468[] = {{WT_SEQ, 0, 0, t3467, 1, NULL}, {WT_DICT, 0, 351, NULL, 0, NULL}};
-static const WebType t3469[] = {{WT_UNION, 0, 0, t3468, 2, NULL}};
-static const WebType t3470[] = {{WT_DICT, 0, 352, NULL, 0, NULL}};
-static const WebType t3471[] = {{WT_SEQ, 0, 0, t3470, 1, NULL}};
-static const WebDictMember d3472[] = {
-    {.name = "aspectRatio", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "autoGainControl", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "backgroundBlur", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "backgroundSegmentationMask", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "brightness", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "channelCount", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "colorTemperature", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "contrast", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "cursor", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "deviceId", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "displaySurface", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "echoCancellation", .t = t3464, .required = 0, .dk = WD_NONE},
-    {.name = "exposureCompensation", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "exposureMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "exposureTime", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "eyeGazeCorrection", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "faceFraming", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "facingMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "focusDistance", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "focusMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "frameRate", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "gestureReactions", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "groupId", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "height", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "humanFaceDetectionMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "iso", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "latency", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "logicalSurface", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "noiseSuppression", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "pan", .t = t3466, .required = 0, .dk = WD_NONE},
-    {.name = "pointsOfInterest", .t = t3469, .required = 0, .dk = WD_NONE},
-    {.name = "resizeMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "restrictOwnAudio", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "sampleRate", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "sampleSize", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "saturation", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "sharpness", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "suppressLocalAudioPlayback", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "tilt", .t = t3466, .required = 0, .dk = WD_NONE},
-    {.name = "torch", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "voiceIsolation", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "whiteBalanceMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "width", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "zoom", .t = t3466, .required = 0, .dk = WD_NONE},
-    {.name = "advanced", .t = t3471, .required = 0, .dk = WD_NONE}};
-static const WebType t3473[]       = {{WT_SEQ, 0, 0, t3467, 1, NULL}};
+static const WebType t3468[] = {{WT_UNION, 0, 0, t3467, 3, NULL}};
+static const WebType t3469[] = {{WT_DICT, 0, 350, NULL, 0, NULL}};
+static const WebType t3470[] = {{WT_SEQ, 0, 0, t3469, 1, NULL}, {WT_DICT, 0, 351, NULL, 0, NULL}};
+static const WebType t3471[] = {{WT_UNION, 0, 0, t3470, 2, NULL}};
+static const WebType t3472[] = {{WT_DICT, 0, 352, NULL, 0, NULL}};
+static const WebType t3473[] = {{WT_SEQ, 0, 0, t3472, 1, NULL}};
 static const WebDictMember d3474[] = {
+    {.name = "aspectRatio", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "autoGainControl", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "backgroundBlur", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "backgroundSegmentationMask", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "brightness", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "channelCount", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "colorTemperature", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "contrast", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "cursor", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "deviceId", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "displaySurface", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "echoCancellation", .t = t3466, .required = 0, .dk = WD_NONE},
+    {.name = "exposureCompensation", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "exposureMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "exposureTime", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "eyeGazeCorrection", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "faceFraming", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "facingMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "focusDistance", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "focusMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "frameRate", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "gestureReactions", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "groupId", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "height", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "humanFaceDetectionMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "iso", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "latency", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "logicalSurface", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "noiseSuppression", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "pan", .t = t3468, .required = 0, .dk = WD_NONE},
+    {.name = "pointsOfInterest", .t = t3471, .required = 0, .dk = WD_NONE},
+    {.name = "resizeMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "restrictOwnAudio", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "sampleRate", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "sampleSize", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "saturation", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "sharpness", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "suppressLocalAudioPlayback", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "tilt", .t = t3468, .required = 0, .dk = WD_NONE},
+    {.name = "torch", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "voiceIsolation", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "whiteBalanceMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "width", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "zoom", .t = t3468, .required = 0, .dk = WD_NONE},
+    {.name = "advanced", .t = t3473, .required = 0, .dk = WD_NONE}};
+static const WebType t3475[]       = {{WT_SEQ, 0, 0, t3469, 1, NULL}};
+static const WebDictMember d3476[] = {
     {.name = "aspectRatio", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "autoGainControl", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "backgroundBlur", .t = t16, .required = 0, .dk = WD_NONE},
@@ -48095,7 +48125,7 @@ static const WebDictMember d3474[] = {
     {.name = "cursor", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "deviceId", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "displaySurface", .t = t38, .required = 0, .dk = WD_NONE},
-    {.name = "echoCancellation", .t = t3452, .required = 0, .dk = WD_NONE},
+    {.name = "echoCancellation", .t = t3454, .required = 0, .dk = WD_NONE},
     {.name = "exposureCompensation", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "exposureMode", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "exposureTime", .t = t91, .required = 0, .dk = WD_NONE},
@@ -48114,7 +48144,7 @@ static const WebDictMember d3474[] = {
     {.name = "logicalSurface", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "noiseSuppression", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "pan", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "pointsOfInterest", .t = t3473, .required = 0, .dk = WD_NONE},
+    {.name = "pointsOfInterest", .t = t3475, .required = 0, .dk = WD_NONE},
     {.name = "powerEfficient", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "powerEfficientPixelFormat", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "resizeMode", .t = t38, .required = 0, .dk = WD_NONE},
@@ -48131,90 +48161,90 @@ static const WebDictMember d3474[] = {
     {.name = "whiteBalanceMode", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "width", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "zoom", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3475[] = {{.name = "state", .t = t12, .required = 1, .dk = WD_NONE}};
-static const WebType t3476[]       = {{WT_ENUM, 0, 156, NULL, 0, NULL}};
-static const WebDictMember d3477[] = {
+static const WebDictMember d3477[] = {{.name = "state", .t = t12, .required = 1, .dk = WD_NONE}};
+static const WebType t3478[]       = {{WT_ENUM, 0, 156, NULL, 0, NULL}};
+static const WebDictMember d3479[] = {
     {.name = "info", .t = t12, .required = 0, .dk = WD_NONE},
-    {.name = "history", .t = t3476, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "history", .t = t3478, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "state", .t = t12, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3478[] = {
+static const WebDictMember d3480[] = {
     {.name = "committed", .t = t136, .required = 0, .dk = WD_NONE},
     {.name = "finished", .t = t136, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3479[] = {{.name = "info", .t = t12, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3481[] = {{.name = "info", .t = t12, .required = 0, .dk = WD_NONE},
                                       {.name = "state", .t = t12, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3480[] = {{.name = "info", .t = t12, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3481[] = {
+static const WebDictMember d3482[] = {{.name = "info", .t = t12, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3483[] = {
     {.name = "composed", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3482[]       = {{WT_IFACE, 0, WI_Sanitizer, NULL, 0, NULL},
+static const WebType t3484[]       = {{WT_IFACE, 0, WI_Sanitizer, NULL, 0, NULL},
                                       {WT_DICT, 0, 285, NULL, 0, NULL},
                                       {WT_ENUM, 0, 125, NULL, 0, NULL}};
-static const WebType t3483[]       = {{WT_UNION, 0, 0, t3482, 3, NULL}};
-static const WebDictMember d3484[] = {
-    {.name = "sanitizer", .t = t3483, .required = 0, .dk = WD_STR, .str = "default"}};
-static const WebDictMember d3485[] = {
-    {.name = "runScripts", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "sanitizer", .t = t3483, .required = 0, .dk = WD_NONE}};
+static const WebType t3485[]       = {{WT_UNION, 0, 0, t3484, 3, NULL}};
 static const WebDictMember d3486[] = {
+    {.name = "sanitizer", .t = t3485, .required = 0, .dk = WD_STR, .str = "default"}};
+static const WebDictMember d3487[] = {
+    {.name = "runScripts", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "sanitizer", .t = t3485, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3488[] = {
     {.name = "customElementRegistry", .t = t1360, .required = 0, .dk = WD_NONE},
     {.name = "is", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3487[] = {
+static const WebDictMember d3489[] = {
     {.name = "customElementRegistry", .t = t1819, .required = 0, .dk = WD_NONE},
     {.name = "selfOnly", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3488[] = {
-    {.name = "sanitizer", .t = t3483, .required = 0, .dk = WD_NONE}};
-static const WebType t3489[] = {{WT_SEQ, 0, 0, t1413, 1, NULL}};
-static const WebType t3490[] = {
+static const WebDictMember d3490[] = {
+    {.name = "sanitizer", .t = t3485, .required = 0, .dk = WD_NONE}};
+static const WebType t3491[] = {{WT_SEQ, 0, 0, t1413, 1, NULL}};
+static const WebType t3492[] = {
     {WT_CALLBACK, WTF_NULL, 0, NULL, 0, "ViewTransitionUpdateCallback"}};
-static const WebDictMember d3491[] = {
-    {.name = "shadowRoots", .t = t3489, .required = 0, .dk = WD_EMPTY},
-    {.name = "types", .t = t2728, .required = 0, .dk = WD_NULL},
-    {.name = "update", .t = t3490, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3492[] = {
-    {.name = "shadowRoots", .t = t3489, .required = 0, .dk = WD_EMPTY}};
 static const WebDictMember d3493[] = {
-    {.name = "serializableShadowRoots", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "shadowRoots", .t = t3489, .required = 0, .dk = WD_EMPTY}};
+    {.name = "shadowRoots", .t = t3491, .required = 0, .dk = WD_EMPTY},
+    {.name = "types", .t = t2728, .required = 0, .dk = WD_NULL},
+    {.name = "update", .t = t3492, .required = 0, .dk = WD_NULL}};
 static const WebDictMember d3494[] = {
+    {.name = "shadowRoots", .t = t3491, .required = 0, .dk = WD_EMPTY}};
+static const WebDictMember d3495[] = {
+    {.name = "serializableShadowRoots", .t = t16, .required = 0, .dk = WD_FALSE},
+    {.name = "shadowRoots", .t = t3491, .required = 0, .dk = WD_EMPTY}};
+static const WebDictMember d3496[] = {
     {.name = "clonable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "customElementRegistry", .t = t1360, .required = 0, .dk = WD_NONE},
     {.name = "delegatesFocus", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "mode", .t = t1382, .required = 1, .dk = WD_NONE},
     {.name = "serializable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "slotAssignment", .t = t1383, .required = 0, .dk = WD_STR, .str = "named"}};
-static const WebDictMember d3495[] = {
+static const WebDictMember d3497[] = {
     {.name = "checkOpacity", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "checkVisibilityCSS", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "contentVisibilityAuto", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "opacityProperty", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "visibilityProperty", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3496[]       = {{WT_ENUM, 0, 157, NULL, 0, NULL}};
-static const WebType t3497[]       = {{WT_ENUM, 0, 158, NULL, 0, NULL}};
-static const WebType t3498[]       = {{WT_ENUM, 0, 159, NULL, 0, NULL}};
-static const WebDictMember d3499[] = {
-    {.name = "behavior", .t = t3496, .required = 0, .dk = WD_STR, .str = "auto"},
-    {.name = "block", .t = t3497, .required = 0, .dk = WD_STR, .str = "start"},
-    {.name = "container", .t = t3498, .required = 0, .dk = WD_STR, .str = "all"},
-    {.name = "inline", .t = t3497, .required = 0, .dk = WD_STR, .str = "nearest"}};
-static const WebDictMember d3500[] = {
-    {.name = "behavior", .t = t3496, .required = 0, .dk = WD_STR, .str = "auto"},
+static const WebType t3498[]       = {{WT_ENUM, 0, 157, NULL, 0, NULL}};
+static const WebType t3499[]       = {{WT_ENUM, 0, 158, NULL, 0, NULL}};
+static const WebType t3500[]       = {{WT_ENUM, 0, 159, NULL, 0, NULL}};
+static const WebDictMember d3501[] = {
+    {.name = "behavior", .t = t3498, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "block", .t = t3499, .required = 0, .dk = WD_STR, .str = "start"},
+    {.name = "container", .t = t3500, .required = 0, .dk = WD_STR, .str = "all"},
+    {.name = "inline", .t = t3499, .required = 0, .dk = WD_STR, .str = "nearest"}};
+static const WebDictMember d3502[] = {
+    {.name = "behavior", .t = t3498, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "left", .t = t148, .required = 0, .dk = WD_NONE},
     {.name = "top", .t = t148, .required = 0, .dk = WD_NONE}};
-static const WebType t3501[]       = {{WT_ENUM, 0, 160, NULL, 0, NULL}};
-static const WebType t3502[]       = {{WT_ENUM, 0, 161, NULL, 0, NULL}};
-static const WebType t3503[]       = {{WT_ABSENT, 0, 0, NULL, 0, "ScreenDetailed"}};
-static const WebDictMember d3504[] = {
-    {.name = "keyboardLock", .t = t3501, .required = 0, .dk = WD_STR, .str = "none"},
-    {.name = "navigationUI", .t = t3502, .required = 0, .dk = WD_STR, .str = "auto"},
-    {.name = "screen", .t = t3503, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3505[] = {
-    {.name = "unadjustedMovement", .t = t16, .required = 0, .dk = WD_FALSE}};
+static const WebType t3503[]       = {{WT_ENUM, 0, 160, NULL, 0, NULL}};
+static const WebType t3504[]       = {{WT_ENUM, 0, 161, NULL, 0, NULL}};
+static const WebType t3505[]       = {{WT_ABSENT, 0, 0, NULL, 0, "ScreenDetailed"}};
 static const WebDictMember d3506[] = {
+    {.name = "keyboardLock", .t = t3503, .required = 0, .dk = WD_STR, .str = "none"},
+    {.name = "navigationUI", .t = t3504, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "screen", .t = t3505, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3507[] = {
+    {.name = "unadjustedMovement", .t = t16, .required = 0, .dk = WD_FALSE}};
+static const WebDictMember d3508[] = {
     {.name = "delay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "direction", .t = t3201, .required = 0, .dk = WD_STR, .str = "normal"},
-    {.name = "duration", .t = t3203, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "direction", .t = t3203, .required = 0, .dk = WD_STR, .str = "normal"},
+    {.name = "duration", .t = t3205, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "easing", .t = t38, .required = 0, .dk = WD_STR, .str = "linear"},
     {.name = "endDelay", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "fill", .t = t3204, .required = 0, .dk = WD_STR, .str = "auto"},
+    {.name = "fill", .t = t3206, .required = 0, .dk = WD_STR, .str = "auto"},
     {.name = "iterationStart", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "iterations", .t = t148, .required = 0, .dk = WD_NUM, .num = 1.0},
     {.name = "playbackRate", .t = t91, .required = 0, .dk = WD_NUM, .num = 1.0},
@@ -48226,25 +48256,25 @@ static const WebDictMember d3506[] = {
     {.name = "rangeStart", .t = t842, .required = 0, .dk = WD_STR, .str = "normal"},
     {.name = "timeline", .t = t835, .required = 0, .dk = WD_NONE},
     {.name = "trigger", .t = t840, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3507[] = {
+static const WebDictMember d3509[] = {
     {.name = "pseudoElement", .t = t61, .required = 0, .dk = WD_NULL},
     {.name = "subtree", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3508[] = {{.name = "source", .t = t538, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3509[] = {{.name = "source", .t = t538, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3510[] = {{.name = "source", .t = t538, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3511[] = {{.name = "source", .t = t538, .required = 0, .dk = WD_NONE},
                                       {.name = "force", .t = t16, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3510[] = {
+static const WebDictMember d3512[] = {
     {.name = "focusVisible", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "preventScroll", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3511[] = {{.name = "flatten", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3512[] = {{.name = "clipped", .t = t16, .required = 0, .dk = WD_FALSE},
+static const WebDictMember d3513[] = {{.name = "flatten", .t = t16, .required = 0, .dk = WD_FALSE}};
+static const WebDictMember d3514[] = {{.name = "clipped", .t = t16, .required = 0, .dk = WD_FALSE},
                                       {.name = "fill", .t = t16, .required = 0, .dk = WD_TRUE},
                                       {.name = "markers", .t = t16, .required = 0, .dk = WD_FALSE},
                                       {.name = "stroke", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3513[] = {{.name = "action", .t = t38, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3515[] = {{.name = "action", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "icon", .t = t144, .required = 0, .dk = WD_NONE},
                                       {.name = "navigate", .t = t144, .required = 0, .dk = WD_NONE},
                                       {.name = "title", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3514[] = {
+static const WebDictMember d3516[] = {
     {.name = "actions", .t = t1622, .required = 0, .dk = WD_EMPTY},
     {.name = "badge", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "body", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
@@ -48259,127 +48289,127 @@ static const WebDictMember d3514[] = {
     {.name = "silent", .t = t1620, .required = 0, .dk = WD_NULL},
     {.name = "tag", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "timestamp", .t = t129, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3515[] = {
+static const WebDictMember d3517[] = {
     {.name = "quality", .t = t148, .required = 0, .dk = WD_NONE},
     {.name = "type", .t = t38, .required = 0, .dk = WD_STR, .str = "image/png"}};
-static const WebDictMember d3516[] = {
+static const WebDictMember d3518[] = {
     {.name = "data", .t = t63, .required = 0, .dk = WD_NONE},
     {.name = "supportedMethods", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebType t3517[]       = {{WT_DICT, 0, 353, NULL, 0, NULL}};
-static const WebType t3518[]       = {{WT_SEQ, 0, 0, t3517, 1, NULL}};
-static const WebType t3519[]       = {{WT_DICT, 0, 354, NULL, 0, NULL}};
+static const WebType t3519[]       = {{WT_DICT, 0, 353, NULL, 0, NULL}};
 static const WebType t3520[]       = {{WT_SEQ, 0, 0, t3519, 1, NULL}};
-static const WebType t3521[]       = {{WT_DICT, 0, 355, NULL, 0, NULL}};
+static const WebType t3521[]       = {{WT_DICT, 0, 354, NULL, 0, NULL}};
 static const WebType t3522[]       = {{WT_SEQ, 0, 0, t3521, 1, NULL}};
-static const WebDictMember d3523[] = {
-    {.name = "displayItems", .t = t3518, .required = 0, .dk = WD_NONE},
-    {.name = "modifiers", .t = t3520, .required = 0, .dk = WD_NONE},
-    {.name = "shippingOptions", .t = t3522, .required = 0, .dk = WD_NONE},
-    {.name = "id", .t = t38, .required = 0, .dk = WD_NONE},
-    {.name = "total", .t = t3517, .required = 1, .dk = WD_NONE}};
-static const WebType t3524[]       = {{WT_ENUM, 0, 60, NULL, 0, NULL}};
+static const WebType t3523[]       = {{WT_DICT, 0, 355, NULL, 0, NULL}};
+static const WebType t3524[]       = {{WT_SEQ, 0, 0, t3523, 1, NULL}};
 static const WebDictMember d3525[] = {
+    {.name = "displayItems", .t = t3520, .required = 0, .dk = WD_NONE},
+    {.name = "modifiers", .t = t3522, .required = 0, .dk = WD_NONE},
+    {.name = "shippingOptions", .t = t3524, .required = 0, .dk = WD_NONE},
+    {.name = "id", .t = t38, .required = 0, .dk = WD_NONE},
+    {.name = "total", .t = t3519, .required = 1, .dk = WD_NONE}};
+static const WebType t3526[]       = {{WT_ENUM, 0, 60, NULL, 0, NULL}};
+static const WebDictMember d3527[] = {
     {.name = "requestBillingAddress", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "requestPayerEmail", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "requestPayerName", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "requestPayerPhone", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "requestShipping", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "shippingType", .t = t3524, .required = 0, .dk = WD_STR, .str = "shipping"}};
-static const WebDictMember d3526[] = {
+    {.name = "shippingType", .t = t3526, .required = 0, .dk = WD_STR, .str = "shipping"}};
+static const WebDictMember d3528[] = {
     {.name = "detail", .t = t12, .required = 0, .dk = WD_NONE},
     {.name = "startTime", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebType t3527[]       = {{WT_UNION, 0, 0, t3359, 2, NULL}};
-static const WebDictMember d3528[] = {{.name = "detail", .t = t12, .required = 0, .dk = WD_NONE},
+static const WebType t3529[]       = {{WT_UNION, 0, 0, t3361, 2, NULL}};
+static const WebDictMember d3530[] = {{.name = "detail", .t = t12, .required = 0, .dk = WD_NONE},
                                       {.name = "duration", .t = t91, .required = 0, .dk = WD_NONE},
-                                      {.name = "end", .t = t3527, .required = 0, .dk = WD_NONE},
-                                      {.name = "start", .t = t3527, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3529[] = {
+                                      {.name = "end", .t = t3529, .required = 0, .dk = WD_NONE},
+                                      {.name = "start", .t = t3529, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3531[] = {
     {.name = "iceRestart", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "offerToReceiveAudio", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "offerToReceiveVideo", .t = t16, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3530[] = {
+static const WebDictMember d3532[] = {
     {.name = "sdp", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "type", .t = t2434, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3531[] = {
+static const WebDictMember d3533[] = {
     {.name = "sdp", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "type", .t = t2434, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3532[] = {
+static const WebDictMember d3534[] = {
     {.name = "candidate", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "sdpMLineIndex", .t = t715, .required = 0, .dk = WD_NULL},
     {.name = "sdpMid", .t = t61, .required = 0, .dk = WD_NULL},
     {.name = "usernameFragment", .t = t61, .required = 0, .dk = WD_NULL}};
-static const WebType t3533[]       = {{WT_ENUM, 0, 162, NULL, 0, NULL}};
-static const WebType t3534[]       = {{WT_IFACE, 0, WI_RTCCertificate, NULL, 0, NULL}};
-static const WebType t3535[]       = {{WT_SEQ, 0, 0, t3534, 1, NULL}};
-static const WebType t3536[]       = {{WT_DICT, 0, 356, NULL, 0, NULL}};
+static const WebType t3535[]       = {{WT_ENUM, 0, 162, NULL, 0, NULL}};
+static const WebType t3536[]       = {{WT_IFACE, 0, WI_RTCCertificate, NULL, 0, NULL}};
 static const WebType t3537[]       = {{WT_SEQ, 0, 0, t3536, 1, NULL}};
-static const WebType t3538[]       = {{WT_ENUM, 0, 163, NULL, 0, NULL}};
-static const WebType t3539[]       = {{WT_ENUM, 0, 164, NULL, 0, NULL}};
-static const WebType t3540[]       = {{WT_ENUM, 0, 165, NULL, 0, NULL}};
-static const WebType t3541[]       = {{WT_ENUM, 0, 166, NULL, 0, NULL}};
-static const WebDictMember d3542[] = {
+static const WebType t3538[]       = {{WT_DICT, 0, 356, NULL, 0, NULL}};
+static const WebType t3539[]       = {{WT_SEQ, 0, 0, t3538, 1, NULL}};
+static const WebType t3540[]       = {{WT_ENUM, 0, 163, NULL, 0, NULL}};
+static const WebType t3541[]       = {{WT_ENUM, 0, 164, NULL, 0, NULL}};
+static const WebType t3542[]       = {{WT_ENUM, 0, 165, NULL, 0, NULL}};
+static const WebType t3543[]       = {{WT_ENUM, 0, 166, NULL, 0, NULL}};
+static const WebDictMember d3544[] = {
     {.name = "alwaysNegotiateDataChannels", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "bundlePolicy", .t = t3533, .required = 0, .dk = WD_STR, .str = "balanced"},
-    {.name = "certificates", .t = t3535, .required = 0, .dk = WD_EMPTY},
-    {.name = "iceCandidatePoolSize", .t = t3181, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "iceServers", .t = t3537, .required = 0, .dk = WD_EMPTY},
-    {.name = "iceTransportPolicy", .t = t3538, .required = 0, .dk = WD_STR, .str = "all"},
+    {.name = "bundlePolicy", .t = t3535, .required = 0, .dk = WD_STR, .str = "balanced"},
+    {.name = "certificates", .t = t3537, .required = 0, .dk = WD_EMPTY},
+    {.name = "iceCandidatePoolSize", .t = t3183, .required = 0, .dk = WD_NUM, .num = 0},
+    {.name = "iceServers", .t = t3539, .required = 0, .dk = WD_EMPTY},
+    {.name = "iceTransportPolicy", .t = t3540, .required = 0, .dk = WD_STR, .str = "all"},
     {.name = "peerIdentity", .t = t38, .required = 0, .dk = WD_NONE},
-    {.name = "rtcpMuxPolicy", .t = t3539, .required = 0, .dk = WD_STR, .str = "require"},
+    {.name = "rtcpMuxPolicy", .t = t3541, .required = 0, .dk = WD_STR, .str = "require"},
     {.name     = "rtpHeaderEncryptionPolicy",
-     .t        = t3540,
+     .t        = t3542,
      .required = 0,
      .dk       = WD_STR,
      .str      = "negotiate"},
-    {.name = "targetLatency", .t = t3541, .required = 0, .dk = WD_STR, .str = "lowest"}};
-static const WebType t3543[]       = {{WT_DICT, 0, 357, NULL, 0, NULL}};
-static const WebType t3544[]       = {{WT_SEQ, 0, 0, t3543, 1, NULL}};
-static const WebDictMember d3545[] = {
+    {.name = "targetLatency", .t = t3543, .required = 0, .dk = WD_STR, .str = "lowest"}};
+static const WebType t3545[]       = {{WT_DICT, 0, 357, NULL, 0, NULL}};
+static const WebType t3546[]       = {{WT_SEQ, 0, 0, t3545, 1, NULL}};
+static const WebDictMember d3547[] = {
     {.name = "direction", .t = t2428, .required = 0, .dk = WD_STR, .str = "sendrecv"},
-    {.name = "sendEncodings", .t = t3544, .required = 0, .dk = WD_EMPTY},
+    {.name = "sendEncodings", .t = t3546, .required = 0, .dk = WD_EMPTY},
     {.name = "streams", .t = t726, .required = 0, .dk = WD_EMPTY}};
-static const WebDictMember d3546[] = {
-    {.name = "id", .t = t3183, .required = 0, .dk = WD_NONE},
-    {.name = "maxPacketLifeTime", .t = t3183, .required = 0, .dk = WD_NONE},
-    {.name = "maxRetransmits", .t = t3183, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3548[] = {
+    {.name = "id", .t = t3185, .required = 0, .dk = WD_NONE},
+    {.name = "maxPacketLifeTime", .t = t3185, .required = 0, .dk = WD_NONE},
+    {.name = "maxRetransmits", .t = t3185, .required = 0, .dk = WD_NONE},
     {.name = "negotiated", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "ordered", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "priority", .t = t1683, .required = 0, .dk = WD_STR, .str = "low"},
     {.name = "protocol", .t = t144, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebType t3547[]       = {{WT_ENUM, 0, 167, NULL, 0, NULL}};
-static const WebDictMember d3548[] = {
+static const WebType t3549[]       = {{WT_ENUM, 0, 167, NULL, 0, NULL}};
+static const WebDictMember d3550[] = {
     {.name = "scope", .t = t144, .required = 0, .dk = WD_NONE},
-    {.name = "type", .t = t3547, .required = 0, .dk = WD_STR, .str = "classic"},
+    {.name = "type", .t = t3549, .required = 0, .dk = WD_STR, .str = "classic"},
     {.name = "updateViaCache", .t = t1766, .required = 0, .dk = WD_STR, .str = "imports"}};
-static const WebDictMember d3549[] = {
-    {.name = "tag", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebType t3550[]       = {{WT_ENUM, 0, 168, NULL, 0, NULL}};
 static const WebDictMember d3551[] = {
+    {.name = "tag", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
+static const WebType t3552[]       = {{WT_ENUM, 0, 168, NULL, 0, NULL}};
+static const WebDictMember d3553[] = {
     {.name = "credentials", .t = t2489, .required = 0, .dk = WD_STR, .str = "same-origin"},
     {.name = "name", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "type", .t = t3547, .required = 0, .dk = WD_STR, .str = "classic"},
+    {.name = "type", .t = t3549, .required = 0, .dk = WD_STR, .str = "classic"},
     {.name = "extendedLifetime", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "sameSiteCookies", .t = t3550, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3552[] = {
+    {.name = "sameSiteCookies", .t = t3552, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3554[] = {
     {.name = "transfer", .t = t64, .required = 0, .dk = WD_EMPTY},
     {.name = "targetOrigin", .t = t144, .required = 0, .dk = WD_STR, .str = "/"}};
-static const WebDictMember d3553[] = {
+static const WebDictMember d3555[] = {
     {.name = "timeout", .t = t1, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebType t3554[]       = {{WT_ENUM, 0, 169, NULL, 0, NULL}};
-static const WebType t3555[]       = {{WT_ENUM, 0, 170, NULL, 0, NULL}};
-static const WebType t3556[]       = {{WT_ENUM, 0, 171, NULL, 0, NULL}};
-static const WebType t3557[]       = {{WT_ENUM, 0, 172, NULL, 0, NULL}};
-static const WebDictMember d3558[] = {
-    {.name = "colorSpaceConversion", .t = t3554, .required = 0, .dk = WD_STR, .str = "default"},
-    {.name = "imageOrientation", .t = t3555, .required = 0, .dk = WD_STR, .str = "from-image"},
-    {.name = "premultiplyAlpha", .t = t3556, .required = 0, .dk = WD_STR, .str = "default"},
+static const WebType t3556[]       = {{WT_ENUM, 0, 169, NULL, 0, NULL}};
+static const WebType t3557[]       = {{WT_ENUM, 0, 170, NULL, 0, NULL}};
+static const WebType t3558[]       = {{WT_ENUM, 0, 171, NULL, 0, NULL}};
+static const WebType t3559[]       = {{WT_ENUM, 0, 172, NULL, 0, NULL}};
+static const WebDictMember d3560[] = {
+    {.name = "colorSpaceConversion", .t = t3556, .required = 0, .dk = WD_STR, .str = "default"},
+    {.name = "imageOrientation", .t = t3557, .required = 0, .dk = WD_STR, .str = "from-image"},
+    {.name = "premultiplyAlpha", .t = t3558, .required = 0, .dk = WD_STR, .str = "default"},
     {.name = "resizeHeight", .t = t1958, .required = 0, .dk = WD_NONE},
-    {.name = "resizeQuality", .t = t3557, .required = 0, .dk = WD_STR, .str = "low"},
+    {.name = "resizeQuality", .t = t3559, .required = 0, .dk = WD_STR, .str = "low"},
     {.name = "resizeWidth", .t = t1958, .required = 0, .dk = WD_NONE}};
-static const WebType t3559[]       = {{WT_ENUM, 0, 173, NULL, 0, NULL}};
-static const WebType t3560[]       = {{WT_DICT, 0, 358, NULL, 0, NULL}};
-static const WebType t3561[]       = {{WT_IFACE, WTF_NULL, WI_AbortSignal, NULL, 0, NULL}};
-static const WebDictMember d3562[] = {
+static const WebType t3561[]       = {{WT_ENUM, 0, 173, NULL, 0, NULL}};
+static const WebType t3562[]       = {{WT_DICT, 0, 358, NULL, 0, NULL}};
+static const WebType t3563[]       = {{WT_IFACE, WTF_NULL, WI_AbortSignal, NULL, 0, NULL}};
+static const WebDictMember d3564[] = {
     {.name = "body", .t = t2252, .required = 0, .dk = WD_NONE},
     {.name = "cache", .t = t2490, .required = 0, .dk = WD_NONE},
     {.name = "credentials", .t = t2489, .required = 0, .dk = WD_NONE},
@@ -48389,19 +48419,19 @@ static const WebDictMember d3562[] = {
     {.name = "keepalive", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "method", .t = t1865, .required = 0, .dk = WD_NONE},
     {.name = "mode", .t = t2488, .required = 0, .dk = WD_NONE},
-    {.name = "priority", .t = t3559, .required = 0, .dk = WD_NONE},
-    {.name = "privateToken", .t = t3560, .required = 0, .dk = WD_NONE},
+    {.name = "priority", .t = t3561, .required = 0, .dk = WD_NONE},
+    {.name = "privateToken", .t = t3562, .required = 0, .dk = WD_NONE},
     {.name = "redirect", .t = t2491, .required = 0, .dk = WD_NONE},
     {.name = "referrer", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "referrerPolicy", .t = t2487, .required = 0, .dk = WD_NONE},
-    {.name = "signal", .t = t3561, .required = 0, .dk = WD_NONE},
+    {.name = "signal", .t = t3563, .required = 0, .dk = WD_NONE},
     {.name = "targetAddressSpace", .t = t2494, .required = 0, .dk = WD_NONE},
     {.name = "window", .t = t12, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3563[] = {
+static const WebDictMember d3565[] = {
     {.name = "credentials", .t = t2489, .required = 0, .dk = WD_STR, .str = "same-origin"},
     {.name = "name", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "type", .t = t3547, .required = 0, .dk = WD_STR, .str = "classic"}};
-static const WebDictMember d3564[] = {
+    {.name = "type", .t = t3549, .required = 0, .dk = WD_STR, .str = "classic"}};
+static const WebDictMember d3566[] = {
     {.name = "ascentOverride", .t = t38, .required = 0, .dk = WD_STR, .str = "normal"},
     {.name = "descentOverride", .t = t38, .required = 0, .dk = WD_STR, .str = "normal"},
     {.name = "display", .t = t38, .required = 0, .dk = WD_STR, .str = "auto"},
@@ -48413,178 +48443,178 @@ static const WebDictMember d3564[] = {
     {.name = "variationSettings", .t = t38, .required = 0, .dk = WD_STR, .str = "normal"},
     {.name = "weight", .t = t38, .required = 0, .dk = WD_STR, .str = "normal"},
     {.name = "width", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebType t3565[]       = {{WT_ENUM, 0, 174, NULL, 0, NULL}};
-static const WebDictMember d3566[] = {
+static const WebType t3567[]       = {{WT_ENUM, 0, 174, NULL, 0, NULL}};
+static const WebDictMember d3568[] = {
     {.name = "featureLevel", .t = t38, .required = 0, .dk = WD_STR, .str = "core"},
     {.name = "forceFallbackAdapter", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "powerPreference", .t = t3565, .required = 0, .dk = WD_NONE},
+    {.name = "powerPreference", .t = t3567, .required = 0, .dk = WD_NONE},
     {.name = "xrCompatible", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3567[] = {{WT_DICT, 0, 359, NULL, 0, NULL}};
-static const WebType t3568[] = {{WT_ENUM, 0, 175, NULL, 0, NULL}};
-static const WebType t3569[] = {{WT_SEQ, 0, 0, t3568, 1, NULL}};
-static const WebType t3570[] = {{WT_ULLONG, WTF_ENFORCE, 0, NULL, 0, NULL},
+static const WebType t3569[] = {{WT_DICT, 0, 359, NULL, 0, NULL}};
+static const WebType t3570[] = {{WT_ENUM, 0, 175, NULL, 0, NULL}};
+static const WebType t3571[] = {{WT_SEQ, 0, 0, t3570, 1, NULL}};
+static const WebType t3572[] = {{WT_ULLONG, WTF_ENFORCE, 0, NULL, 0, NULL},
                                 {WT_UNDEF, 0, 0, NULL, 0, NULL}};
-static const WebType t3571[] = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_UNION, 0, 0, t3570, 2, NULL}};
-static const WebType t3572[] = {{WT_RECORD, 0, 0, t3571, 2, NULL}};
-static const WebDictMember d3573[] = {
+static const WebType t3573[] = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_UNION, 0, 0, t3572, 2, NULL}};
+static const WebType t3574[] = {{WT_RECORD, 0, 0, t3573, 2, NULL}};
+static const WebDictMember d3575[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "defaultQueue", .t = t3567, .required = 0, .dk = WD_EMPTY},
-    {.name = "requiredFeatures", .t = t3569, .required = 0, .dk = WD_EMPTY},
-    {.name = "requiredLimits", .t = t3572, .required = 0, .dk = WD_EMPTY}};
-static const WebType t3574[]       = {{WT_ENUM, 0, 176, NULL, 0, NULL}};
-static const WebType t3575[]       = {{WT_IFACE, 0, WI_GPUDevice, NULL, 0, NULL}};
-static const WebDictMember d3576[] = {
-    {.name = "alphaMode", .t = t3574, .required = 0, .dk = WD_STR, .str = "opaque"},
+    {.name = "defaultQueue", .t = t3569, .required = 0, .dk = WD_EMPTY},
+    {.name = "requiredFeatures", .t = t3571, .required = 0, .dk = WD_EMPTY},
+    {.name = "requiredLimits", .t = t3574, .required = 0, .dk = WD_EMPTY}};
+static const WebType t3576[]       = {{WT_ENUM, 0, 176, NULL, 0, NULL}};
+static const WebType t3577[]       = {{WT_IFACE, 0, WI_GPUDevice, NULL, 0, NULL}};
+static const WebDictMember d3578[] = {
+    {.name = "alphaMode", .t = t3576, .required = 0, .dk = WD_STR, .str = "opaque"},
     {.name = "colorSpace", .t = t2177, .required = 0, .dk = WD_STR, .str = "srgb"},
-    {.name = "device", .t = t3575, .required = 1, .dk = WD_NONE},
+    {.name = "device", .t = t3577, .required = 1, .dk = WD_NONE},
     {.name = "format", .t = t1951, .required = 1, .dk = WD_NONE},
-    {.name = "toneMapping", .t = t3228, .required = 0, .dk = WD_EMPTY},
+    {.name = "toneMapping", .t = t3230, .required = 0, .dk = WD_EMPTY},
     {.name = "usage", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0x10},
-    {.name = "viewFormats", .t = t3397, .required = 0, .dk = WD_EMPTY}};
-static const WebType t3577[]       = {{WT_DICT, WTF_NULL, 360, NULL, 0, NULL}};
-static const WebType t3578[]       = {{WT_SEQ, 0, 0, t3577, 1, NULL}};
-static const WebType t3579[]       = {{WT_DICT, 0, 361, NULL, 0, NULL}};
-static const WebType t3580[]       = {{WT_DICT, 0, 362, NULL, 0, NULL}};
-static const WebDictMember d3581[] = {
-    {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "colorAttachments", .t = t3578, .required = 1, .dk = WD_NONE},
-    {.name = "depthStencilAttachment", .t = t3579, .required = 0, .dk = WD_NONE},
-    {.name = "maxDrawCount", .t = t828, .required = 0, .dk = WD_NUM, .num = 50000000},
-    {.name = "occlusionQuerySet", .t = t1115, .required = 0, .dk = WD_NONE},
-    {.name = "timestampWrites", .t = t3580, .required = 0, .dk = WD_NONE}};
-static const WebType t3582[]       = {{WT_DICT, 0, 363, NULL, 0, NULL}};
+    {.name = "viewFormats", .t = t3399, .required = 0, .dk = WD_EMPTY}};
+static const WebType t3579[]       = {{WT_DICT, WTF_NULL, 360, NULL, 0, NULL}};
+static const WebType t3580[]       = {{WT_SEQ, 0, 0, t3579, 1, NULL}};
+static const WebType t3581[]       = {{WT_DICT, 0, 361, NULL, 0, NULL}};
+static const WebType t3582[]       = {{WT_DICT, 0, 362, NULL, 0, NULL}};
 static const WebDictMember d3583[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
+    {.name = "colorAttachments", .t = t3580, .required = 1, .dk = WD_NONE},
+    {.name = "depthStencilAttachment", .t = t3581, .required = 0, .dk = WD_NONE},
+    {.name = "maxDrawCount", .t = t828, .required = 0, .dk = WD_NUM, .num = 50000000},
+    {.name = "occlusionQuerySet", .t = t1115, .required = 0, .dk = WD_NONE},
     {.name = "timestampWrites", .t = t3582, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3584[] = {
+static const WebType t3584[]       = {{WT_DICT, 0, 363, NULL, 0, NULL}};
+static const WebDictMember d3585[] = {
+    {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
+    {.name = "timestampWrites", .t = t3584, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3586[] = {
     {.name = "bytesPerRow", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "offset", .t = t828, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "rowsPerImage", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "buffer", .t = t1069, .required = 1, .dk = WD_NONE}};
-static const WebType t3585[] = {{WT_ENUM, 0, 177, NULL, 0, NULL}};
-static const WebType t3586[] = {{WT_SEQ, 0, 0, t1958, 1, NULL}, {WT_DICT, 0, 364, NULL, 0, NULL}};
-static const WebType t3587[] = {{WT_UNION, 0, 0, t3586, 2, NULL}};
-static const WebDictMember d3588[] = {
-    {.name = "aspect", .t = t3585, .required = 0, .dk = WD_STR, .str = "all"},
+static const WebType t3587[] = {{WT_ENUM, 0, 177, NULL, 0, NULL}};
+static const WebType t3588[] = {{WT_SEQ, 0, 0, t1958, 1, NULL}, {WT_DICT, 0, 364, NULL, 0, NULL}};
+static const WebType t3589[] = {{WT_UNION, 0, 0, t3588, 2, NULL}};
+static const WebDictMember d3590[] = {
+    {.name = "aspect", .t = t3587, .required = 0, .dk = WD_STR, .str = "all"},
     {.name = "mipLevel", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "origin", .t = t3587, .required = 0, .dk = WD_EMPTY},
+    {.name = "origin", .t = t3589, .required = 0, .dk = WD_EMPTY},
     {.name = "texture", .t = t1073, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3589[] = {
+static const WebDictMember d3591[] = {
     {.name = "depthOrArrayLayers", .t = t1958, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "height", .t = t1958, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "width", .t = t1958, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3590[] = {
+static const WebDictMember d3592[] = {
     {.name = "bytesPerRow", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "offset", .t = t828, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "rowsPerImage", .t = t1958, .required = 0, .dk = WD_NONE}};
-static const WebType t3591[] = {{WT_SEQ, 0, 0, t1958, 1, NULL}, {WT_DICT, 0, 365, NULL, 0, NULL}};
-static const WebType t3592[] = {{WT_UNION, 0, 0, t3591, 2, NULL}};
-static const WebType t3593[] = {{WT_IFACE, 0, WI_ImageBitmap, NULL, 0, NULL},
+static const WebType t3593[] = {{WT_SEQ, 0, 0, t1958, 1, NULL}, {WT_DICT, 0, 365, NULL, 0, NULL}};
+static const WebType t3594[] = {{WT_UNION, 0, 0, t3593, 2, NULL}};
+static const WebType t3595[] = {{WT_IFACE, 0, WI_ImageBitmap, NULL, 0, NULL},
                                 {WT_IFACE, 0, WI_ImageData, NULL, 0, NULL},
                                 {WT_IFACE, 0, WI_HTMLImageElement, NULL, 0, NULL},
                                 {WT_IFACE, 0, WI_HTMLVideoElement, NULL, 0, NULL},
                                 {WT_IFACE, 0, WI_VideoFrame, NULL, 0, NULL},
                                 {WT_IFACE, 0, WI_HTMLCanvasElement, NULL, 0, NULL},
                                 {WT_IFACE, 0, WI_OffscreenCanvas, NULL, 0, NULL}};
-static const WebType t3594[] = {{WT_UNION, 0, 0, t3593, 7, NULL}};
-static const WebDictMember d3595[] = {{.name = "flipY", .t = t16, .required = 0, .dk = WD_FALSE},
-                                      {.name = "origin", .t = t3592, .required = 0, .dk = WD_EMPTY},
-                                      {.name = "source", .t = t3594, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3596[] = {
-    {.name = "aspect", .t = t3585, .required = 0, .dk = WD_STR, .str = "all"},
+static const WebType t3596[] = {{WT_UNION, 0, 0, t3595, 7, NULL}};
+static const WebDictMember d3597[] = {{.name = "flipY", .t = t16, .required = 0, .dk = WD_FALSE},
+                                      {.name = "origin", .t = t3594, .required = 0, .dk = WD_EMPTY},
+                                      {.name = "source", .t = t3596, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3598[] = {
+    {.name = "aspect", .t = t3587, .required = 0, .dk = WD_STR, .str = "all"},
     {.name = "mipLevel", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "origin", .t = t3587, .required = 0, .dk = WD_EMPTY},
+    {.name = "origin", .t = t3589, .required = 0, .dk = WD_EMPTY},
     {.name = "texture", .t = t1073, .required = 1, .dk = WD_NONE},
     {.name = "colorSpace", .t = t2177, .required = 0, .dk = WD_STR, .str = "srgb"},
     {.name = "premultipliedAlpha", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3597[] = {{.name = "a", .t = t91, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3599[] = {{.name = "a", .t = t91, .required = 1, .dk = WD_NONE},
                                       {.name = "b", .t = t91, .required = 1, .dk = WD_NONE},
                                       {.name = "g", .t = t91, .required = 1, .dk = WD_NONE},
                                       {.name = "r", .t = t91, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3598[] = {
+static const WebDictMember d3600[] = {
     {.name = "label", .t = t144, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "arrayLayerCount", .t = t1958, .required = 0, .dk = WD_NONE},
-    {.name = "aspect", .t = t3585, .required = 0, .dk = WD_STR, .str = "all"},
+    {.name = "aspect", .t = t3587, .required = 0, .dk = WD_STR, .str = "all"},
     {.name = "baseArrayLayer", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "baseMipLevel", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "dimension", .t = t3396, .required = 0, .dk = WD_NONE},
+    {.name = "dimension", .t = t3398, .required = 0, .dk = WD_NONE},
     {.name = "format", .t = t1951, .required = 0, .dk = WD_NONE},
     {.name = "mipLevelCount", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "swizzle", .t = t38, .required = 0, .dk = WD_STR, .str = "rgba"},
     {.name = "usage", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebType t3599[]       = {{WT_OCTET, 0, 0, NULL, 0, NULL}};
-static const WebDictMember d3600[] = {
+static const WebType t3601[]       = {{WT_OCTET, 0, 0, NULL, 0, NULL}};
+static const WebDictMember d3602[] = {
     {.name = "position", .t = t471, .required = 0, .dk = WD_NONE},
     {.name = "surfaceDimensions", .t = t2192, .required = 0, .dk = WD_NONE},
-    {.name = "surfaceId", .t = t3599, .required = 0, .dk = WD_NONE},
+    {.name = "surfaceId", .t = t3601, .required = 0, .dk = WD_NONE},
     {.name = "touchId", .t = t1, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3601[] = {
+static const WebDictMember d3603[] = {
     {.name = "duration", .t = t129, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "leftTrigger", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "rightTrigger", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "startDelay", .t = t129, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "strongMagnitude", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "weakMagnitude", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0}};
-static const WebType t3602[]       = {{WT_ULONG, WTF_CLAMP, 0, NULL, 0, NULL}};
-static const WebDictMember d3603[] = {
+static const WebType t3604[]       = {{WT_ULONG, WTF_CLAMP, 0, NULL, 0, NULL}};
+static const WebDictMember d3605[] = {
     {.name = "enableHighAccuracy", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "maximumAge", .t = t3602, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "timeout", .t = t3602, .required = 0, .dk = WD_NUM, .num = 0xFFFFFFFF}};
-static const WebDictMember d3604[] = {
+    {.name = "maximumAge", .t = t3604, .required = 0, .dk = WD_NUM, .num = 0},
+    {.name = "timeout", .t = t3604, .required = 0, .dk = WD_NUM, .num = 0xFFFFFFFF}};
+static const WebDictMember d3606[] = {
     {.name = "multiEntry", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "unique", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3605[] = {{WT_DOUBLE, 0, 0, NULL, 0, NULL}, {WT_SEQ, 0, 0, t91, 1, NULL}};
-static const WebType t3606[] = {{WT_UNION, 0, 0, t3605, 2, NULL}};
-static const WebDictMember d3607[] = {
+static const WebType t3607[] = {{WT_DOUBLE, 0, 0, NULL, 0, NULL}, {WT_SEQ, 0, 0, t91, 1, NULL}};
+static const WebType t3608[] = {{WT_UNION, 0, 0, t3607, 2, NULL}};
+static const WebDictMember d3609[] = {
     {.name = "delay", .t = t2, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "root", .t = t2182, .required = 0, .dk = WD_NULL},
     {.name = "rootMargin", .t = t38, .required = 0, .dk = WD_STR, .str = "0px"},
     {.name = "scrollMargin", .t = t38, .required = 0, .dk = WD_STR, .str = "0px"},
-    {.name = "threshold", .t = t3606, .required = 0, .dk = WD_NUM, .num = 0},
+    {.name = "threshold", .t = t3608, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "trackVisibility", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3608[]       = {{WT_DICT, WTF_NULL, 58, NULL, 0, NULL}};
-static const WebDictMember d3609[] = {
+static const WebType t3610[]       = {{WT_DICT, WTF_NULL, 58, NULL, 0, NULL}};
+static const WebDictMember d3611[] = {
     {.name = "boundingClientRect", .t = t478, .required = 1, .dk = WD_NONE},
     {.name = "intersectionRatio", .t = t91, .required = 1, .dk = WD_NONE},
     {.name = "intersectionRect", .t = t478, .required = 1, .dk = WD_NONE},
     {.name = "isIntersecting", .t = t16, .required = 1, .dk = WD_NONE},
     {.name = "isVisible", .t = t16, .required = 1, .dk = WD_NONE},
-    {.name = "rootBounds", .t = t3608, .required = 1, .dk = WD_NONE},
+    {.name = "rootBounds", .t = t3610, .required = 1, .dk = WD_NONE},
     {.name = "target", .t = t85, .required = 1, .dk = WD_NONE},
     {.name = "time", .t = t91, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3610[] = {
+static const WebDictMember d3612[] = {
     {.name = "ifAvailable", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "mode", .t = t2197, .required = 0, .dk = WD_STR, .str = "exclusive"},
     {.name = "signal", .t = t11, .required = 0, .dk = WD_NONE},
     {.name = "steal", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3611[]       = {{WT_DICT, 0, 366, NULL, 0, NULL}};
-static const WebType t3612[]       = {{WT_DICT, 0, 367, NULL, 0, NULL}};
-static const WebType t3613[]       = {{WT_DICT, 0, 368, NULL, 0, NULL}};
-static const WebType t3614[]       = {{WT_ENUM, 0, 178, NULL, 0, NULL}};
-static const WebDictMember d3615[] = {
-    {.name = "audio", .t = t3611, .required = 0, .dk = WD_NONE},
-    {.name = "video", .t = t3612, .required = 0, .dk = WD_NONE},
-    {.name = "keySystemConfiguration", .t = t3613, .required = 0, .dk = WD_NONE},
-    {.name = "type", .t = t3614, .required = 1, .dk = WD_NONE}};
-static const WebType t3616[]       = {{WT_ENUM, 0, 179, NULL, 0, NULL}};
-static const WebDictMember d3617[] = {{.name = "audio", .t = t3611, .required = 0, .dk = WD_NONE},
-                                      {.name = "video", .t = t3612, .required = 0, .dk = WD_NONE},
-                                      {.name = "type", .t = t3616, .required = 1, .dk = WD_NONE}};
-static const WebType t3618[]       = {{WT_DICT, 0, 369, NULL, 0, NULL}};
-static const WebType t3619[]       = {{WT_SEQ, 0, 0, t3618, 1, NULL}};
-static const WebType t3620[]       = {{WT_DICT, 0, 370, NULL, 0, NULL}};
+static const WebType t3613[]       = {{WT_DICT, 0, 366, NULL, 0, NULL}};
+static const WebType t3614[]       = {{WT_DICT, 0, 367, NULL, 0, NULL}};
+static const WebType t3615[]       = {{WT_DICT, 0, 368, NULL, 0, NULL}};
+static const WebType t3616[]       = {{WT_ENUM, 0, 178, NULL, 0, NULL}};
+static const WebDictMember d3617[] = {
+    {.name = "audio", .t = t3613, .required = 0, .dk = WD_NONE},
+    {.name = "video", .t = t3614, .required = 0, .dk = WD_NONE},
+    {.name = "keySystemConfiguration", .t = t3615, .required = 0, .dk = WD_NONE},
+    {.name = "type", .t = t3616, .required = 1, .dk = WD_NONE}};
+static const WebType t3618[]       = {{WT_ENUM, 0, 179, NULL, 0, NULL}};
+static const WebDictMember d3619[] = {{.name = "audio", .t = t3613, .required = 0, .dk = WD_NONE},
+                                      {.name = "video", .t = t3614, .required = 0, .dk = WD_NONE},
+                                      {.name = "type", .t = t3618, .required = 1, .dk = WD_NONE}};
+static const WebType t3620[]       = {{WT_DICT, 0, 369, NULL, 0, NULL}};
 static const WebType t3621[]       = {{WT_SEQ, 0, 0, t3620, 1, NULL}};
-static const WebDictMember d3622[] = {
+static const WebType t3622[]       = {{WT_DICT, 0, 370, NULL, 0, NULL}};
+static const WebType t3623[]       = {{WT_SEQ, 0, 0, t3622, 1, NULL}};
+static const WebDictMember d3624[] = {
     {.name = "album", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "artist", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "artwork", .t = t3619, .required = 0, .dk = WD_EMPTY},
-    {.name = "chapterInfo", .t = t3621, .required = 0, .dk = WD_EMPTY},
+    {.name = "artwork", .t = t3621, .required = 0, .dk = WD_EMPTY},
+    {.name = "chapterInfo", .t = t3623, .required = 0, .dk = WD_EMPTY},
     {.name = "title", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3623[] = {
+static const WebDictMember d3625[] = {
     {.name = "duration", .t = t148, .required = 0, .dk = WD_NONE},
     {.name = "playbackRate", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "position", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3624[] = {
+static const WebDictMember d3626[] = {
     {.name = "attributeFilter", .t = t124, .required = 0, .dk = WD_NONE},
     {.name = "attributeOldValue", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "attributes", .t = t16, .required = 0, .dk = WD_NONE},
@@ -48592,45 +48622,45 @@ static const WebDictMember d3624[] = {
     {.name = "characterDataOldValue", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "childList", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "subtree", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3625[]       = {{WT_DICT, 0, 371, NULL, 0, NULL}};
-static const WebType t3626[]       = {{WT_SEQ, 0, 0, t3625, 1, NULL}};
-static const WebType t3627[]       = {{WT_ENUM, 0, 180, NULL, 0, NULL}};
-static const WebDictMember d3628[] = {
-    {.name = "audioCapabilities", .t = t3626, .required = 0, .dk = WD_EMPTY},
-    {.name = "distinctiveIdentifier", .t = t3627, .required = 0, .dk = WD_STR, .str = "optional"},
+static const WebType t3627[]       = {{WT_DICT, 0, 371, NULL, 0, NULL}};
+static const WebType t3628[]       = {{WT_SEQ, 0, 0, t3627, 1, NULL}};
+static const WebType t3629[]       = {{WT_ENUM, 0, 180, NULL, 0, NULL}};
+static const WebDictMember d3630[] = {
+    {.name = "audioCapabilities", .t = t3628, .required = 0, .dk = WD_EMPTY},
+    {.name = "distinctiveIdentifier", .t = t3629, .required = 0, .dk = WD_STR, .str = "optional"},
     {.name = "initDataTypes", .t = t124, .required = 0, .dk = WD_EMPTY},
     {.name = "label", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
-    {.name = "persistentState", .t = t3627, .required = 0, .dk = WD_STR, .str = "optional"},
+    {.name = "persistentState", .t = t3629, .required = 0, .dk = WD_STR, .str = "optional"},
     {.name = "sessionTypes", .t = t124, .required = 0, .dk = WD_NONE},
-    {.name = "videoCapabilities", .t = t3626, .required = 0, .dk = WD_EMPTY}};
-static const WebDictMember d3629[] = {{.name = "brand", .t = t38, .required = 0, .dk = WD_NONE},
+    {.name = "videoCapabilities", .t = t3628, .required = 0, .dk = WD_EMPTY}};
+static const WebDictMember d3631[] = {{.name = "brand", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "version", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3630[] = {{.name = "brands", .t = t2303, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3632[] = {{.name = "brands", .t = t2303, .required = 0, .dk = WD_NONE},
                                       {.name = "mobile", .t = t16, .required = 0, .dk = WD_NONE},
                                       {.name = "platform", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebType t3631[] = {{WT_CALLBACK, 0, 0, NULL, 0, "ObservableSubscriptionCallback"}};
-static const WebDictMember d3632[] = {
+static const WebType t3633[] = {{WT_CALLBACK, 0, 0, NULL, 0, "ObservableSubscriptionCallback"}};
+static const WebDictMember d3634[] = {
     {.name = "complete", .t = t1704, .required = 0, .dk = WD_NONE},
-    {.name = "error", .t = t3631, .required = 0, .dk = WD_NONE},
-    {.name = "next", .t = t3631, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3633[] = {{.name = "signal", .t = t11, .required = 0, .dk = WD_NONE}};
-static const WebType t3634[] = {{WT_CALLBACK, 0, 0, NULL, 0, "ObservableInspectorAbortHandler"}};
-static const WebDictMember d3635[] = {
-    {.name = "abort", .t = t3634, .required = 0, .dk = WD_NONE},
+    {.name = "error", .t = t3633, .required = 0, .dk = WD_NONE},
+    {.name = "next", .t = t3633, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3635[] = {{.name = "signal", .t = t11, .required = 0, .dk = WD_NONE}};
+static const WebType t3636[] = {{WT_CALLBACK, 0, 0, NULL, 0, "ObservableInspectorAbortHandler"}};
+static const WebDictMember d3637[] = {
+    {.name = "abort", .t = t3636, .required = 0, .dk = WD_NONE},
     {.name = "complete", .t = t1704, .required = 0, .dk = WD_NONE},
-    {.name = "error", .t = t3631, .required = 0, .dk = WD_NONE},
-    {.name = "next", .t = t3631, .required = 0, .dk = WD_NONE},
+    {.name = "error", .t = t3633, .required = 0, .dk = WD_NONE},
+    {.name = "next", .t = t3633, .required = 0, .dk = WD_NONE},
     {.name = "subscribe", .t = t1704, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3636[] = {
+static const WebDictMember d3638[] = {
     {.name = "buffered", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "durationThreshold", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "entryTypes", .t = t124, .required = 0, .dk = WD_NONE},
     {.name = "type", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3637[] = {
+static const WebDictMember d3639[] = {
     {.name = "disableNormalization", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "imag", .t = t114, .required = 0, .dk = WD_NONE},
     {.name = "real", .t = t114, .required = 0, .dk = WD_NONE}};
-static const WebType t3638[] = {
+static const WebType t3640[] = {
     {WT_BUFFER, 0, 0, NULL, 0, NULL},      {WT_TYPED, 0, JS_I8, NULL, 0, NULL},
     {WT_TYPED, 0, JS_I16, NULL, 0, NULL},  {WT_TYPED, 0, JS_I32, NULL, 0, NULL},
     {WT_TYPED, 0, JS_U8, NULL, 0, NULL},   {WT_TYPED, 0, JS_U16, NULL, 0, NULL},
@@ -48639,139 +48669,139 @@ static const WebType t3638[] = {
     {WT_TYPED, 0, JS_F16, NULL, 0, NULL},  {WT_TYPED, 0, JS_F32, NULL, 0, NULL},
     {WT_TYPED, 0, JS_F64, NULL, 0, NULL},  {WT_TYPED, 0, JS_DATAVIEW, NULL, 0, NULL},
     {WT_STR, 0, 0, NULL, 0, NULL}};
-static const WebType t3639[]       = {{WT_UNION, WTF_NULL, 0, t3638, 15, NULL}};
-static const WebDictMember d3640[] = {
-    {.name = "applicationServerKey", .t = t3639, .required = 0, .dk = WD_NULL},
-    {.name = "userVisibleOnly", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3641[]       = {{WT_DICT, 0, 372, NULL, 0, NULL}};
+static const WebType t3641[]       = {{WT_UNION, WTF_NULL, 0, t3640, 15, NULL}};
 static const WebDictMember d3642[] = {
+    {.name = "applicationServerKey", .t = t3641, .required = 0, .dk = WD_NULL},
+    {.name = "userVisibleOnly", .t = t16, .required = 0, .dk = WD_FALSE}};
+static const WebType t3643[]       = {{WT_DICT, 0, 372, NULL, 0, NULL}};
+static const WebDictMember d3644[] = {
     {.name = "endpoint", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "expirationTime", .t = t645, .required = 0, .dk = WD_NULL},
-    {.name = "keys", .t = t3641, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3643[] = {{.name = "algorithm", .t = t38, .required = 0, .dk = WD_NONE},
+    {.name = "keys", .t = t3643, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3645[] = {{.name = "algorithm", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "value", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3644[] = {
+static const WebDictMember d3646[] = {
     {.name = "candidate", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "sdpMLineIndex", .t = t715, .required = 0, .dk = WD_NULL},
     {.name = "sdpMid", .t = t61, .required = 0, .dk = WD_NULL},
     {.name = "usernameFragment", .t = t61, .required = 0, .dk = WD_NULL},
     {.name = "relayProtocol", .t = t2401, .required = 0, .dk = WD_NULL},
     {.name = "url", .t = t720, .required = 0, .dk = WD_NULL}};
-static const WebType t3645[]       = {{WT_DICT, 0, 373, NULL, 0, NULL}};
-static const WebType t3646[]       = {{WT_SEQ, 0, 0, t3645, 1, NULL}};
-static const WebDictMember d3647[] = {
+static const WebType t3647[]       = {{WT_DICT, 0, 373, NULL, 0, NULL}};
+static const WebType t3648[]       = {{WT_SEQ, 0, 0, t3647, 1, NULL}};
+static const WebDictMember d3649[] = {
     {.name = "codecs", .t = t2431, .required = 1, .dk = WD_NONE},
-    {.name = "headerExtensions", .t = t3646, .required = 1, .dk = WD_NONE}};
-static const WebType t3648[]       = {{WT_DICT, 0, 374, NULL, 0, NULL}};
-static const WebType t3649[]       = {{WT_SEQ, 0, 0, t3648, 1, NULL}};
-static const WebType t3650[]       = {{WT_DICT, 0, 375, NULL, 0, NULL}};
+    {.name = "headerExtensions", .t = t3648, .required = 1, .dk = WD_NONE}};
+static const WebType t3650[]       = {{WT_DICT, 0, 374, NULL, 0, NULL}};
 static const WebType t3651[]       = {{WT_SEQ, 0, 0, t3650, 1, NULL}};
-static const WebType t3652[]       = {{WT_DICT, 0, 376, NULL, 0, NULL}};
-static const WebDictMember d3653[] = {
-    {.name = "codecs", .t = t3649, .required = 1, .dk = WD_NONE},
-    {.name = "headerExtensions", .t = t3651, .required = 1, .dk = WD_NONE},
-    {.name = "rtcp", .t = t3652, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3654[] = {
+static const WebType t3652[]       = {{WT_DICT, 0, 375, NULL, 0, NULL}};
+static const WebType t3653[]       = {{WT_SEQ, 0, 0, t3652, 1, NULL}};
+static const WebType t3654[]       = {{WT_DICT, 0, 376, NULL, 0, NULL}};
+static const WebDictMember d3655[] = {
+    {.name = "codecs", .t = t3651, .required = 1, .dk = WD_NONE},
+    {.name = "headerExtensions", .t = t3653, .required = 1, .dk = WD_NONE},
+    {.name = "rtcp", .t = t3654, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3656[] = {
     {.name = "audioLevel", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "captureTimestamp", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "rtpTimestamp", .t = t1, .required = 1, .dk = WD_NONE},
     {.name = "senderCaptureTimeOffset", .t = t91, .required = 0, .dk = WD_NONE},
     {.name = "source", .t = t1, .required = 1, .dk = WD_NONE},
     {.name = "timestamp", .t = t91, .required = 1, .dk = WD_NONE}};
-static const WebType t3655[]       = {{WT_ENUM, 0, 181, NULL, 0, NULL}};
-static const WebDictMember d3656[] = {
-    {.name = "codecs", .t = t3649, .required = 1, .dk = WD_NONE},
-    {.name = "headerExtensions", .t = t3651, .required = 1, .dk = WD_NONE},
-    {.name = "rtcp", .t = t3652, .required = 1, .dk = WD_NONE},
-    {.name = "degradationPreference", .t = t3655, .required = 0, .dk = WD_NONE},
-    {.name = "encodings", .t = t3544, .required = 1, .dk = WD_NONE},
+static const WebType t3657[]       = {{WT_ENUM, 0, 181, NULL, 0, NULL}};
+static const WebDictMember d3658[] = {
+    {.name = "codecs", .t = t3651, .required = 1, .dk = WD_NONE},
+    {.name = "headerExtensions", .t = t3653, .required = 1, .dk = WD_NONE},
+    {.name = "rtcp", .t = t3654, .required = 1, .dk = WD_NONE},
+    {.name = "degradationPreference", .t = t3657, .required = 0, .dk = WD_NONE},
+    {.name = "encodings", .t = t3546, .required = 1, .dk = WD_NONE},
     {.name = "transactionId", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebType t3657[]       = {{WT_DICT, 0, 377, NULL, 0, NULL}};
-static const WebType t3658[]       = {{WT_SEQ, 0, 0, t3657, 1, NULL}};
-static const WebDictMember d3659[] = {
-    {.name = "encodingOptions", .t = t3658, .required = 0, .dk = WD_EMPTY}};
-static const WebDictMember d3660[] = {
+static const WebType t3659[]       = {{WT_DICT, 0, 377, NULL, 0, NULL}};
+static const WebType t3660[]       = {{WT_SEQ, 0, 0, t3659, 1, NULL}};
+static const WebDictMember d3661[] = {
+    {.name = "encodingOptions", .t = t3660, .required = 0, .dk = WD_EMPTY}};
+static const WebDictMember d3662[] = {
     {.name = "channels", .t = t24, .required = 0, .dk = WD_NONE},
     {.name = "clockRate", .t = t1, .required = 1, .dk = WD_NONE},
     {.name = "mimeType", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "sdpFmtpLine", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebType t3661[]       = {{WT_ENUM, 0, 182, NULL, 0, NULL}};
-static const WebDictMember d3662[] = {{.name = "mode", .t = t3661, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3663[] = {
+static const WebType t3663[]       = {{WT_ENUM, 0, 182, NULL, 0, NULL}};
+static const WebDictMember d3664[] = {{.name = "mode", .t = t3663, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3665[] = {
     {.name = "readable", .t = t134, .required = 1, .dk = WD_NONE},
     {.name = "writable", .t = t340, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3664[] = {
+static const WebDictMember d3666[] = {
     {.name = "preventAbort", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "preventCancel", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "preventClose", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "signal", .t = t11, .required = 0, .dk = WD_NONE}};
-static const WebType t3665[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "QueuingStrategySize"}};
-static const WebDictMember d3666[] = {
+static const WebType t3667[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "QueuingStrategySize"}};
+static const WebDictMember d3668[] = {
     {.name = "highWaterMark", .t = t148, .required = 0, .dk = WD_NONE},
-    {.name = "size", .t = t3665, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3667[] = {
+    {.name = "size", .t = t3667, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3669[] = {
     {.name = "min", .t = t828, .required = 0, .dk = WD_NUM, .num = 1}};
-static const WebType t3668[]       = {{WT_DICT, WTF_NULL, 378, NULL, 0, NULL}};
-static const WebDictMember d3669[] = {{.name = "body", .t = t3668, .required = 0, .dk = WD_NONE},
+static const WebType t3670[]       = {{WT_DICT, WTF_NULL, 378, NULL, 0, NULL}};
+static const WebDictMember d3671[] = {{.name = "body", .t = t3670, .required = 0, .dk = WD_NONE},
                                       {.name = "type", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "url", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3670[] = {{.name = "buffered", .t = t16, .required = 0, .dk = WD_FALSE},
+static const WebDictMember d3672[] = {{.name = "buffered", .t = t16, .required = 0, .dk = WD_FALSE},
                                       {.name = "types", .t = t124, .required = 0, .dk = WD_NONE}};
-static const WebType t3671[]       = {{WT_ENUM, 0, 183, NULL, 0, NULL}};
-static const WebDictMember d3672[] = {
-    {.name = "box", .t = t3671, .required = 0, .dk = WD_STR, .str = "content-box"}};
-static const WebDictMember d3673[] = {
+static const WebType t3673[]       = {{WT_ENUM, 0, 183, NULL, 0, NULL}};
+static const WebDictMember d3674[] = {
+    {.name = "box", .t = t3673, .required = 0, .dk = WD_STR, .str = "content-box"}};
+static const WebDictMember d3675[] = {
     {.name = "headers", .t = t2111, .required = 0, .dk = WD_NONE},
     {.name = "status", .t = t24, .required = 0, .dk = WD_NUM, .num = 200},
     {.name = "statusText", .t = t1865, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebType t3674[]       = {{WT_SEQ, 0, 0, t2552, 1, NULL}};
-static const WebType t3675[]       = {{WT_SEQ, 0, 0, t2540, 1, NULL}};
-static const WebType t3676[]       = {{WT_SEQ, 0, 0, t2548, 1, NULL}};
-static const WebType t3677[]       = {{WT_SEQ, 0, 0, t2544, 1, NULL}};
-static const WebDictMember d3678[] = {
-    {.name = "attributes", .t = t3674, .required = 0, .dk = WD_NONE},
+static const WebType t3676[]       = {{WT_SEQ, 0, 0, t2552, 1, NULL}};
+static const WebType t3677[]       = {{WT_SEQ, 0, 0, t2540, 1, NULL}};
+static const WebType t3678[]       = {{WT_SEQ, 0, 0, t2548, 1, NULL}};
+static const WebType t3679[]       = {{WT_SEQ, 0, 0, t2544, 1, NULL}};
+static const WebDictMember d3680[] = {
+    {.name = "attributes", .t = t3676, .required = 0, .dk = WD_NONE},
     {.name = "comments", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "dataAttributes", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "elements", .t = t3675, .required = 0, .dk = WD_NONE},
+    {.name = "elements", .t = t3677, .required = 0, .dk = WD_NONE},
     {.name = "javascriptURLs", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "processingInstructions", .t = t3676, .required = 0, .dk = WD_NONE},
-    {.name = "removeAttributes", .t = t3674, .required = 0, .dk = WD_NONE},
-    {.name = "removeElements", .t = t3677, .required = 0, .dk = WD_NONE},
-    {.name = "removeProcessingInstructions", .t = t3676, .required = 0, .dk = WD_NONE},
-    {.name = "replaceWithChildrenElements", .t = t3677, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3679[] = {
+    {.name = "processingInstructions", .t = t3678, .required = 0, .dk = WD_NONE},
+    {.name = "removeAttributes", .t = t3676, .required = 0, .dk = WD_NONE},
+    {.name = "removeElements", .t = t3679, .required = 0, .dk = WD_NONE},
+    {.name = "removeProcessingInstructions", .t = t3678, .required = 0, .dk = WD_NONE},
+    {.name = "replaceWithChildrenElements", .t = t3679, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3681[] = {
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name     = "namespace",
      .t        = t61,
      .required = 0,
      .dk       = WD_STR,
      .str      = "http://www.w3.org/1999/xhtml"},
-    {.name = "attributes", .t = t3674, .required = 0, .dk = WD_NONE},
-    {.name = "removeAttributes", .t = t3674, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3680[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
+    {.name = "attributes", .t = t3676, .required = 0, .dk = WD_NONE},
+    {.name = "removeAttributes", .t = t3676, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3682[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name     = "namespace",
                                        .t        = t61,
                                        .required = 0,
                                        .dk       = WD_STR,
                                        .str      = "http://www.w3.org/1999/xhtml"}};
-static const WebDictMember d3681[] = {{.name = "target", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3682[] = {
+static const WebDictMember d3683[] = {{.name = "target", .t = t38, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3684[] = {
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "namespace", .t = t61, .required = 0, .dk = WD_NULL}};
-static const WebType t3683[]       = {{WT_IFACE, 0, WI_MediaList, NULL, 0, NULL},
+static const WebType t3685[]       = {{WT_IFACE, 0, WI_MediaList, NULL, 0, NULL},
                                       {WT_STR, 0, 0, NULL, 0, NULL}};
-static const WebType t3684[]       = {{WT_UNION, 0, 0, t3683, 2, NULL}};
-static const WebDictMember d3685[] = {
+static const WebType t3686[]       = {{WT_UNION, 0, 0, t3685, 2, NULL}};
+static const WebDictMember d3687[] = {
     {.name = "baseURL", .t = t61, .required = 0, .dk = WD_NULL},
     {.name = "disabled", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "media", .t = t3684, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3686[] = {{.name = "stream", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3687[] = {
+    {.name = "media", .t = t3686, .required = 0, .dk = WD_STR, .str = ""}};
+static const WebDictMember d3688[] = {{.name = "stream", .t = t16, .required = 0, .dk = WD_FALSE}};
+static const WebDictMember d3689[] = {
     {.name = "fatal", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "ignoreBOM", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3688[] = {{.name = "read", .t = t129, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3690[] = {{.name = "read", .t = t129, .required = 0, .dk = WD_NONE},
                                       {.name = "written", .t = t129, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3689[] = {
+static const WebDictMember d3691[] = {
     {.name = "altitudeAngle", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "azimuthAngle", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "clientX", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
@@ -48787,16 +48817,16 @@ static const WebDictMember d3689[] = {
     {.name = "screenY", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "target", .t = t546, .required = 1, .dk = WD_NONE},
     {.name = "touchType", .t = t2645, .required = 0, .dk = WD_STR, .str = "direct"}};
-static const WebType t3690[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "CreateHTMLCallback"}};
-static const WebType t3691[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "CreateParserOptionsCallback"}};
-static const WebType t3692[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "CreateScriptCallback"}};
-static const WebType t3693[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "CreateScriptURLCallback"}};
-static const WebDictMember d3694[] = {
-    {.name = "createHTML", .t = t3690, .required = 0, .dk = WD_NONE},
-    {.name = "createParserOptions", .t = t3691, .required = 0, .dk = WD_NONE},
-    {.name = "createScript", .t = t3692, .required = 0, .dk = WD_NONE},
-    {.name = "createScriptURL", .t = t3693, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3695[] = {
+static const WebType t3692[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "CreateHTMLCallback"}};
+static const WebType t3693[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "CreateParserOptionsCallback"}};
+static const WebType t3694[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "CreateScriptCallback"}};
+static const WebType t3695[]       = {{WT_CALLBACK, 0, 0, NULL, 0, "CreateScriptURLCallback"}};
+static const WebDictMember d3696[] = {
+    {.name = "createHTML", .t = t3692, .required = 0, .dk = WD_NONE},
+    {.name = "createParserOptions", .t = t3693, .required = 0, .dk = WD_NONE},
+    {.name = "createScript", .t = t3694, .required = 0, .dk = WD_NONE},
+    {.name = "createScriptURL", .t = t3695, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3697[] = {
     {.name = "baseURL", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "hash", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "hostname", .t = t144, .required = 0, .dk = WD_NONE},
@@ -48806,75 +48836,75 @@ static const WebDictMember d3695[] = {
     {.name = "protocol", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "search", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "username", .t = t144, .required = 0, .dk = WD_NONE}};
-static const WebType t3696[]       = {{WT_DICT, 0, 379, NULL, 0, NULL}};
-static const WebType t3697[]       = {{WT_SEQ, 0, 0, t2683, 1, NULL}};
-static const WebDictMember d3698[] = {
-    {.name = "hash", .t = t3696, .required = 0, .dk = WD_NONE},
-    {.name = "hostname", .t = t3696, .required = 0, .dk = WD_NONE},
-    {.name = "inputs", .t = t3697, .required = 0, .dk = WD_NONE},
-    {.name = "password", .t = t3696, .required = 0, .dk = WD_NONE},
-    {.name = "pathname", .t = t3696, .required = 0, .dk = WD_NONE},
-    {.name = "port", .t = t3696, .required = 0, .dk = WD_NONE},
-    {.name = "protocol", .t = t3696, .required = 0, .dk = WD_NONE},
-    {.name = "search", .t = t3696, .required = 0, .dk = WD_NONE},
-    {.name = "username", .t = t3696, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3699[] = {
+static const WebType t3698[]       = {{WT_DICT, 0, 379, NULL, 0, NULL}};
+static const WebType t3699[]       = {{WT_SEQ, 0, 0, t2683, 1, NULL}};
+static const WebDictMember d3700[] = {
+    {.name = "hash", .t = t3698, .required = 0, .dk = WD_NONE},
+    {.name = "hostname", .t = t3698, .required = 0, .dk = WD_NONE},
+    {.name = "inputs", .t = t3699, .required = 0, .dk = WD_NONE},
+    {.name = "password", .t = t3698, .required = 0, .dk = WD_NONE},
+    {.name = "pathname", .t = t3698, .required = 0, .dk = WD_NONE},
+    {.name = "port", .t = t3698, .required = 0, .dk = WD_NONE},
+    {.name = "protocol", .t = t3698, .required = 0, .dk = WD_NONE},
+    {.name = "search", .t = t3698, .required = 0, .dk = WD_NONE},
+    {.name = "username", .t = t3698, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3701[] = {
     {.name = "ignoreCase", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3700[]       = {{WT_ENUM, 0, 184, NULL, 0, NULL}};
-static const WebType t3701[]       = {{WT_DICT, 0, 380, NULL, 0, NULL}};
-static const WebDictMember d3702[] = {
-    {.name = "alpha", .t = t3700, .required = 0, .dk = WD_STR, .str = "keep"},
+static const WebType t3702[]       = {{WT_ENUM, 0, 184, NULL, 0, NULL}};
+static const WebType t3703[]       = {{WT_DICT, 0, 380, NULL, 0, NULL}};
+static const WebDictMember d3704[] = {
+    {.name = "alpha", .t = t3702, .required = 0, .dk = WD_STR, .str = "keep"},
     {.name = "displayHeight", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "displayWidth", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "duration", .t = t129, .required = 0, .dk = WD_NONE},
     {.name = "flip", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "metadata", .t = t3701, .required = 0, .dk = WD_NONE},
+    {.name = "metadata", .t = t3703, .required = 0, .dk = WD_NONE},
     {.name = "rotation", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "timestamp", .t = t6, .required = 0, .dk = WD_NONE},
     {.name = "visibleRect", .t = t478, .required = 0, .dk = WD_NONE}};
-static const WebType t3703[]       = {{WT_DICT, 0, 381, NULL, 0, NULL}};
-static const WebType t3704[]       = {{WT_ENUM, 0, 130, NULL, 0, NULL}};
-static const WebType t3705[]       = {{WT_DICT, 0, 382, NULL, 0, NULL}};
-static const WebType t3706[]       = {{WT_SEQ, 0, 0, t3705, 1, NULL}};
-static const WebType t3707[]       = {{WT_LLONG, WTF_ENFORCE, 0, NULL, 0, NULL}};
-static const WebDictMember d3708[] = {
+static const WebType t3705[]       = {{WT_DICT, 0, 381, NULL, 0, NULL}};
+static const WebType t3706[]       = {{WT_ENUM, 0, 130, NULL, 0, NULL}};
+static const WebType t3707[]       = {{WT_DICT, 0, 382, NULL, 0, NULL}};
+static const WebType t3708[]       = {{WT_SEQ, 0, 0, t3707, 1, NULL}};
+static const WebType t3709[]       = {{WT_LLONG, WTF_ENFORCE, 0, NULL, 0, NULL}};
+static const WebDictMember d3710[] = {
     {.name = "codedHeight", .t = t1958, .required = 1, .dk = WD_NONE},
     {.name = "codedWidth", .t = t1958, .required = 1, .dk = WD_NONE},
-    {.name = "colorSpace", .t = t3703, .required = 0, .dk = WD_NONE},
+    {.name = "colorSpace", .t = t3705, .required = 0, .dk = WD_NONE},
     {.name = "displayHeight", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "displayWidth", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "duration", .t = t828, .required = 0, .dk = WD_NONE},
     {.name = "flip", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "format", .t = t3704, .required = 1, .dk = WD_NONE},
-    {.name = "layout", .t = t3706, .required = 0, .dk = WD_NONE},
-    {.name = "metadata", .t = t3701, .required = 0, .dk = WD_NONE},
+    {.name = "format", .t = t3706, .required = 1, .dk = WD_NONE},
+    {.name = "layout", .t = t3708, .required = 0, .dk = WD_NONE},
+    {.name = "metadata", .t = t3703, .required = 0, .dk = WD_NONE},
     {.name = "rotation", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "timestamp", .t = t3707, .required = 1, .dk = WD_NONE},
+    {.name = "timestamp", .t = t3709, .required = 1, .dk = WD_NONE},
     {.name = "transfer", .t = t1686, .required = 0, .dk = WD_EMPTY},
     {.name = "visibleRect", .t = t478, .required = 0, .dk = WD_NONE}};
-static const WebType t3709[]       = {{WT_ENUM, 0, 185, NULL, 0, NULL}};
-static const WebDictMember d3710[] = {
+static const WebType t3711[]       = {{WT_ENUM, 0, 185, NULL, 0, NULL}};
+static const WebDictMember d3712[] = {
     {.name = "alpha", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "antialias", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "depth", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "desynchronized", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "failIfMajorPerformanceCaveat", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "powerPreference", .t = t3709, .required = 0, .dk = WD_STR, .str = "default"},
+    {.name = "powerPreference", .t = t3711, .required = 0, .dk = WD_STR, .str = "default"},
     {.name = "premultipliedAlpha", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "preserveDrawingBuffer", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "stencil", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "xrCompatible", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3711[] = {
+static const WebDictMember d3713[] = {
     {.name = "closeCode", .t = t1, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "reason", .t = t144, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3712[] = {
-    {.name = "sendGroup", .t = t3161, .required = 0, .dk = WD_NULL},
+static const WebDictMember d3714[] = {
+    {.name = "sendGroup", .t = t3163, .required = 0, .dk = WD_NULL},
     {.name = "sendOrder", .t = t6, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "waitUntilAvailable", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3713[]       = {{WT_ENUM, 0, 186, NULL, 0, NULL}};
-static const WebType t3714[]       = {{WT_DICT, 0, 383, NULL, 0, NULL}};
-static const WebType t3715[]       = {{WT_SEQ, 0, 0, t3714, 1, NULL}};
-static const WebDictMember d3716[] = {
+static const WebType t3715[]       = {{WT_ENUM, 0, 186, NULL, 0, NULL}};
+static const WebType t3716[]       = {{WT_DICT, 0, 383, NULL, 0, NULL}};
+static const WebType t3717[]       = {{WT_SEQ, 0, 0, t3716, 1, NULL}};
+static const WebDictMember d3718[] = {
     {.name = "allowPooling", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name     = "anticipatedConcurrentIncomingBidirectionalStreams",
      .t        = t3132,
@@ -48885,70 +48915,70 @@ static const WebDictMember d3716[] = {
      .required = 0,
      .dk       = WD_NULL},
     {.name = "congestionControl", .t = t3131, .required = 0, .dk = WD_STR, .str = "default"},
-    {.name = "datagramsReadableType", .t = t3713, .required = 0, .dk = WD_NONE},
+    {.name = "datagramsReadableType", .t = t3715, .required = 0, .dk = WD_NONE},
     {.name = "headers", .t = t2111, .required = 0, .dk = WD_EMPTY},
     {.name = "protocols", .t = t124, .required = 0, .dk = WD_EMPTY},
     {.name = "requireUnreliable", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "serverCertificateHashes", .t = t3715, .required = 0, .dk = WD_EMPTY}};
-static const WebDictMember d3717[] = {
-    {.name = "sendGroup", .t = t3161, .required = 0, .dk = WD_NULL},
+    {.name = "serverCertificateHashes", .t = t3717, .required = 0, .dk = WD_EMPTY}};
+static const WebDictMember d3719[] = {
+    {.name = "sendGroup", .t = t3163, .required = 0, .dk = WD_NULL},
     {.name = "sendOrder", .t = t6, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3718[] = {
+static const WebDictMember d3720[] = {
     {.name = "credentials", .t = t2489, .required = 0, .dk = WD_STR, .str = "same-origin"}};
-static const WebDictMember d3719[] = {{.name = "d", .t = t38, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3721[] = {{.name = "d", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "r", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "t", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebType t3720[]       = {{WT_ENUM, 0, 187, NULL, 0, NULL}};
-static const WebDictMember d3721[] = {
-    {.name = "mode", .t = t3720, .required = 0, .dk = WD_STR, .str = "standard"}};
-static const WebDictMember d3722[] = {{.name = "rk", .t = t16, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3723[] = {{.name = "output1", .t = t122, .required = 1, .dk = WD_NONE},
+static const WebType t3722[]       = {{WT_ENUM, 0, 187, NULL, 0, NULL}};
+static const WebDictMember d3723[] = {
+    {.name = "mode", .t = t3722, .required = 0, .dk = WD_STR, .str = "standard"}};
+static const WebDictMember d3724[] = {{.name = "rk", .t = t16, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3725[] = {{.name = "output1", .t = t122, .required = 1, .dk = WD_NONE},
                                       {.name = "output2", .t = t122, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3724[] = {{.name = "blob", .t = t122, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3726[] = {{.name = "blob", .t = t122, .required = 0, .dk = WD_NONE},
                                       {.name = "supported", .t = t16, .required = 0, .dk = WD_NONE},
                                       {.name = "written", .t = t16, .required = 0, .dk = WD_NONE}};
-static const WebType t3725[]       = {{WT_DICT, 0, 384, NULL, 0, NULL}};
-static const WebDictMember d3726[] = {
-    {.name = "browserBoundSignature", .t = t3725, .required = 0, .dk = WD_NONE}};
-static const WebType t3727[]       = {{WT_DICT, 0, 385, NULL, 0, NULL}};
+static const WebType t3727[]       = {{WT_DICT, 0, 384, NULL, 0, NULL}};
 static const WebDictMember d3728[] = {
+    {.name = "browserBoundSignature", .t = t3727, .required = 0, .dk = WD_NONE}};
+static const WebType t3729[]       = {{WT_DICT, 0, 385, NULL, 0, NULL}};
+static const WebDictMember d3730[] = {
     {.name = "enabled", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "results", .t = t3727, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3729[] = {
+    {.name = "results", .t = t3729, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3731[] = {
     {.name = "authenticatorAttachment", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "requireResidentKey", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "residentKey", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "userVerification", .t = t38, .required = 0, .dk = WD_STR, .str = "preferred"}};
-static const WebDictMember d3730[] = {
+static const WebDictMember d3732[] = {
     {.name = "id", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "transports", .t = t124, .required = 0, .dk = WD_NONE},
     {.name = "type", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebType t3731[]       = {{WT_DICT, 0, 386, NULL, 0, NULL}};
-static const WebType t3732[]       = {{WT_DICT, 0, 387, NULL, 0, NULL}};
-static const WebDictMember d3733[] = {
+static const WebType t3733[]       = {{WT_DICT, 0, 386, NULL, 0, NULL}};
+static const WebType t3734[]       = {{WT_DICT, 0, 387, NULL, 0, NULL}};
+static const WebDictMember d3735[] = {
     {.name = "appid", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "appidExclude", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "credProps", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "largeBlob", .t = t3731, .required = 0, .dk = WD_NONE},
-    {.name = "prf", .t = t3732, .required = 0, .dk = WD_NONE},
+    {.name = "largeBlob", .t = t3733, .required = 0, .dk = WD_NONE},
+    {.name = "prf", .t = t3734, .required = 0, .dk = WD_NONE},
     {.name = "remoteClientDataJSON", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3734[] = {{.name = "alg", .t = t2, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3736[] = {{.name = "alg", .t = t2, .required = 1, .dk = WD_NONE},
                                       {.name = "type", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3735[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3737[] = {{.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "id", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3736[] = {
+static const WebDictMember d3738[] = {
     {.name = "displayName", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "id", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3737[] = {
+static const WebDictMember d3739[] = {
     {.name = "id", .t = t1784, .required = 1, .dk = WD_NONE},
     {.name = "transports", .t = t124, .required = 0, .dk = WD_NONE},
     {.name = "type", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebType t3738[]       = {{WT_DICT, 0, 388, NULL, 0, NULL}};
-static const WebType t3739[]       = {{WT_DICT, 0, 389, NULL, 0, NULL}};
-static const WebType t3740[]       = {{WT_DICT, 0, 390, NULL, 0, NULL}};
-static const WebType t3741[]       = {{WT_DICT, 0, 391, NULL, 0, NULL}};
-static const WebDictMember d3742[] = {
+static const WebType t3740[]       = {{WT_DICT, 0, 388, NULL, 0, NULL}};
+static const WebType t3741[]       = {{WT_DICT, 0, 389, NULL, 0, NULL}};
+static const WebType t3742[]       = {{WT_DICT, 0, 390, NULL, 0, NULL}};
+static const WebType t3743[]       = {{WT_DICT, 0, 391, NULL, 0, NULL}};
+static const WebDictMember d3744[] = {
     {.name = "appid", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "appidExclude", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "credBlob", .t = t122, .required = 0, .dk = WD_NONE},
@@ -48957,233 +48987,233 @@ static const WebDictMember d3742[] = {
     {.name = "enforceCredentialProtectionPolicy", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "getCredBlob", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "hmacCreateSecret", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "hmacGetSecret", .t = t3738, .required = 0, .dk = WD_NONE},
-    {.name = "largeBlob", .t = t3739, .required = 0, .dk = WD_NONE},
+    {.name = "hmacGetSecret", .t = t3740, .required = 0, .dk = WD_NONE},
+    {.name = "largeBlob", .t = t3741, .required = 0, .dk = WD_NONE},
     {.name = "minPinLength", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "payment", .t = t3740, .required = 0, .dk = WD_NONE},
+    {.name = "payment", .t = t3742, .required = 0, .dk = WD_NONE},
     {.name = "pinComplexityPolicy", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "prf", .t = t3741, .required = 0, .dk = WD_NONE},
+    {.name = "prf", .t = t3743, .required = 0, .dk = WD_NONE},
     {.name = "remoteClientDataJSON", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3743[] = {
+static const WebDictMember d3745[] = {
     {.name = "name", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "displayName", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "id", .t = t1784, .required = 1, .dk = WD_NONE}};
-static const WebType t3744[]       = {{WT_DICT, 0, 392, NULL, 0, NULL}};
-static const WebType t3745[]       = {{WT_SEQ, 0, 0, t3744, 1, NULL}};
-static const WebDictMember d3746[] = {
-    {.name = "requests", .t = t3745, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3747[] = {
+static const WebType t3746[]       = {{WT_DICT, 0, 392, NULL, 0, NULL}};
+static const WebType t3747[]       = {{WT_SEQ, 0, 0, t3746, 1, NULL}};
+static const WebDictMember d3748[] = {
+    {.name = "requests", .t = t3747, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3749[] = {
     {.name = "protocols", .t = t124, .required = 0, .dk = WD_NONE},
     {.name = "providers", .t = t332, .required = 0, .dk = WD_NONE}};
-static const WebType t3748[]       = {{WT_ENUM, 0, 188, NULL, 0, NULL}};
-static const WebType t3749[]       = {{WT_ENUM, 0, 189, NULL, 0, NULL}};
-static const WebType t3750[]       = {{WT_DICT, 0, 393, NULL, 0, NULL}};
-static const WebType t3751[]       = {{WT_SEQ, 0, 0, t3750, 1, NULL}};
-static const WebDictMember d3752[] = {
-    {.name = "context", .t = t3748, .required = 0, .dk = WD_STR, .str = "signin"},
-    {.name = "mode", .t = t3749, .required = 0, .dk = WD_STR, .str = "passive"},
-    {.name = "providers", .t = t3751, .required = 1, .dk = WD_NONE}};
-static const WebType t3753[]       = {{WT_ENUM, 0, 190, NULL, 0, NULL}};
-static const WebType t3754[]       = {{WT_SEQ, 0, 0, t3753, 1, NULL}};
-static const WebDictMember d3755[] = {
-    {.name = "transport", .t = t3754, .required = 0, .dk = WD_EMPTY}};
-static const WebType t3756[]       = {{WT_DICT, 0, 394, NULL, 0, NULL}};
-static const WebType t3757[]       = {{WT_SEQ, 0, 0, t3756, 1, NULL}};
-static const WebDictMember d3758[] = {
-    {.name = "requests", .t = t3757, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3759[] = {
+static const WebType t3750[]       = {{WT_ENUM, 0, 188, NULL, 0, NULL}};
+static const WebType t3751[]       = {{WT_ENUM, 0, 189, NULL, 0, NULL}};
+static const WebType t3752[]       = {{WT_DICT, 0, 393, NULL, 0, NULL}};
+static const WebType t3753[]       = {{WT_SEQ, 0, 0, t3752, 1, NULL}};
+static const WebDictMember d3754[] = {
+    {.name = "context", .t = t3750, .required = 0, .dk = WD_STR, .str = "signin"},
+    {.name = "mode", .t = t3751, .required = 0, .dk = WD_STR, .str = "passive"},
+    {.name = "providers", .t = t3753, .required = 1, .dk = WD_NONE}};
+static const WebType t3755[]       = {{WT_ENUM, 0, 190, NULL, 0, NULL}};
+static const WebType t3756[]       = {{WT_SEQ, 0, 0, t3755, 1, NULL}};
+static const WebDictMember d3757[] = {
+    {.name = "transport", .t = t3756, .required = 0, .dk = WD_EMPTY}};
+static const WebType t3758[]       = {{WT_DICT, 0, 394, NULL, 0, NULL}};
+static const WebType t3759[]       = {{WT_SEQ, 0, 0, t3758, 1, NULL}};
+static const WebDictMember d3760[] = {
+    {.name = "requests", .t = t3759, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3761[] = {
     {.name = "id", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "iconURL", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "name", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "origin", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "protocol", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "provider", .t = t144, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3760[] = {
+static const WebDictMember d3762[] = {
     {.name = "id", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "iconURL", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "name", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "origin", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "password", .t = t144, .required = 1, .dk = WD_NONE}};
-static const WebType t3761[]       = {{WT_SEQ, 0, 0, t3294, 1, NULL}};
-static const WebType t3762[]       = {{WT_ENUM, 0, 191, NULL, 0, NULL}};
-static const WebType t3763[]       = {{WT_USV, 0, 0, NULL, 0, NULL},
+static const WebType t3763[]       = {{WT_SEQ, 0, 0, t3296, 1, NULL}};
+static const WebType t3764[]       = {{WT_ENUM, 0, 191, NULL, 0, NULL}};
+static const WebType t3765[]       = {{WT_USV, 0, 0, NULL, 0, NULL},
                                       {WT_DICT, 0, 297, NULL, 0, NULL},
                                       {WT_IFACE, 0, WI_URLPattern, NULL, 0, NULL}};
-static const WebType t3764[]       = {{WT_UNION, 0, 0, t3763, 3, NULL}};
-static const WebDictMember d3765[] = {
-    {.name = "not", .t = t3294, .required = 0, .dk = WD_NONE},
-    {.name = "or", .t = t3761, .required = 0, .dk = WD_NONE},
+static const WebType t3766[]       = {{WT_UNION, 0, 0, t3765, 3, NULL}};
+static const WebDictMember d3767[] = {
+    {.name = "not", .t = t3296, .required = 0, .dk = WD_NONE},
+    {.name = "or", .t = t3763, .required = 0, .dk = WD_NONE},
     {.name = "requestDestination", .t = t2486, .required = 0, .dk = WD_NONE},
     {.name = "requestMethod", .t = t1865, .required = 0, .dk = WD_NONE},
     {.name = "requestMode", .t = t2488, .required = 0, .dk = WD_NONE},
-    {.name = "runningStatus", .t = t3762, .required = 0, .dk = WD_NONE},
-    {.name = "urlPattern", .t = t3764, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3766[] = {
+    {.name = "runningStatus", .t = t3764, .required = 0, .dk = WD_NONE},
+    {.name = "urlPattern", .t = t3766, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3768[] = {
     {.name = "cacheName", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebType t3767[]       = {{WT_DICT, 0, 395, NULL, 0, NULL}};
-static const WebType t3768[]       = {{WT_DICT, 0, 396, NULL, 0, NULL}};
-static const WebType t3769[]       = {{WT_DICT, 0, 397, NULL, 0, NULL}};
-static const WebType t3770[]       = {{WT_DICT, 0, 398, NULL, 0, NULL}};
-static const WebType t3771[]       = {{WT_DICT, 0, 399, NULL, 0, NULL}};
-static const WebDictMember d3772[] = {
+static const WebType t3769[]       = {{WT_DICT, 0, 395, NULL, 0, NULL}};
+static const WebType t3770[]       = {{WT_DICT, 0, 396, NULL, 0, NULL}};
+static const WebType t3771[]       = {{WT_DICT, 0, 397, NULL, 0, NULL}};
+static const WebType t3772[]       = {{WT_DICT, 0, 398, NULL, 0, NULL}};
+static const WebType t3773[]       = {{WT_DICT, 0, 399, NULL, 0, NULL}};
+static const WebDictMember d3774[] = {
     {.name = "binding", .t = t1958, .required = 1, .dk = WD_NONE},
-    {.name = "buffer", .t = t3767, .required = 0, .dk = WD_NONE},
-    {.name = "externalTexture", .t = t3768, .required = 0, .dk = WD_NONE},
-    {.name = "sampler", .t = t3769, .required = 0, .dk = WD_NONE},
-    {.name = "storageTexture", .t = t3770, .required = 0, .dk = WD_NONE},
-    {.name = "texture", .t = t3771, .required = 0, .dk = WD_NONE},
+    {.name = "buffer", .t = t3769, .required = 0, .dk = WD_NONE},
+    {.name = "externalTexture", .t = t3770, .required = 0, .dk = WD_NONE},
+    {.name = "sampler", .t = t3771, .required = 0, .dk = WD_NONE},
+    {.name = "storageTexture", .t = t3772, .required = 0, .dk = WD_NONE},
+    {.name = "texture", .t = t3773, .required = 0, .dk = WD_NONE},
     {.name = "visibility", .t = t1958, .required = 1, .dk = WD_NONE}};
-static const WebType t3773[]       = {{WT_IFACE, 0, WI_GPUSampler, NULL, 0, NULL},
+static const WebType t3775[]       = {{WT_IFACE, 0, WI_GPUSampler, NULL, 0, NULL},
                                       {WT_IFACE, 0, WI_GPUTexture, NULL, 0, NULL},
                                       {WT_IFACE, 0, WI_GPUTextureView, NULL, 0, NULL},
                                       {WT_IFACE, 0, WI_GPUBuffer, NULL, 0, NULL},
                                       {WT_DICT, 0, 400, NULL, 0, NULL},
                                       {WT_IFACE, 0, WI_GPUExternalTexture, NULL, 0, NULL}};
-static const WebType t3774[]       = {{WT_UNION, 0, 0, t3773, 6, NULL}};
-static const WebDictMember d3775[] = {
+static const WebType t3776[]       = {{WT_UNION, 0, 0, t3775, 6, NULL}};
+static const WebDictMember d3777[] = {
     {.name = "binding", .t = t1958, .required = 1, .dk = WD_NONE},
-    {.name = "resource", .t = t3774, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3776[] = {
+    {.name = "resource", .t = t3776, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3778[] = {
     {.name = "entryPoint", .t = t144, .required = 1, .dk = WD_NONE},
-    {.name = "layout", .t = t3417, .required = 0, .dk = WD_NONE}};
-static const WebType t3777[] = {{WT_USV, 0, 0, NULL, 0, NULL}, {WT_DOUBLE, 0, 0, NULL, 0, NULL}};
-static const WebType t3778[] = {{WT_RECORD, 0, 0, t3777, 2, NULL}};
-static const WebDictMember d3779[] = {
-    {.name = "constants", .t = t3778, .required = 0, .dk = WD_EMPTY},
+    {.name = "layout", .t = t3419, .required = 0, .dk = WD_NONE}};
+static const WebType t3779[] = {{WT_USV, 0, 0, NULL, 0, NULL}, {WT_DOUBLE, 0, 0, NULL, 0, NULL}};
+static const WebType t3780[] = {{WT_RECORD, 0, 0, t3779, 2, NULL}};
+static const WebDictMember d3781[] = {
+    {.name = "constants", .t = t3780, .required = 0, .dk = WD_EMPTY},
     {.name = "entryPoint", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "module", .t = t1093, .required = 1, .dk = WD_NONE}};
-static const WebType t3780[]       = {{WT_DICT, 0, 401, NULL, 0, NULL}};
-static const WebDictMember d3781[] = {
+static const WebType t3782[]       = {{WT_DICT, 0, 401, NULL, 0, NULL}};
+static const WebDictMember d3783[] = {
     {.name = "depthBias", .t = t282, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "depthBiasClamp", .t = t90, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "depthBiasSlopeScale", .t = t90, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "depthCompare", .t = t3400, .required = 0, .dk = WD_NONE},
+    {.name = "depthCompare", .t = t3402, .required = 0, .dk = WD_NONE},
     {.name = "depthWriteEnabled", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "format", .t = t1951, .required = 1, .dk = WD_NONE},
-    {.name = "stencilBack", .t = t3780, .required = 0, .dk = WD_EMPTY},
-    {.name = "stencilFront", .t = t3780, .required = 0, .dk = WD_EMPTY},
+    {.name = "stencilBack", .t = t3782, .required = 0, .dk = WD_EMPTY},
+    {.name = "stencilFront", .t = t3782, .required = 0, .dk = WD_EMPTY},
     {.name = "stencilReadMask", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0xFFFFFFFF},
     {.name = "stencilWriteMask", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0xFFFFFFFF}};
-static const WebType t3782[]       = {{WT_DICT, WTF_NULL, 402, NULL, 0, NULL}};
-static const WebType t3783[]       = {{WT_SEQ, 0, 0, t3782, 1, NULL}};
-static const WebDictMember d3784[] = {
-    {.name = "constants", .t = t3778, .required = 0, .dk = WD_EMPTY},
+static const WebType t3784[]       = {{WT_DICT, WTF_NULL, 402, NULL, 0, NULL}};
+static const WebType t3785[]       = {{WT_SEQ, 0, 0, t3784, 1, NULL}};
+static const WebDictMember d3786[] = {
+    {.name = "constants", .t = t3780, .required = 0, .dk = WD_EMPTY},
     {.name = "entryPoint", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "module", .t = t1093, .required = 1, .dk = WD_NONE},
-    {.name = "targets", .t = t3783, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3785[] = {
+    {.name = "targets", .t = t3785, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3787[] = {
     {.name = "alphaToCoverageEnabled", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "count", .t = t1958, .required = 0, .dk = WD_NUM, .num = 1},
     {.name = "mask", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0xFFFFFFFF}};
-static const WebType t3786[]       = {{WT_ENUM, 0, 192, NULL, 0, NULL}};
-static const WebType t3787[]       = {{WT_ENUM, 0, 193, NULL, 0, NULL}};
-static const WebType t3788[]       = {{WT_ENUM, 0, 194, NULL, 0, NULL}};
-static const WebDictMember d3789[] = {
-    {.name = "cullMode", .t = t3786, .required = 0, .dk = WD_STR, .str = "none"},
-    {.name = "frontFace", .t = t3787, .required = 0, .dk = WD_STR, .str = "ccw"},
+static const WebType t3788[]       = {{WT_ENUM, 0, 192, NULL, 0, NULL}};
+static const WebType t3789[]       = {{WT_ENUM, 0, 193, NULL, 0, NULL}};
+static const WebType t3790[]       = {{WT_ENUM, 0, 194, NULL, 0, NULL}};
+static const WebDictMember d3791[] = {
+    {.name = "cullMode", .t = t3788, .required = 0, .dk = WD_STR, .str = "none"},
+    {.name = "frontFace", .t = t3789, .required = 0, .dk = WD_STR, .str = "ccw"},
     {.name = "stripIndexFormat", .t = t2043, .required = 0, .dk = WD_NONE},
-    {.name = "topology", .t = t3788, .required = 0, .dk = WD_STR, .str = "triangle-list"},
+    {.name = "topology", .t = t3790, .required = 0, .dk = WD_STR, .str = "triangle-list"},
     {.name = "unclippedDepth", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3790[]       = {{WT_DICT, WTF_NULL, 403, NULL, 0, NULL}};
-static const WebType t3791[]       = {{WT_SEQ, 0, 0, t3790, 1, NULL}};
-static const WebDictMember d3792[] = {
-    {.name = "constants", .t = t3778, .required = 0, .dk = WD_EMPTY},
+static const WebType t3792[]       = {{WT_DICT, WTF_NULL, 403, NULL, 0, NULL}};
+static const WebType t3793[]       = {{WT_SEQ, 0, 0, t3792, 1, NULL}};
+static const WebDictMember d3794[] = {
+    {.name = "constants", .t = t3780, .required = 0, .dk = WD_EMPTY},
     {.name = "entryPoint", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "module", .t = t1093, .required = 1, .dk = WD_NONE},
-    {.name = "buffers", .t = t3791, .required = 0, .dk = WD_EMPTY}};
-static const WebDictMember d3793[] = {{.name = "max", .t = t91, .required = 0, .dk = WD_NONE},
+    {.name = "buffers", .t = t3793, .required = 0, .dk = WD_EMPTY}};
+static const WebDictMember d3795[] = {{.name = "max", .t = t91, .required = 0, .dk = WD_NONE},
                                       {.name = "min", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3794[] = {{.name = "max", .t = t91, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3796[] = {{.name = "max", .t = t91, .required = 0, .dk = WD_NONE},
                                       {.name = "min", .t = t91, .required = 0, .dk = WD_NONE},
                                       {.name = "step", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3795[] = {{.name = "max", .t = t3602, .required = 0, .dk = WD_NONE},
-                                      {.name = "min", .t = t3602, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3796[] = {{.name = "max", .t = t91, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3797[] = {{.name = "max", .t = t3604, .required = 0, .dk = WD_NONE},
+                                      {.name = "min", .t = t3604, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3798[] = {{.name = "max", .t = t91, .required = 0, .dk = WD_NONE},
                                       {.name = "min", .t = t91, .required = 0, .dk = WD_NONE},
                                       {.name = "exact", .t = t91, .required = 0, .dk = WD_NONE},
                                       {.name = "ideal", .t = t91, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3797[] = {{.name = "exact", .t = t16, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3799[] = {{.name = "exact", .t = t16, .required = 0, .dk = WD_NONE},
                                       {.name = "ideal", .t = t16, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3798[] = {{.name = "max", .t = t3602, .required = 0, .dk = WD_NONE},
-                                      {.name = "min", .t = t3602, .required = 0, .dk = WD_NONE},
-                                      {.name = "exact", .t = t3602, .required = 0, .dk = WD_NONE},
-                                      {.name = "ideal", .t = t3602, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3799[] = {{.name = "exact", .t = t1122, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3800[] = {{.name = "max", .t = t3604, .required = 0, .dk = WD_NONE},
+                                      {.name = "min", .t = t3604, .required = 0, .dk = WD_NONE},
+                                      {.name = "exact", .t = t3604, .required = 0, .dk = WD_NONE},
+                                      {.name = "ideal", .t = t3604, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3801[] = {{.name = "exact", .t = t1122, .required = 0, .dk = WD_NONE},
                                       {.name = "ideal", .t = t1122, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3800[] = {{.name = "exact", .t = t3452, .required = 0, .dk = WD_NONE},
-                                      {.name = "ideal", .t = t3452, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3801[] = {
+static const WebDictMember d3802[] = {{.name = "exact", .t = t3454, .required = 0, .dk = WD_NONE},
+                                      {.name = "ideal", .t = t3454, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3803[] = {
     {.name = "x", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0},
     {.name = "y", .t = t91, .required = 0, .dk = WD_NUM, .num = 0.0}};
-static const WebDictMember d3802[] = {{.name = "exact", .t = t3473, .required = 0, .dk = WD_NONE},
-                                      {.name = "ideal", .t = t3473, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3803[] = {
-    {.name = "aspectRatio", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "autoGainControl", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "backgroundBlur", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "backgroundSegmentationMask", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "brightness", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "channelCount", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "colorTemperature", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "contrast", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "cursor", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "deviceId", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "displaySurface", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "echoCancellation", .t = t3464, .required = 0, .dk = WD_NONE},
-    {.name = "exposureCompensation", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "exposureMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "exposureTime", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "eyeGazeCorrection", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "faceFraming", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "facingMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "focusDistance", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "focusMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "frameRate", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "gestureReactions", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "groupId", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "height", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "humanFaceDetectionMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "iso", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "latency", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "logicalSurface", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "noiseSuppression", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "pan", .t = t3466, .required = 0, .dk = WD_NONE},
-    {.name = "pointsOfInterest", .t = t3469, .required = 0, .dk = WD_NONE},
-    {.name = "resizeMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "restrictOwnAudio", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "sampleRate", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "sampleSize", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "saturation", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "sharpness", .t = t3456, .required = 0, .dk = WD_NONE},
-    {.name = "suppressLocalAudioPlayback", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "tilt", .t = t3466, .required = 0, .dk = WD_NONE},
-    {.name = "torch", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "voiceIsolation", .t = t3458, .required = 0, .dk = WD_NONE},
-    {.name = "whiteBalanceMode", .t = t3462, .required = 0, .dk = WD_NONE},
-    {.name = "width", .t = t3460, .required = 0, .dk = WD_NONE},
-    {.name = "zoom", .t = t3466, .required = 0, .dk = WD_NONE}};
-static const WebType t3804[]       = {{WT_DICT, 0, 404, NULL, 0, NULL}};
-static const WebDictMember d3805[] = {{.name = "amount", .t = t3804, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3804[] = {{.name = "exact", .t = t3475, .required = 0, .dk = WD_NONE},
+                                      {.name = "ideal", .t = t3475, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3805[] = {
+    {.name = "aspectRatio", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "autoGainControl", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "backgroundBlur", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "backgroundSegmentationMask", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "brightness", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "channelCount", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "colorTemperature", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "contrast", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "cursor", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "deviceId", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "displaySurface", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "echoCancellation", .t = t3466, .required = 0, .dk = WD_NONE},
+    {.name = "exposureCompensation", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "exposureMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "exposureTime", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "eyeGazeCorrection", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "faceFraming", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "facingMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "focusDistance", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "focusMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "frameRate", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "gestureReactions", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "groupId", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "height", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "humanFaceDetectionMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "iso", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "latency", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "logicalSurface", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "noiseSuppression", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "pan", .t = t3468, .required = 0, .dk = WD_NONE},
+    {.name = "pointsOfInterest", .t = t3471, .required = 0, .dk = WD_NONE},
+    {.name = "resizeMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "restrictOwnAudio", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "sampleRate", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "sampleSize", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "saturation", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "sharpness", .t = t3458, .required = 0, .dk = WD_NONE},
+    {.name = "suppressLocalAudioPlayback", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "tilt", .t = t3468, .required = 0, .dk = WD_NONE},
+    {.name = "torch", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "voiceIsolation", .t = t3460, .required = 0, .dk = WD_NONE},
+    {.name = "whiteBalanceMode", .t = t3464, .required = 0, .dk = WD_NONE},
+    {.name = "width", .t = t3462, .required = 0, .dk = WD_NONE},
+    {.name = "zoom", .t = t3468, .required = 0, .dk = WD_NONE}};
+static const WebType t3806[]       = {{WT_DICT, 0, 404, NULL, 0, NULL}};
+static const WebDictMember d3807[] = {{.name = "amount", .t = t3806, .required = 1, .dk = WD_NONE},
                                       {.name = "label", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "pending", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebDictMember d3806[] = {
-    {.name = "additionalDisplayItems", .t = t3518, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3808[] = {
+    {.name = "additionalDisplayItems", .t = t3520, .required = 0, .dk = WD_NONE},
     {.name = "data", .t = t63, .required = 0, .dk = WD_NONE},
     {.name = "supportedMethods", .t = t38, .required = 1, .dk = WD_NONE},
-    {.name = "total", .t = t3517, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3807[] = {
-    {.name = "amount", .t = t3804, .required = 1, .dk = WD_NONE},
+    {.name = "total", .t = t3519, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3809[] = {
+    {.name = "amount", .t = t3806, .required = 1, .dk = WD_NONE},
     {.name = "id", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "label", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "selected", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3808[]       = {{WT_USV, 0, 0, NULL, 0, NULL}, {WT_SEQ, 0, 0, t144, 1, NULL}};
-static const WebType t3809[]       = {{WT_UNION, 0, 0, t3808, 2, NULL}};
-static const WebDictMember d3810[] = {
-    {.name = "credential", .t = t38, .required = 0, .dk = WD_NONE},
-    {.name = "urls", .t = t3809, .required = 1, .dk = WD_NONE},
-    {.name = "username", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebType t3811[]       = {{WT_DICT, 0, 405, NULL, 0, NULL}};
+static const WebType t3810[]       = {{WT_USV, 0, 0, NULL, 0, NULL}, {WT_SEQ, 0, 0, t144, 1, NULL}};
+static const WebType t3811[]       = {{WT_UNION, 0, 0, t3810, 2, NULL}};
 static const WebDictMember d3812[] = {
+    {.name = "credential", .t = t38, .required = 0, .dk = WD_NONE},
+    {.name = "urls", .t = t3811, .required = 1, .dk = WD_NONE},
+    {.name = "username", .t = t38, .required = 0, .dk = WD_NONE}};
+static const WebType t3813[]       = {{WT_DICT, 0, 405, NULL, 0, NULL}};
+static const WebDictMember d3814[] = {
     {.name = "rid", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "active", .t = t16, .required = 0, .dk = WD_TRUE},
     {.name = "adaptivePtime", .t = t16, .required = 0, .dk = WD_FALSE},
@@ -49195,258 +49225,258 @@ static const WebDictMember d3812[] = {
     {.name = "ptime", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "scalabilityMode", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "scaleResolutionDownBy", .t = t91, .required = 0, .dk = WD_NONE},
-    {.name = "scaleResolutionDownTo", .t = t3811, .required = 0, .dk = WD_NONE}};
-static const WebType t3813[]       = {{WT_ENUM, 0, 195, NULL, 0, NULL}};
-static const WebType t3814[]       = {{WT_ENUM, 0, 196, NULL, 0, NULL}};
-static const WebType t3815[]       = {{WT_ENUM, 0, 197, NULL, 0, NULL}};
-static const WebDictMember d3816[] = {
+    {.name = "scaleResolutionDownTo", .t = t3813, .required = 0, .dk = WD_NONE}};
+static const WebType t3815[]       = {{WT_ENUM, 0, 195, NULL, 0, NULL}};
+static const WebType t3816[]       = {{WT_ENUM, 0, 196, NULL, 0, NULL}};
+static const WebType t3817[]       = {{WT_ENUM, 0, 197, NULL, 0, NULL}};
+static const WebDictMember d3818[] = {
     {.name = "issuers", .t = t332, .required = 0, .dk = WD_NONE},
-    {.name = "operation", .t = t3813, .required = 1, .dk = WD_NONE},
-    {.name = "refreshPolicy", .t = t3814, .required = 0, .dk = WD_STR, .str = "none"},
-    {.name = "version", .t = t3815, .required = 1, .dk = WD_NONE}};
-static const WebType t3817[]       = {{WT_ENUM, 0, 198, NULL, 0, NULL}};
-static const WebType t3818[]       = {{WT_IFACE, 0, WI_GPUTexture, NULL, 0, NULL},
+    {.name = "operation", .t = t3815, .required = 1, .dk = WD_NONE},
+    {.name = "refreshPolicy", .t = t3816, .required = 0, .dk = WD_STR, .str = "none"},
+    {.name = "version", .t = t3817, .required = 1, .dk = WD_NONE}};
+static const WebType t3819[]       = {{WT_ENUM, 0, 198, NULL, 0, NULL}};
+static const WebType t3820[]       = {{WT_IFACE, 0, WI_GPUTexture, NULL, 0, NULL},
                                       {WT_IFACE, 0, WI_GPUTextureView, NULL, 0, NULL}};
-static const WebType t3819[]       = {{WT_UNION, 0, 0, t3818, 2, NULL}};
-static const WebType t3820[]       = {{WT_ENUM, 0, 199, NULL, 0, NULL}};
-static const WebDictMember d3821[] = {
+static const WebType t3821[]       = {{WT_UNION, 0, 0, t3820, 2, NULL}};
+static const WebType t3822[]       = {{WT_ENUM, 0, 199, NULL, 0, NULL}};
+static const WebDictMember d3823[] = {
     {.name = "clearValue", .t = t2058, .required = 0, .dk = WD_NONE},
     {.name = "depthSlice", .t = t1958, .required = 0, .dk = WD_NONE},
-    {.name = "loadOp", .t = t3817, .required = 1, .dk = WD_NONE},
-    {.name = "resolveTarget", .t = t3819, .required = 0, .dk = WD_NONE},
-    {.name = "storeOp", .t = t3820, .required = 1, .dk = WD_NONE},
-    {.name = "view", .t = t3819, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3822[] = {
+    {.name = "loadOp", .t = t3819, .required = 1, .dk = WD_NONE},
+    {.name = "resolveTarget", .t = t3821, .required = 0, .dk = WD_NONE},
+    {.name = "storeOp", .t = t3822, .required = 1, .dk = WD_NONE},
+    {.name = "view", .t = t3821, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3824[] = {
     {.name = "depthClearValue", .t = t90, .required = 0, .dk = WD_NONE},
-    {.name = "depthLoadOp", .t = t3817, .required = 0, .dk = WD_NONE},
+    {.name = "depthLoadOp", .t = t3819, .required = 0, .dk = WD_NONE},
     {.name = "depthReadOnly", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "depthStoreOp", .t = t3820, .required = 0, .dk = WD_NONE},
+    {.name = "depthStoreOp", .t = t3822, .required = 0, .dk = WD_NONE},
     {.name = "stencilClearValue", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "stencilLoadOp", .t = t3817, .required = 0, .dk = WD_NONE},
+    {.name = "stencilLoadOp", .t = t3819, .required = 0, .dk = WD_NONE},
     {.name = "stencilReadOnly", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "stencilStoreOp", .t = t3820, .required = 0, .dk = WD_NONE},
-    {.name = "view", .t = t3819, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3823[] = {
+    {.name = "stencilStoreOp", .t = t3822, .required = 0, .dk = WD_NONE},
+    {.name = "view", .t = t3821, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3825[] = {
     {.name = "beginningOfPassWriteIndex", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "endOfPassWriteIndex", .t = t1958, .required = 0, .dk = WD_NONE},
     {.name = "querySet", .t = t1115, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3824[] = {
+static const WebDictMember d3826[] = {
     {.name = "x", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "y", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "z", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3825[] = {
+static const WebDictMember d3827[] = {
     {.name = "x", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "y", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0}};
-static const WebDictMember d3826[] = {
+static const WebDictMember d3828[] = {
     {.name = "bitrate", .t = t129, .required = 0, .dk = WD_NONE},
     {.name = "channels", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "contentType", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "samplerate", .t = t1, .required = 0, .dk = WD_NONE},
     {.name = "spatialRendering", .t = t16, .required = 0, .dk = WD_NONE}};
-static const WebType t3827[]       = {{WT_ENUM, 0, 200, NULL, 0, NULL}};
-static const WebType t3828[]       = {{WT_ENUM, 0, 201, NULL, 0, NULL}};
-static const WebType t3829[]       = {{WT_ENUM, 0, 202, NULL, 0, NULL}};
-static const WebDictMember d3830[] = {
+static const WebType t3829[]       = {{WT_ENUM, 0, 200, NULL, 0, NULL}};
+static const WebType t3830[]       = {{WT_ENUM, 0, 201, NULL, 0, NULL}};
+static const WebType t3831[]       = {{WT_ENUM, 0, 202, NULL, 0, NULL}};
+static const WebDictMember d3832[] = {
     {.name = "bitrate", .t = t129, .required = 1, .dk = WD_NONE},
-    {.name = "colorGamut", .t = t3827, .required = 0, .dk = WD_NONE},
+    {.name = "colorGamut", .t = t3829, .required = 0, .dk = WD_NONE},
     {.name = "contentType", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "framerate", .t = t91, .required = 1, .dk = WD_NONE},
     {.name = "hasAlphaChannel", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "hdrMetadataType", .t = t3828, .required = 0, .dk = WD_NONE},
+    {.name = "hdrMetadataType", .t = t3830, .required = 0, .dk = WD_NONE},
     {.name = "height", .t = t1, .required = 1, .dk = WD_NONE},
     {.name = "scalabilityMode", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "spatialScalability", .t = t16, .required = 0, .dk = WD_NONE},
-    {.name = "transferFunction", .t = t3829, .required = 0, .dk = WD_NONE},
+    {.name = "transferFunction", .t = t3831, .required = 0, .dk = WD_NONE},
     {.name = "width", .t = t1, .required = 1, .dk = WD_NONE}};
-static const WebType t3831[]       = {{WT_DICT, 0, 406, NULL, 0, NULL}};
-static const WebDictMember d3832[] = {
-    {.name = "audio", .t = t3831, .required = 0, .dk = WD_NONE},
-    {.name = "distinctiveIdentifier", .t = t3627, .required = 0, .dk = WD_STR, .str = "optional"},
+static const WebType t3833[]       = {{WT_DICT, 0, 406, NULL, 0, NULL}};
+static const WebDictMember d3834[] = {
+    {.name = "audio", .t = t3833, .required = 0, .dk = WD_NONE},
+    {.name = "distinctiveIdentifier", .t = t3629, .required = 0, .dk = WD_STR, .str = "optional"},
     {.name = "initDataType", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "keySystem", .t = t38, .required = 1, .dk = WD_NONE},
-    {.name = "persistentState", .t = t3627, .required = 0, .dk = WD_STR, .str = "optional"},
+    {.name = "persistentState", .t = t3629, .required = 0, .dk = WD_STR, .str = "optional"},
     {.name = "sessionTypes", .t = t124, .required = 0, .dk = WD_NONE},
-    {.name = "video", .t = t3831, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3833[] = {
+    {.name = "video", .t = t3833, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3835[] = {
     {.name = "sizes", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "src", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "type", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3834[] = {
-    {.name = "artwork", .t = t3619, .required = 0, .dk = WD_EMPTY},
+static const WebDictMember d3836[] = {
+    {.name = "artwork", .t = t3621, .required = 0, .dk = WD_EMPTY},
     {.name = "startTime", .t = t91, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "title", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3835[] = {
+static const WebDictMember d3837[] = {
     {.name = "contentType", .t = t38, .required = 0, .dk = WD_STR, .str = ""},
     {.name = "encryptionScheme", .t = t61, .required = 0, .dk = WD_NULL},
     {.name = "robustness", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3836[] = {{.name = "auth", .t = t144, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3838[] = {{.name = "auth", .t = t144, .required = 0, .dk = WD_NONE},
                                       {.name = "p256dh", .t = t144, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3837[] = {
+static const WebDictMember d3839[] = {
     {.name = "direction", .t = t2428, .required = 1, .dk = WD_NONE},
     {.name = "uri", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3838[] = {
+static const WebDictMember d3840[] = {
     {.name = "channels", .t = t24, .required = 0, .dk = WD_NONE},
     {.name = "clockRate", .t = t1, .required = 1, .dk = WD_NONE},
     {.name = "mimeType", .t = t38, .required = 1, .dk = WD_NONE},
     {.name = "sdpFmtpLine", .t = t38, .required = 0, .dk = WD_NONE},
-    {.name = "payloadType", .t = t3599, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3839[] = {
+    {.name = "payloadType", .t = t3601, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3841[] = {
     {.name = "encrypted", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "id", .t = t24, .required = 1, .dk = WD_NONE},
     {.name = "uri", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3840[] = {
+static const WebDictMember d3842[] = {
     {.name = "cname", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "reducedSize", .t = t16, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3841[] = {
+static const WebDictMember d3843[] = {
     {.name = "keyFrame", .t = t16, .required = 0, .dk = WD_FALSE}};
-static const WebType t3842[] = {{WT_USV, 0, 0, NULL, 0, NULL}, {WT_UNDEF, 0, 0, NULL, 0, NULL}};
-static const WebType t3843[] = {{WT_USV, 0, 0, NULL, 0, NULL}, {WT_UNION, 0, 0, t3842, 2, NULL}};
-static const WebType t3844[] = {{WT_RECORD, 0, 0, t3843, 2, NULL}};
-static const WebDictMember d3845[] = {{.name = "groups", .t = t3844, .required = 0, .dk = WD_NONE},
+static const WebType t3844[] = {{WT_USV, 0, 0, NULL, 0, NULL}, {WT_UNDEF, 0, 0, NULL, 0, NULL}};
+static const WebType t3845[] = {{WT_USV, 0, 0, NULL, 0, NULL}, {WT_UNION, 0, 0, t3844, 2, NULL}};
+static const WebType t3846[] = {{WT_RECORD, 0, 0, t3845, 2, NULL}};
+static const WebDictMember d3847[] = {{.name = "groups", .t = t3846, .required = 0, .dk = WD_NONE},
                                       {.name = "input", .t = t144, .required = 0, .dk = WD_NONE}};
-static const WebType t3846[]       = {{WT_DICT, 0, 407, NULL, 0, NULL}};
-static const WebType t3847[]       = {{WT_DICT, 0, 408, NULL, 0, NULL}};
-static const WebType t3848[]       = {{WT_SEQ, 0, 0, t3847, 1, NULL}};
-static const WebDictMember d3849[] = {
-    {.name = "backgroundBlur", .t = t3846, .required = 0, .dk = WD_NONE},
+static const WebType t3848[]       = {{WT_DICT, 0, 407, NULL, 0, NULL}};
+static const WebType t3849[]       = {{WT_DICT, 0, 408, NULL, 0, NULL}};
+static const WebType t3850[]       = {{WT_SEQ, 0, 0, t3849, 1, NULL}};
+static const WebDictMember d3851[] = {
+    {.name = "backgroundBlur", .t = t3848, .required = 0, .dk = WD_NONE},
     {.name = "backgroundSegmentationMask", .t = t1631, .required = 0, .dk = WD_NONE},
-    {.name = "segments", .t = t3848, .required = 0, .dk = WD_NONE}};
-static const WebType t3850[]       = {{WT_ENUM, WTF_NULL, 203, NULL, 0, NULL}};
-static const WebType t3851[]       = {{WT_ENUM, WTF_NULL, 204, NULL, 0, NULL}};
-static const WebType t3852[]       = {{WT_ENUM, WTF_NULL, 205, NULL, 0, NULL}};
-static const WebDictMember d3853[] = {
+    {.name = "segments", .t = t3850, .required = 0, .dk = WD_NONE}};
+static const WebType t3852[]       = {{WT_ENUM, WTF_NULL, 203, NULL, 0, NULL}};
+static const WebType t3853[]       = {{WT_ENUM, WTF_NULL, 204, NULL, 0, NULL}};
+static const WebType t3854[]       = {{WT_ENUM, WTF_NULL, 205, NULL, 0, NULL}};
+static const WebDictMember d3855[] = {
     {.name = "fullRange", .t = t1620, .required = 0, .dk = WD_NULL},
-    {.name = "matrix", .t = t3850, .required = 0, .dk = WD_NULL},
-    {.name = "primaries", .t = t3851, .required = 0, .dk = WD_NULL},
-    {.name = "transfer", .t = t3852, .required = 0, .dk = WD_NULL}};
-static const WebDictMember d3854[] = {{.name = "offset", .t = t1958, .required = 1, .dk = WD_NONE},
+    {.name = "matrix", .t = t3852, .required = 0, .dk = WD_NULL},
+    {.name = "primaries", .t = t3853, .required = 0, .dk = WD_NULL},
+    {.name = "transfer", .t = t3854, .required = 0, .dk = WD_NULL}};
+static const WebDictMember d3856[] = {{.name = "offset", .t = t1958, .required = 1, .dk = WD_NONE},
                                       {.name = "stride", .t = t1958, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3855[] = {{.name = "algorithm", .t = t38, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3857[] = {{.name = "algorithm", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "value", .t = t1784, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3856[] = {
+static const WebDictMember d3858[] = {
     {.name = "signature", .t = t122, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3857[] = {{.name = "first", .t = t1784, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3859[] = {{.name = "first", .t = t1784, .required = 1, .dk = WD_NONE},
                                       {.name = "second", .t = t1784, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3858[] = {{.name = "read", .t = t16, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3860[] = {{.name = "read", .t = t16, .required = 0, .dk = WD_NONE},
                                       {.name = "support", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "write", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebType t3859[]       = {{WT_DICT, 0, 409, NULL, 0, NULL}};
-static const WebType t3860[] = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 409, NULL, 0, NULL}};
-static const WebType t3861[] = {{WT_RECORD, 0, 0, t3860, 2, NULL}};
-static const WebDictMember d3862[] = {
-    {.name = "eval", .t = t3859, .required = 0, .dk = WD_NONE},
-    {.name = "evalByCredential", .t = t3861, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3863[] = {{.name = "salt1", .t = t122, .required = 1, .dk = WD_NONE},
+static const WebType t3861[]       = {{WT_DICT, 0, 409, NULL, 0, NULL}};
+static const WebType t3862[] = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 409, NULL, 0, NULL}};
+static const WebType t3863[] = {{WT_RECORD, 0, 0, t3862, 2, NULL}};
+static const WebDictMember d3864[] = {
+    {.name = "eval", .t = t3861, .required = 0, .dk = WD_NONE},
+    {.name = "evalByCredential", .t = t3863, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3865[] = {{.name = "salt1", .t = t122, .required = 1, .dk = WD_NONE},
                                       {.name = "salt2", .t = t122, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3864[] = {{.name = "read", .t = t16, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3866[] = {{.name = "read", .t = t16, .required = 0, .dk = WD_NONE},
                                       {.name = "support", .t = t38, .required = 0, .dk = WD_NONE},
                                       {.name = "write", .t = t1784, .required = 0, .dk = WD_NONE}};
-static const WebType t3865[]       = {{WT_DICT, 0, 410, NULL, 0, NULL}};
-static const WebType t3866[]       = {{WT_DICT, 0, 411, NULL, 0, NULL}};
-static const WebType t3867[]       = {{WT_SEQ, 0, 0, t3866, 1, NULL}};
-static const WebDictMember d3868[] = {
-    {.name = "browserBoundPubKeyCredParams", .t = t3245, .required = 0, .dk = WD_NONE},
-    {.name = "instrument", .t = t3865, .required = 0, .dk = WD_NONE},
+static const WebType t3867[]       = {{WT_DICT, 0, 410, NULL, 0, NULL}};
+static const WebType t3868[]       = {{WT_DICT, 0, 411, NULL, 0, NULL}};
+static const WebType t3869[]       = {{WT_SEQ, 0, 0, t3868, 1, NULL}};
+static const WebDictMember d3870[] = {
+    {.name = "browserBoundPubKeyCredParams", .t = t3247, .required = 0, .dk = WD_NONE},
+    {.name = "instrument", .t = t3867, .required = 0, .dk = WD_NONE},
     {.name = "isPayment", .t = t16, .required = 0, .dk = WD_NONE},
     {.name = "payeeName", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "payeeOrigin", .t = t144, .required = 0, .dk = WD_NONE},
-    {.name = "paymentEntitiesLogos", .t = t3867, .required = 0, .dk = WD_NONE},
+    {.name = "paymentEntitiesLogos", .t = t3869, .required = 0, .dk = WD_NONE},
     {.name = "rpId", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "topOrigin", .t = t144, .required = 0, .dk = WD_NONE},
-    {.name = "total", .t = t3804, .required = 0, .dk = WD_NONE}};
-static const WebType t3869[] = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 385, NULL, 0, NULL}};
-static const WebType t3870[] = {{WT_RECORD, 0, 0, t3869, 2, NULL}};
-static const WebDictMember d3871[] = {
-    {.name = "eval", .t = t3727, .required = 0, .dk = WD_NONE},
-    {.name = "evalByCredential", .t = t3870, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3872[] = {{.name = "data", .t = t63, .required = 1, .dk = WD_NONE},
-                                      {.name = "protocol", .t = t38, .required = 1, .dk = WD_NONE}};
+    {.name = "total", .t = t3806, .required = 0, .dk = WD_NONE}};
+static const WebType t3871[] = {{WT_STR, 0, 0, NULL, 0, NULL}, {WT_DICT, 0, 385, NULL, 0, NULL}};
+static const WebType t3872[] = {{WT_RECORD, 0, 0, t3871, 2, NULL}};
 static const WebDictMember d3873[] = {
+    {.name = "eval", .t = t3729, .required = 0, .dk = WD_NONE},
+    {.name = "evalByCredential", .t = t3872, .required = 0, .dk = WD_NONE}};
+static const WebDictMember d3874[] = {{.name = "data", .t = t63, .required = 1, .dk = WD_NONE},
+                                      {.name = "protocol", .t = t38, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3875[] = {
     {.name = "clientId", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "configURL", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "domainHint", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "fields", .t = t332, .required = 0, .dk = WD_NONE},
     {.name = "loginHint", .t = t38, .required = 0, .dk = WD_NONE},
     {.name = "params", .t = t12, .required = 0, .dk = WD_NONE}};
-static const WebType t3874[]       = {{WT_ENUM, 0, 206, NULL, 0, NULL}};
-static const WebDictMember d3875[] = {
+static const WebType t3876[]       = {{WT_ENUM, 0, 206, NULL, 0, NULL}};
+static const WebDictMember d3877[] = {
     {.name = "hasDynamicOffset", .t = t16, .required = 0, .dk = WD_FALSE},
     {.name = "minBindingSize", .t = t828, .required = 0, .dk = WD_NUM, .num = 0},
-    {.name = "type", .t = t3874, .required = 0, .dk = WD_STR, .str = "uniform"}};
-static const WebType t3876[]       = {{WT_ENUM, 0, 207, NULL, 0, NULL}};
-static const WebDictMember d3877[] = {
-    {.name = "type", .t = t3876, .required = 0, .dk = WD_STR, .str = "filtering"}};
-static const WebType t3878[]       = {{WT_ENUM, 0, 208, NULL, 0, NULL}};
+    {.name = "type", .t = t3876, .required = 0, .dk = WD_STR, .str = "uniform"}};
+static const WebType t3878[]       = {{WT_ENUM, 0, 207, NULL, 0, NULL}};
 static const WebDictMember d3879[] = {
-    {.name = "access", .t = t3878, .required = 0, .dk = WD_STR, .str = "write-only"},
-    {.name = "format", .t = t1951, .required = 1, .dk = WD_NONE},
-    {.name = "viewDimension", .t = t3396, .required = 0, .dk = WD_STR, .str = "2d"}};
-static const WebType t3880[]       = {{WT_ENUM, 0, 209, NULL, 0, NULL}};
+    {.name = "type", .t = t3878, .required = 0, .dk = WD_STR, .str = "filtering"}};
+static const WebType t3880[]       = {{WT_ENUM, 0, 208, NULL, 0, NULL}};
 static const WebDictMember d3881[] = {
+    {.name = "access", .t = t3880, .required = 0, .dk = WD_STR, .str = "write-only"},
+    {.name = "format", .t = t1951, .required = 1, .dk = WD_NONE},
+    {.name = "viewDimension", .t = t3398, .required = 0, .dk = WD_STR, .str = "2d"}};
+static const WebType t3882[]       = {{WT_ENUM, 0, 209, NULL, 0, NULL}};
+static const WebDictMember d3883[] = {
     {.name = "multisampled", .t = t16, .required = 0, .dk = WD_FALSE},
-    {.name = "sampleType", .t = t3880, .required = 0, .dk = WD_STR, .str = "float"},
-    {.name = "viewDimension", .t = t3396, .required = 0, .dk = WD_STR, .str = "2d"}};
-static const WebDictMember d3882[] = {
+    {.name = "sampleType", .t = t3882, .required = 0, .dk = WD_STR, .str = "float"},
+    {.name = "viewDimension", .t = t3398, .required = 0, .dk = WD_STR, .str = "2d"}};
+static const WebDictMember d3884[] = {
     {.name = "buffer", .t = t1069, .required = 1, .dk = WD_NONE},
     {.name = "offset", .t = t828, .required = 0, .dk = WD_NUM, .num = 0},
     {.name = "size", .t = t828, .required = 0, .dk = WD_NONE}};
-static const WebType t3883[]       = {{WT_ENUM, 0, 210, NULL, 0, NULL}};
-static const WebDictMember d3884[] = {
-    {.name = "compare", .t = t3400, .required = 0, .dk = WD_STR, .str = "always"},
-    {.name = "depthFailOp", .t = t3883, .required = 0, .dk = WD_STR, .str = "keep"},
-    {.name = "failOp", .t = t3883, .required = 0, .dk = WD_STR, .str = "keep"},
-    {.name = "passOp", .t = t3883, .required = 0, .dk = WD_STR, .str = "keep"}};
-static const WebType t3885[]       = {{WT_DICT, 0, 412, NULL, 0, NULL}};
+static const WebType t3885[]       = {{WT_ENUM, 0, 210, NULL, 0, NULL}};
 static const WebDictMember d3886[] = {
-    {.name = "blend", .t = t3885, .required = 0, .dk = WD_NONE},
+    {.name = "compare", .t = t3402, .required = 0, .dk = WD_STR, .str = "always"},
+    {.name = "depthFailOp", .t = t3885, .required = 0, .dk = WD_STR, .str = "keep"},
+    {.name = "failOp", .t = t3885, .required = 0, .dk = WD_STR, .str = "keep"},
+    {.name = "passOp", .t = t3885, .required = 0, .dk = WD_STR, .str = "keep"}};
+static const WebType t3887[]       = {{WT_DICT, 0, 412, NULL, 0, NULL}};
+static const WebDictMember d3888[] = {
+    {.name = "blend", .t = t3887, .required = 0, .dk = WD_NONE},
     {.name = "format", .t = t1951, .required = 1, .dk = WD_NONE},
     {.name = "writeMask", .t = t1958, .required = 0, .dk = WD_NUM, .num = 0xF}};
-static const WebType t3887[]       = {{WT_DICT, 0, 413, NULL, 0, NULL}};
-static const WebType t3888[]       = {{WT_SEQ, 0, 0, t3887, 1, NULL}};
-static const WebType t3889[]       = {{WT_ENUM, 0, 211, NULL, 0, NULL}};
-static const WebDictMember d3890[] = {
+static const WebType t3889[]       = {{WT_DICT, 0, 413, NULL, 0, NULL}};
+static const WebType t3890[]       = {{WT_SEQ, 0, 0, t3889, 1, NULL}};
+static const WebType t3891[]       = {{WT_ENUM, 0, 211, NULL, 0, NULL}};
+static const WebDictMember d3892[] = {
     {.name = "arrayStride", .t = t828, .required = 1, .dk = WD_NONE},
-    {.name = "attributes", .t = t3888, .required = 1, .dk = WD_NONE},
-    {.name = "stepMode", .t = t3889, .required = 0, .dk = WD_STR, .str = "vertex"}};
-static const WebDictMember d3891[] = {{.name = "currency", .t = t38, .required = 1, .dk = WD_NONE},
+    {.name = "attributes", .t = t3890, .required = 1, .dk = WD_NONE},
+    {.name = "stepMode", .t = t3891, .required = 0, .dk = WD_STR, .str = "vertex"}};
+static const WebDictMember d3893[] = {{.name = "currency", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "value", .t = t38, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3892[] = {{.name = "maxHeight", .t = t1, .required = 0, .dk = WD_NONE},
+static const WebDictMember d3894[] = {{.name = "maxHeight", .t = t1, .required = 0, .dk = WD_NONE},
                                       {.name = "maxWidth", .t = t1, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3893[] = {
+static const WebDictMember d3895[] = {
     {.name = "encryptionScheme", .t = t61, .required = 0, .dk = WD_NULL},
     {.name = "robustness", .t = t38, .required = 0, .dk = WD_STR, .str = ""}};
-static const WebDictMember d3894[] = {{.name = "enabled", .t = t16, .required = 1, .dk = WD_NONE}};
-static const WebType t3895[]       = {{WT_ENUM, 0, 212, NULL, 0, NULL}};
-static const WebDictMember d3896[] = {
+static const WebDictMember d3896[] = {{.name = "enabled", .t = t16, .required = 1, .dk = WD_NONE}};
+static const WebType t3897[]       = {{WT_ENUM, 0, 212, NULL, 0, NULL}};
+static const WebDictMember d3898[] = {
     {.name = "boundingBox", .t = t478, .required = 0, .dk = WD_NONE},
-    {.name = "centerPoint", .t = t3467, .required = 0, .dk = WD_NONE},
+    {.name = "centerPoint", .t = t3469, .required = 0, .dk = WD_NONE},
     {.name = "id", .t = t2, .required = 1, .dk = WD_NONE},
     {.name = "partOf", .t = t2, .required = 0, .dk = WD_NONE},
     {.name = "probability", .t = t90, .required = 1, .dk = WD_NONE},
-    {.name = "type", .t = t3895, .required = 1, .dk = WD_NONE}};
-static const WebDictMember d3897[] = {{.name = "first", .t = t38, .required = 1, .dk = WD_NONE},
+    {.name = "type", .t = t3897, .required = 1, .dk = WD_NONE}};
+static const WebDictMember d3899[] = {{.name = "first", .t = t38, .required = 1, .dk = WD_NONE},
                                       {.name = "second", .t = t38, .required = 0, .dk = WD_NONE}};
-static const WebDictMember d3898[] = {
+static const WebDictMember d3900[] = {
     {.name = "details", .t = t144, .required = 0, .dk = WD_NONE},
     {.name = "displayName", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "icon", .t = t144, .required = 1, .dk = WD_NONE},
     {.name = "iconMustBeShown", .t = t16, .required = 0, .dk = WD_TRUE}};
-static const WebDictMember d3899[] = {{.name = "label", .t = t144, .required = 1, .dk = WD_NONE},
+static const WebDictMember d3901[] = {{.name = "label", .t = t144, .required = 1, .dk = WD_NONE},
                                       {.name = "url", .t = t144, .required = 1, .dk = WD_NONE}};
-static const WebType t3900[]       = {{WT_DICT, 0, 414, NULL, 0, NULL}};
-static const WebDictMember d3901[] = {{.name = "alpha", .t = t3900, .required = 1, .dk = WD_NONE},
-                                      {.name = "color", .t = t3900, .required = 1, .dk = WD_NONE}};
-static const WebType t3902[]       = {{WT_ENUM, 0, 213, NULL, 0, NULL}};
-static const WebDictMember d3903[] = {
-    {.name = "format", .t = t3902, .required = 1, .dk = WD_NONE},
+static const WebType t3902[]       = {{WT_DICT, 0, 414, NULL, 0, NULL}};
+static const WebDictMember d3903[] = {{.name = "alpha", .t = t3902, .required = 1, .dk = WD_NONE},
+                                      {.name = "color", .t = t3902, .required = 1, .dk = WD_NONE}};
+static const WebType t3904[]       = {{WT_ENUM, 0, 213, NULL, 0, NULL}};
+static const WebDictMember d3905[] = {
+    {.name = "format", .t = t3904, .required = 1, .dk = WD_NONE},
     {.name = "offset", .t = t828, .required = 1, .dk = WD_NONE},
     {.name = "shaderLocation", .t = t1958, .required = 1, .dk = WD_NONE}};
-static const WebType t3904[]       = {{WT_ENUM, 0, 214, NULL, 0, NULL}};
-static const WebType t3905[]       = {{WT_ENUM, 0, 215, NULL, 0, NULL}};
-static const WebDictMember d3906[] = {
-    {.name = "dstFactor", .t = t3904, .required = 0, .dk = WD_STR, .str = "zero"},
-    {.name = "operation", .t = t3905, .required = 0, .dk = WD_STR, .str = "add"},
-    {.name = "srcFactor", .t = t3904, .required = 0, .dk = WD_STR, .str = "one"}};
+static const WebType t3906[]       = {{WT_ENUM, 0, 214, NULL, 0, NULL}};
+static const WebType t3907[]       = {{WT_ENUM, 0, 215, NULL, 0, NULL}};
+static const WebDictMember d3908[] = {
+    {.name = "dstFactor", .t = t3906, .required = 0, .dk = WD_STR, .str = "zero"},
+    {.name = "operation", .t = t3907, .required = 0, .dk = WD_STR, .str = "add"},
+    {.name = "srcFactor", .t = t3906, .required = 0, .dk = WD_STR, .str = "one"}};
 const WebIface web_ifaces[] = {
     {.name        = "ANGLE_instanced_arrays",
      .parent      = WI_NONE,
@@ -56292,7 +56322,7 @@ const WebIface web_ifaces[] = {
      .flags       = WIF_SECURE | WIF_WORKER | WIF_SERVICE,
      .members     = NULL,
      .nmembers    = 0,
-     .ops         = &wc_ReadableStream,
+     .ops         = &wc_WebTransportReceiveStream,
      .ctor        = NULL,
      .ctor_length = 0,
      .ctor_sigs   = NULL,
@@ -57409,11 +57439,11 @@ const WebIface web_ifaces[] = {
      .last        = 612,
      .flags       = WIF_SECURE | WIF_WORKER | WIF_SERVICE,
      .members     = m_WebTransport,
-     .nmembers    = 14,
+     .nmembers    = 15,
      .ops         = &wc_WebTransport,
      .ctor        = wi_WebTransport_ctor,
      .ctor_length = 1,
-     .ctor_sigs   = g3143,
+     .ctor_sigs   = g3145,
      .ctor_nsigs  = 1,
      .slot_base   = 0,
      .nslots      = 0},
@@ -57443,9 +57473,22 @@ const WebIface web_ifaces[] = {
      .ctor_nsigs  = 0,
      .slot_base   = 0,
      .nslots      = 0},
-    {.name        = "WorkerLocation",
+    {.name        = "WebTransportSendGroup",
      .parent      = WI_NONE,
      .last        = 615,
+     .flags       = WIF_SECURE | WIF_WORKER | WIF_SERVICE,
+     .members     = NULL,
+     .nmembers    = 0,
+     .ops         = &wc_WebTransportSendGroup,
+     .ctor        = NULL,
+     .ctor_length = 0,
+     .ctor_sigs   = NULL,
+     .ctor_nsigs  = 0,
+     .slot_base   = 0,
+     .nslots      = 0},
+    {.name        = "WorkerLocation",
+     .parent      = WI_NONE,
+     .last        = 616,
      .flags       = WIF_NOT_WINDOW | WIF_WORKER | WIF_SERVICE,
      .members     = m_WorkerLocation,
      .nmembers    = 10,
@@ -57458,7 +57501,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "WorkerNavigator",
      .parent      = WI_NONE,
-     .last        = 616,
+     .last        = 617,
      .flags       = WIF_NOT_WINDOW | WIF_WORKER | WIF_SERVICE,
      .members     = m_WorkerNavigator,
      .nmembers    = 21,
@@ -57471,7 +57514,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "Worklet",
      .parent      = WI_NONE,
-     .last        = 618,
+     .last        = 619,
      .flags       = WIF_SECURE,
      .members     = m_Worklet,
      .nmembers    = 1,
@@ -57484,7 +57527,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "AudioWorklet",
      .parent      = WI_Worklet,
-     .last        = 618,
+     .last        = 619,
      .flags       = WIF_SECURE,
      .members     = m_AudioWorklet,
      .nmembers    = 1,
@@ -57497,7 +57540,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "WorkletGlobalScope",
      .parent      = WI_NONE,
-     .last        = 620,
+     .last        = 621,
      .flags       = WIF_SECURE | WIF_NOT_WINDOW | WIF_WORKLET,
      .members     = NULL,
      .nmembers    = 0,
@@ -57510,7 +57553,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "AudioWorkletGlobalScope",
      .parent      = WI_WorkletGlobalScope,
-     .last        = 620,
+     .last        = 621,
      .flags       = WIF_GLOBAL | WIF_NOT_WINDOW | WIF_WORKLET,
      .members     = m_AudioWorkletGlobalScope,
      .nmembers    = 6,
@@ -57523,24 +57566,24 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "WritableStream",
      .parent      = WI_NONE,
-     .last        = 622,
+     .last        = 623,
      .flags       = WIF_WORKER | WIF_SERVICE | WIF_WORKLET,
      .members     = m_WritableStream,
      .nmembers    = 4,
      .ops         = &wc_WritableStream,
      .ctor        = wi_WritableStream_ctor,
      .ctor_length = 0,
-     .ctor_sigs   = g3160,
+     .ctor_sigs   = g3162,
      .ctor_nsigs  = 1,
      .slot_base   = 0,
      .nslots      = 0},
     {.name        = "WebTransportSendStream",
      .parent      = WI_WritableStream,
-     .last        = 622,
+     .last        = 623,
      .flags       = WIF_SECURE | WIF_WORKER | WIF_SERVICE,
-     .members     = NULL,
-     .nmembers    = 0,
-     .ops         = &wc_WritableStream,
+     .members     = m_WebTransportSendStream,
+     .nmembers    = 2,
+     .ops         = &wc_WebTransportSendStream,
      .ctor        = NULL,
      .ctor_length = 0,
      .ctor_sigs   = NULL,
@@ -57549,7 +57592,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "WritableStreamDefaultController",
      .parent      = WI_NONE,
-     .last        = 623,
+     .last        = 624,
      .flags       = WIF_WORKER | WIF_SERVICE | WIF_WORKLET,
      .members     = m_WritableStreamDefaultController,
      .nmembers    = 2,
@@ -57562,20 +57605,20 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "WritableStreamDefaultWriter",
      .parent      = WI_NONE,
-     .last        = 624,
+     .last        = 625,
      .flags       = WIF_WORKER | WIF_SERVICE | WIF_WORKLET,
      .members     = m_WritableStreamDefaultWriter,
      .nmembers    = 7,
      .ops         = &wc_WritableStreamDefaultWriter,
      .ctor        = wi_WritableStreamDefaultWriter_ctor,
      .ctor_length = 1,
-     .ctor_sigs   = g3164,
+     .ctor_sigs   = g3166,
      .ctor_nsigs  = 1,
      .slot_base   = 0,
      .nslots      = 0},
     {.name        = "XMLSerializer",
      .parent      = WI_NONE,
-     .last        = 625,
+     .last        = 626,
      .flags       = 0,
      .members     = m_XMLSerializer,
      .nmembers    = 1,
@@ -57588,7 +57631,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "XPathEvaluator",
      .parent      = WI_NONE,
-     .last        = 626,
+     .last        = 627,
      .flags       = 0,
      .members     = m_XPathEvaluator,
      .nmembers    = 3,
@@ -57601,7 +57644,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "XPathExpression",
      .parent      = WI_NONE,
-     .last        = 627,
+     .last        = 628,
      .flags       = 0,
      .members     = m_XPathExpression,
      .nmembers    = 1,
@@ -57614,7 +57657,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "XPathResult",
      .parent      = WI_NONE,
-     .last        = 628,
+     .last        = 629,
      .flags       = 0,
      .members     = m_XPathResult,
      .nmembers    = 19,
@@ -57627,7 +57670,7 @@ const WebIface web_ifaces[] = {
      .nslots      = 0},
     {.name        = "console",
      .parent      = WI_NONE,
-     .last        = 629,
+     .last        = 630,
      .flags       = WIF_NAMESPACE | WIF_WORKER | WIF_SERVICE | WIF_WORKLET,
      .members     = m_console,
      .nmembers    = 22,
@@ -58227,6 +58270,7 @@ const WebName web_names[] = {
     {"WebTransportDatagramDuplexStream", WI_WebTransportDatagramDuplexStream, WN_IFACE, -1},
     {"WebTransportError", WI_WebTransportError, WN_IFACE, -1},
     {"WebTransportReceiveStream", WI_WebTransportReceiveStream, WN_IFACE, -1},
+    {"WebTransportSendGroup", WI_WebTransportSendGroup, WN_IFACE, -1},
     {"WebTransportSendStream", WI_WebTransportSendStream, WN_IFACE, -1},
     {"WheelEvent", WI_WheelEvent, WN_IFACE, -1},
     {"Window", WI_Window, WN_IFACE, -1},
@@ -58250,425 +58294,425 @@ const WebName web_names[] = {
     {"XPathResult", WI_XPathResult, WN_IFACE, -1},
     {"console", WI_console, WN_IFACE, -1},
     {"webkitURL", WI_URL, WN_IFACE, -1}};
-const int web_nnames             = 611;
+const int web_nnames             = 612;
 const WebFactory web_factories[] = {{wi_HTMLImageElement_factory, g1489, 0},
                                     {wi_HTMLAudioElement_factory, g1521, 0},
                                     {wi_HTMLOptionElement_factory, g1530, 0}};
-const WebDict web_dicts[]        = {{"AesCbcParams", d3180, 2},
-                                    {"AesCtrParams", d3182, 3},
-                                    {"AesDerivedKeyParams", d3184, 2},
-                                    {"AesGcmParams", d3185, 4},
-                                    {"AesKeyGenParams", d3184, 2},
-                                    {"Algorithm", d3186, 1},
-                                    {"EcKeyGenParams", d3187, 2},
-                                    {"EcKeyImportParams", d3187, 2},
-                                    {"EcdhKeyDeriveParams", d3188, 2},
-                                    {"EcdsaParams", d3189, 2},
-                                    {"HkdfParams", d3190, 4},
-                                    {"HmacImportParams", d3191, 3},
-                                    {"HmacKeyGenParams", d3191, 3},
-                                    {"IDBGetAllOptions", d3192, 3},
-                                    {"JsonWebKey", d3195, 20},
-                                    {"Pbkdf2Params", d3196, 4},
-                                    {"RsaHashedImportParams", d3189, 2},
-                                    {"RsaHashedKeyGenParams", d3197, 4},
-                                    {"RsaOaepParams", d3198, 2},
-                                    {"RsaPssParams", d3199, 2},
-                                    {"StaticRangeInit", d3200, 4},
-                                    {"EffectTiming", d3205, 9},
-                                    {"ComputedEffectTiming", d3207, 15},
-                                    {"OptionalEffectTiming", d3210, 9},
-                                    {"KeyframeEffectOptions", d3211, 12},
-                                    {"DocumentTimelineOptions", d3212, 1},
-                                    {"ScrollTimelineOptions", d3213, 2},
-                                    {"ViewTimelineOptions", d3216, 3},
-                                    {"AudioBufferOptions", d3217, 3},
-                                    {"BlobPropertyBag", d3219, 2},
-                                    {"FilePropertyBag", d3220, 3},
-                                    {"QueuingStrategyInit", d3221, 1},
-                                    {"PropertyDefinition", d3222, 4},
-                                    {"CSSContainerCondition", d3223, 2},
-                                    {"CacheQueryOptions", d3224, 3},
-                                    {"MultiCacheQueryOptions", d3225, 4},
-                                    {"DOMMatrix2DInit", d3226, 12},
-                                    {"CanvasRenderingContext2DSettings", d3229, 6},
-                                    {"ImageDataSettings", d3230, 2},
-                                    {"DOMPointInit", d3231, 4},
-                                    {"StructuredSerializeOptions", d3232, 1},
-                                    {"ClientQueryOptions", d3233, 2},
-                                    {"AuthenticationExtensionsClientOutputs", d3239, 11},
-                                    {"PublicKeyCredentialCreationOptionsJSON", d3248, 11},
-                                    {"PublicKeyCredentialCreationOptions", d3253, 11},
-                                    {"PublicKeyCredentialRequestOptionsJSON", d3254, 7},
-                                    {"PublicKeyCredentialRequestOptions", d3255, 7},
-                                    {"UnknownCredentialOptions", d3256, 2},
-                                    {"AllAcceptedCredentialsOptions", d3257, 3},
-                                    {"CurrentUserDetailsOptions", d3258, 4},
-                                    {"CredentialRequestOptions", d3264, 9},
-                                    {"CredentialCreationOptions", d3269, 6},
-                                    {"ElementDefinitionOptions", d3270, 1},
-                                    {"GPUPipelineErrorInit", d3271, 1},
-                                    {"QuotaExceededErrorOptions", d3272, 2},
-                                    {"RTCErrorInit", d3273, 6},
-                                    {"WebTransportErrorOptions", d3275, 2},
-                                    {"DOMMatrixInit", d3276, 23},
-                                    {"DOMRectInit", d3277, 4},
-                                    {"DOMQuadInit", d3278, 4},
-                                    {"ValidityStateFlags", d3279, 10},
-                                    {"EventInit", d3280, 3},
-                                    {"AnimationEventInit", d3281, 7},
-                                    {"AnimationPlaybackEventInit", d3282, 5},
-                                    {"AudioProcessingEventInit", d3283, 6},
-                                    {"BlobEventInit", d3284, 5},
-                                    {"ClipboardEventInit", d3285, 4},
-                                    {"CloseEventInit", d3286, 6},
-                                    {"CommandEventInit", d3287, 5},
-                                    {"CookieListItem", d3288, 2},
-                                    {"CookieChangeEventInit", d3289, 5},
-                                    {"CustomEventInit", d3290, 4},
-                                    {"ErrorEventInit", d3291, 8},
-                                    {"ExtendableEventInit", d3280, 3},
-                                    {"ExtendableMessageEventInit", d3292, 8},
-                                    {"FetchEventInit", d3293, 9},
-                                    {"RouterRule", d3297, 2},
-                                    {"NotificationEventInit", d3298, 5},
-                                    {"PushEventInit", d3301, 5},
-                                    {"SyncEventInit", d3302, 5},
-                                    {"FontFaceSetLoadEventInit", d3303, 4},
-                                    {"FormDataEventInit", d3304, 4},
-                                    {"GPUUncapturedErrorEventInit", d3305, 4},
-                                    {"GamepadEventInit", d3306, 4},
-                                    {"HashChangeEventInit", d3307, 5},
-                                    {"IDBVersionChangeEventInit", d3308, 5},
-                                    {"MediaQueryListEventInit", d3309, 5},
-                                    {"MediaStreamTrackEventInit", d3310, 4},
-                                    {"MessageEventInit", d3311, 8},
-                                    {"NavigationInterceptOptions", d3315, 4},
-                                    {"NavigateEventInit", d3316, 14},
-                                    {"NavigationCurrentEntryChangeEventInit", d3317, 5},
-                                    {"OfflineAudioCompletionEventInit", d3318, 4},
-                                    {"PageRevealEventInit", d3319, 4},
-                                    {"PageSwapEventInit", d3320, 5},
-                                    {"PageTransitionEventInit", d3321, 4},
-                                    {"PictureInPictureEventInit", d3322, 4},
-                                    {"PopStateEventInit", d3323, 5},
-                                    {"ProgressEventInit", d3324, 6},
-                                    {"PromiseRejectionEventInit", d3325, 5},
-                                    {"RTCDTMFToneChangeEventInit", d3326, 4},
-                                    {"RTCDataChannelEventInit", d3327, 4},
-                                    {"RTCErrorEventInit", d3328, 4},
-                                    {"RTCPeerConnectionIceErrorEventInit", d3329, 8},
-                                    {"RTCPeerConnectionIceEventInit", d3330, 5},
-                                    {"RTCTrackEventInit", d3331, 7},
-                                    {"SecurityPolicyViolationEventInit", d3332, 15},
-                                    {"StorageEventInit", d3333, 8},
-                                    {"SubmitEventInit", d3334, 4},
-                                    {"ToggleEventInit", d3335, 6},
-                                    {"TrackEventInit", d3336, 4},
-                                    {"TransitionEventInit", d3337, 7},
-                                    {"UIEventInit", d3338, 7},
-                                    {"CompositionEventInit", d3339, 8},
-                                    {"FocusEventInit", d3340, 8},
-                                    {"InputEventInit", d3341, 12},
-                                    {"KeyboardEventInit", d3342, 28},
-                                    {"MouseEventInit", d3343, 30},
-                                    {"DragEventInit", d3344, 31},
-                                    {"PointerEventInit", d3345, 45},
-                                    {"WheelEventInit", d3346, 35},
-                                    {"TouchEventInit", d3349, 24},
-                                    {"WebGLContextEventInit", d3350, 4},
-                                    {"AddEventListenerOptions", d3351, 4},
-                                    {"EventListenerOptions", d3352, 1},
-                                    {"ObservableEventListenerOptions", d3353, 2},
-                                    {"TimelineRangeOffset", d3354, 2},
-                                    {"AnalyserOptions", d3355, 7},
-                                    {"AudioBufferSourceOptions", d3356, 6},
-                                    {"ConstantSourceOptions", d3357, 1},
-                                    {"OscillatorOptions", d3358, 7},
-                                    {"AudioWorkletNodeOptions", d3361, 8},
-                                    {"BiquadFilterOptions", d3362, 8},
-                                    {"ChannelMergerOptions", d3363, 4},
-                                    {"ChannelSplitterOptions", d3364, 4},
-                                    {"ConvolverOptions", d3365, 5},
-                                    {"DelayOptions", d3366, 5},
-                                    {"DynamicsCompressorOptions", d3369, 9},
-                                    {"GainOptions", d3370, 4},
-                                    {"IIRFilterOptions", d3371, 5},
-                                    {"MediaElementAudioSourceOptions", d3372, 1},
-                                    {"AudioNodeOptions", d3373, 3},
-                                    {"MediaStreamAudioSourceOptions", d3374, 1},
-                                    {"MediaStreamTrackAudioSourceOptions", d3375, 1},
-                                    {"PannerOptions", d3376, 17},
-                                    {"StereoPannerOptions", d3377, 4},
-                                    {"WaveShaperOptions", d3378, 5},
-                                    {"PeriodicWaveConstraints", d3379, 1},
-                                    {"AudioTimestamp", d3380, 2},
-                                    {"AudioSinkOptions", d3381, 1},
-                                    {"AudioContextOptions", d3386, 4},
-                                    {"OfflineAudioContextOptions", d3387, 4},
-                                    {"ClipboardUnsanitizedFormats", d3388, 1},
-                                    {"CookieStoreGetOptions", d3389, 2},
-                                    {"CookieInit", d3392, 8},
-                                    {"CookieStoreDeleteOptions", d3393, 4},
-                                    {"EventSourceInit", d3394, 1},
-                                    {"GPUBufferDescriptor", d3395, 4},
-                                    {"GPUTextureDescriptor", d3398, 9},
-                                    {"GPUSamplerDescriptor", d3403, 11},
-                                    {"GPUBindGroupLayoutDescriptor", d3406, 2},
-                                    {"GPUPipelineLayoutDescriptor", d3409, 3},
-                                    {"GPUBindGroupDescriptor", d3412, 3},
-                                    {"GPUShaderModuleDescriptor", d3415, 3},
-                                    {"GPUComputePipelineDescriptor", d3419, 3},
-                                    {"GPURenderPipelineDescriptor", d3425, 7},
-                                    {"GPUCommandEncoderDescriptor", d3426, 1},
-                                    {"GPURenderBundleEncoderDescriptor", d3429, 6},
-                                    {"GPUQuerySetDescriptor", d3430, 3},
-                                    {"IDBTransactionOptions", d3431, 1},
-                                    {"IDBObjectStoreParameters", d3433, 2},
-                                    {"MediaTrackSupportedConstraints", d3434, 46},
-                                    {"MediaStreamConstraints", d3437, 5},
-                                    {"DisplayMediaStreamOptions", d3445, 10},
-                                    {"MediaRecorderOptions", d3446, 7},
-                                    {"MediaTrackCapabilities", d3454, 43},
-                                    {"MediaTrackConstraints", d3472, 45},
-                                    {"MediaTrackSettings", d3474, 47},
-                                    {"NavigationUpdateCurrentEntryOptions", d3475, 1},
-                                    {"NavigationNavigateOptions", d3477, 3},
-                                    {"NavigationResult", d3478, 2},
-                                    {"NavigationReloadOptions", d3479, 2},
-                                    {"NavigationOptions", d3480, 1},
-                                    {"GetRootNodeOptions", d3481, 1},
-                                    {"SetHTMLOptions", d3484, 1},
-                                    {"SetHTMLUnsafeOptions", d3485, 2},
-                                    {"ElementCreationOptions", d3486, 2},
-                                    {"ImportNodeOptions", d3487, 2},
-                                    {"ParseHTMLUnsafeOptions", d3488, 1},
-                                    {"StartViewTransitionOptions", d3491, 3},
-                                    {"CaretPositionFromPointOptions", d3492, 1},
-                                    {"GetHTMLOptions", d3493, 2},
-                                    {"ShadowRootInit", d3494, 6},
-                                    {"CheckVisibilityOptions", d3495, 5},
-                                    {"ScrollIntoViewOptions", d3499, 4},
-                                    {"ScrollToOptions", d3500, 3},
-                                    {"FullscreenOptions", d3504, 3},
-                                    {"PointerLockOptions", d3505, 1},
-                                    {"KeyframeAnimationOptions", d3506, 17},
-                                    {"GetAnimationsOptions", d3507, 2},
-                                    {"ShowPopoverOptions", d3508, 1},
-                                    {"TogglePopoverOptions", d3509, 2},
-                                    {"FocusOptions", d3510, 2},
-                                    {"AssignedNodesOptions", d3511, 1},
-                                    {"SVGBoundingBoxOptions", d3512, 4},
-                                    {"NotificationAction", d3513, 4},
-                                    {"NotificationOptions", d3514, 14},
-                                    {"ImageEncodeOptions", d3515, 2},
-                                    {"PaymentMethodData", d3516, 2},
-                                    {"PaymentDetailsInit", d3523, 5},
-                                    {"PaymentOptions", d3525, 6},
-                                    {"PerformanceMarkOptions", d3526, 2},
-                                    {"PerformanceMeasureOptions", d3528, 4},
-                                    {"RTCOfferOptions", d3529, 3},
+const WebDict web_dicts[]        = {{"AesCbcParams", d3182, 2},
+                                    {"AesCtrParams", d3184, 3},
+                                    {"AesDerivedKeyParams", d3186, 2},
+                                    {"AesGcmParams", d3187, 4},
+                                    {"AesKeyGenParams", d3186, 2},
+                                    {"Algorithm", d3188, 1},
+                                    {"EcKeyGenParams", d3189, 2},
+                                    {"EcKeyImportParams", d3189, 2},
+                                    {"EcdhKeyDeriveParams", d3190, 2},
+                                    {"EcdsaParams", d3191, 2},
+                                    {"HkdfParams", d3192, 4},
+                                    {"HmacImportParams", d3193, 3},
+                                    {"HmacKeyGenParams", d3193, 3},
+                                    {"IDBGetAllOptions", d3194, 3},
+                                    {"JsonWebKey", d3197, 20},
+                                    {"Pbkdf2Params", d3198, 4},
+                                    {"RsaHashedImportParams", d3191, 2},
+                                    {"RsaHashedKeyGenParams", d3199, 4},
+                                    {"RsaOaepParams", d3200, 2},
+                                    {"RsaPssParams", d3201, 2},
+                                    {"StaticRangeInit", d3202, 4},
+                                    {"EffectTiming", d3207, 9},
+                                    {"ComputedEffectTiming", d3209, 15},
+                                    {"OptionalEffectTiming", d3212, 9},
+                                    {"KeyframeEffectOptions", d3213, 12},
+                                    {"DocumentTimelineOptions", d3214, 1},
+                                    {"ScrollTimelineOptions", d3215, 2},
+                                    {"ViewTimelineOptions", d3218, 3},
+                                    {"AudioBufferOptions", d3219, 3},
+                                    {"BlobPropertyBag", d3221, 2},
+                                    {"FilePropertyBag", d3222, 3},
+                                    {"QueuingStrategyInit", d3223, 1},
+                                    {"PropertyDefinition", d3224, 4},
+                                    {"CSSContainerCondition", d3225, 2},
+                                    {"CacheQueryOptions", d3226, 3},
+                                    {"MultiCacheQueryOptions", d3227, 4},
+                                    {"DOMMatrix2DInit", d3228, 12},
+                                    {"CanvasRenderingContext2DSettings", d3231, 6},
+                                    {"ImageDataSettings", d3232, 2},
+                                    {"DOMPointInit", d3233, 4},
+                                    {"StructuredSerializeOptions", d3234, 1},
+                                    {"ClientQueryOptions", d3235, 2},
+                                    {"AuthenticationExtensionsClientOutputs", d3241, 11},
+                                    {"PublicKeyCredentialCreationOptionsJSON", d3250, 11},
+                                    {"PublicKeyCredentialCreationOptions", d3255, 11},
+                                    {"PublicKeyCredentialRequestOptionsJSON", d3256, 7},
+                                    {"PublicKeyCredentialRequestOptions", d3257, 7},
+                                    {"UnknownCredentialOptions", d3258, 2},
+                                    {"AllAcceptedCredentialsOptions", d3259, 3},
+                                    {"CurrentUserDetailsOptions", d3260, 4},
+                                    {"CredentialRequestOptions", d3266, 9},
+                                    {"CredentialCreationOptions", d3271, 6},
+                                    {"ElementDefinitionOptions", d3272, 1},
+                                    {"GPUPipelineErrorInit", d3273, 1},
+                                    {"QuotaExceededErrorOptions", d3274, 2},
+                                    {"RTCErrorInit", d3275, 6},
+                                    {"WebTransportErrorOptions", d3277, 2},
+                                    {"DOMMatrixInit", d3278, 23},
+                                    {"DOMRectInit", d3279, 4},
+                                    {"DOMQuadInit", d3280, 4},
+                                    {"ValidityStateFlags", d3281, 10},
+                                    {"EventInit", d3282, 3},
+                                    {"AnimationEventInit", d3283, 7},
+                                    {"AnimationPlaybackEventInit", d3284, 5},
+                                    {"AudioProcessingEventInit", d3285, 6},
+                                    {"BlobEventInit", d3286, 5},
+                                    {"ClipboardEventInit", d3287, 4},
+                                    {"CloseEventInit", d3288, 6},
+                                    {"CommandEventInit", d3289, 5},
+                                    {"CookieListItem", d3290, 2},
+                                    {"CookieChangeEventInit", d3291, 5},
+                                    {"CustomEventInit", d3292, 4},
+                                    {"ErrorEventInit", d3293, 8},
+                                    {"ExtendableEventInit", d3282, 3},
+                                    {"ExtendableMessageEventInit", d3294, 8},
+                                    {"FetchEventInit", d3295, 9},
+                                    {"RouterRule", d3299, 2},
+                                    {"NotificationEventInit", d3300, 5},
+                                    {"PushEventInit", d3303, 5},
+                                    {"SyncEventInit", d3304, 5},
+                                    {"FontFaceSetLoadEventInit", d3305, 4},
+                                    {"FormDataEventInit", d3306, 4},
+                                    {"GPUUncapturedErrorEventInit", d3307, 4},
+                                    {"GamepadEventInit", d3308, 4},
+                                    {"HashChangeEventInit", d3309, 5},
+                                    {"IDBVersionChangeEventInit", d3310, 5},
+                                    {"MediaQueryListEventInit", d3311, 5},
+                                    {"MediaStreamTrackEventInit", d3312, 4},
+                                    {"MessageEventInit", d3313, 8},
+                                    {"NavigationInterceptOptions", d3317, 4},
+                                    {"NavigateEventInit", d3318, 14},
+                                    {"NavigationCurrentEntryChangeEventInit", d3319, 5},
+                                    {"OfflineAudioCompletionEventInit", d3320, 4},
+                                    {"PageRevealEventInit", d3321, 4},
+                                    {"PageSwapEventInit", d3322, 5},
+                                    {"PageTransitionEventInit", d3323, 4},
+                                    {"PictureInPictureEventInit", d3324, 4},
+                                    {"PopStateEventInit", d3325, 5},
+                                    {"ProgressEventInit", d3326, 6},
+                                    {"PromiseRejectionEventInit", d3327, 5},
+                                    {"RTCDTMFToneChangeEventInit", d3328, 4},
+                                    {"RTCDataChannelEventInit", d3329, 4},
+                                    {"RTCErrorEventInit", d3330, 4},
+                                    {"RTCPeerConnectionIceErrorEventInit", d3331, 8},
+                                    {"RTCPeerConnectionIceEventInit", d3332, 5},
+                                    {"RTCTrackEventInit", d3333, 7},
+                                    {"SecurityPolicyViolationEventInit", d3334, 15},
+                                    {"StorageEventInit", d3335, 8},
+                                    {"SubmitEventInit", d3336, 4},
+                                    {"ToggleEventInit", d3337, 6},
+                                    {"TrackEventInit", d3338, 4},
+                                    {"TransitionEventInit", d3339, 7},
+                                    {"UIEventInit", d3340, 7},
+                                    {"CompositionEventInit", d3341, 8},
+                                    {"FocusEventInit", d3342, 8},
+                                    {"InputEventInit", d3343, 12},
+                                    {"KeyboardEventInit", d3344, 28},
+                                    {"MouseEventInit", d3345, 30},
+                                    {"DragEventInit", d3346, 31},
+                                    {"PointerEventInit", d3347, 45},
+                                    {"WheelEventInit", d3348, 35},
+                                    {"TouchEventInit", d3351, 24},
+                                    {"WebGLContextEventInit", d3352, 4},
+                                    {"AddEventListenerOptions", d3353, 4},
+                                    {"EventListenerOptions", d3354, 1},
+                                    {"ObservableEventListenerOptions", d3355, 2},
+                                    {"TimelineRangeOffset", d3356, 2},
+                                    {"AnalyserOptions", d3357, 7},
+                                    {"AudioBufferSourceOptions", d3358, 6},
+                                    {"ConstantSourceOptions", d3359, 1},
+                                    {"OscillatorOptions", d3360, 7},
+                                    {"AudioWorkletNodeOptions", d3363, 8},
+                                    {"BiquadFilterOptions", d3364, 8},
+                                    {"ChannelMergerOptions", d3365, 4},
+                                    {"ChannelSplitterOptions", d3366, 4},
+                                    {"ConvolverOptions", d3367, 5},
+                                    {"DelayOptions", d3368, 5},
+                                    {"DynamicsCompressorOptions", d3371, 9},
+                                    {"GainOptions", d3372, 4},
+                                    {"IIRFilterOptions", d3373, 5},
+                                    {"MediaElementAudioSourceOptions", d3374, 1},
+                                    {"AudioNodeOptions", d3375, 3},
+                                    {"MediaStreamAudioSourceOptions", d3376, 1},
+                                    {"MediaStreamTrackAudioSourceOptions", d3377, 1},
+                                    {"PannerOptions", d3378, 17},
+                                    {"StereoPannerOptions", d3379, 4},
+                                    {"WaveShaperOptions", d3380, 5},
+                                    {"PeriodicWaveConstraints", d3381, 1},
+                                    {"AudioTimestamp", d3382, 2},
+                                    {"AudioSinkOptions", d3383, 1},
+                                    {"AudioContextOptions", d3388, 4},
+                                    {"OfflineAudioContextOptions", d3389, 4},
+                                    {"ClipboardUnsanitizedFormats", d3390, 1},
+                                    {"CookieStoreGetOptions", d3391, 2},
+                                    {"CookieInit", d3394, 8},
+                                    {"CookieStoreDeleteOptions", d3395, 4},
+                                    {"EventSourceInit", d3396, 1},
+                                    {"GPUBufferDescriptor", d3397, 4},
+                                    {"GPUTextureDescriptor", d3400, 9},
+                                    {"GPUSamplerDescriptor", d3405, 11},
+                                    {"GPUBindGroupLayoutDescriptor", d3408, 2},
+                                    {"GPUPipelineLayoutDescriptor", d3411, 3},
+                                    {"GPUBindGroupDescriptor", d3414, 3},
+                                    {"GPUShaderModuleDescriptor", d3417, 3},
+                                    {"GPUComputePipelineDescriptor", d3421, 3},
+                                    {"GPURenderPipelineDescriptor", d3427, 7},
+                                    {"GPUCommandEncoderDescriptor", d3428, 1},
+                                    {"GPURenderBundleEncoderDescriptor", d3431, 6},
+                                    {"GPUQuerySetDescriptor", d3432, 3},
+                                    {"IDBTransactionOptions", d3433, 1},
+                                    {"IDBObjectStoreParameters", d3435, 2},
+                                    {"MediaTrackSupportedConstraints", d3436, 46},
+                                    {"MediaStreamConstraints", d3439, 5},
+                                    {"DisplayMediaStreamOptions", d3447, 10},
+                                    {"MediaRecorderOptions", d3448, 7},
+                                    {"MediaTrackCapabilities", d3456, 43},
+                                    {"MediaTrackConstraints", d3474, 45},
+                                    {"MediaTrackSettings", d3476, 47},
+                                    {"NavigationUpdateCurrentEntryOptions", d3477, 1},
+                                    {"NavigationNavigateOptions", d3479, 3},
+                                    {"NavigationResult", d3480, 2},
+                                    {"NavigationReloadOptions", d3481, 2},
+                                    {"NavigationOptions", d3482, 1},
+                                    {"GetRootNodeOptions", d3483, 1},
+                                    {"SetHTMLOptions", d3486, 1},
+                                    {"SetHTMLUnsafeOptions", d3487, 2},
+                                    {"ElementCreationOptions", d3488, 2},
+                                    {"ImportNodeOptions", d3489, 2},
+                                    {"ParseHTMLUnsafeOptions", d3490, 1},
+                                    {"StartViewTransitionOptions", d3493, 3},
+                                    {"CaretPositionFromPointOptions", d3494, 1},
+                                    {"GetHTMLOptions", d3495, 2},
+                                    {"ShadowRootInit", d3496, 6},
+                                    {"CheckVisibilityOptions", d3497, 5},
+                                    {"ScrollIntoViewOptions", d3501, 4},
+                                    {"ScrollToOptions", d3502, 3},
+                                    {"FullscreenOptions", d3506, 3},
+                                    {"PointerLockOptions", d3507, 1},
+                                    {"KeyframeAnimationOptions", d3508, 17},
+                                    {"GetAnimationsOptions", d3509, 2},
+                                    {"ShowPopoverOptions", d3510, 1},
+                                    {"TogglePopoverOptions", d3511, 2},
+                                    {"FocusOptions", d3512, 2},
+                                    {"AssignedNodesOptions", d3513, 1},
+                                    {"SVGBoundingBoxOptions", d3514, 4},
+                                    {"NotificationAction", d3515, 4},
+                                    {"NotificationOptions", d3516, 14},
+                                    {"ImageEncodeOptions", d3517, 2},
+                                    {"PaymentMethodData", d3518, 2},
+                                    {"PaymentDetailsInit", d3525, 5},
+                                    {"PaymentOptions", d3527, 6},
+                                    {"PerformanceMarkOptions", d3528, 2},
+                                    {"PerformanceMeasureOptions", d3530, 4},
+                                    {"RTCOfferOptions", d3531, 3},
                                     {"RTCAnswerOptions", NULL, 0},
-                                    {"RTCLocalSessionDescriptionInit", d3530, 2},
-                                    {"RTCSessionDescriptionInit", d3531, 2},
-                                    {"RTCIceCandidateInit", d3532, 4},
-                                    {"RTCConfiguration", d3542, 10},
-                                    {"RTCRtpTransceiverInit", d3545, 3},
-                                    {"RTCDataChannelInit", d3546, 7},
-                                    {"RegistrationOptions", d3548, 3},
-                                    {"GetNotificationOptions", d3549, 1},
-                                    {"SharedWorkerOptions", d3551, 5},
-                                    {"WindowPostMessageOptions", d3552, 2},
-                                    {"IdleRequestOptions", d3553, 1},
-                                    {"ImageBitmapOptions", d3558, 6},
-                                    {"RequestInit", d3562, 17},
-                                    {"WorkerOptions", d3563, 3},
-                                    {"FontFaceDescriptors", d3564, 11},
-                                    {"GPURequestAdapterOptions", d3566, 4},
-                                    {"GPUDeviceDescriptor", d3573, 4},
-                                    {"GPUCanvasConfiguration", d3576, 7},
-                                    {"GPURenderPassDescriptor", d3581, 6},
-                                    {"GPUComputePassDescriptor", d3583, 2},
-                                    {"GPUTexelCopyBufferInfo", d3584, 4},
-                                    {"GPUTexelCopyTextureInfo", d3588, 4},
-                                    {"GPUExtent3DDict", d3589, 3},
-                                    {"GPUCommandBufferDescriptor", d3426, 1},
-                                    {"GPUTexelCopyBufferLayout", d3590, 3},
-                                    {"GPUCopyExternalImageSourceInfo", d3595, 3},
-                                    {"GPUCopyExternalImageDestInfo", d3596, 6},
-                                    {"GPURenderBundleDescriptor", d3426, 1},
-                                    {"GPUColorDict", d3597, 4},
-                                    {"GPUTextureViewDescriptor", d3598, 10},
-                                    {"GamepadTouch", d3600, 4},
-                                    {"GamepadEffectParameters", d3601, 6},
-                                    {"PositionOptions", d3603, 3},
-                                    {"IDBIndexParameters", d3604, 2},
-                                    {"IntersectionObserverInit", d3607, 6},
-                                    {"IntersectionObserverEntryInit", d3609, 8},
-                                    {"LockOptions", d3610, 4},
-                                    {"MediaDecodingConfiguration", d3615, 4},
-                                    {"MediaEncodingConfiguration", d3617, 3},
-                                    {"MediaMetadataInit", d3622, 5},
-                                    {"MediaPositionState", d3623, 3},
-                                    {"MutationObserverInit", d3624, 7},
-                                    {"MediaKeySystemConfiguration", d3628, 7},
-                                    {"NavigatorUABrandVersion", d3629, 2},
-                                    {"UALowEntropyJSON", d3630, 3},
-                                    {"SubscriptionObserver", d3632, 3},
-                                    {"SubscribeOptions", d3633, 1},
-                                    {"ObservableInspector", d3635, 5},
-                                    {"PerformanceObserverInit", d3636, 4},
-                                    {"PeriodicWaveOptions", d3637, 3},
-                                    {"PushSubscriptionOptionsInit", d3640, 2},
-                                    {"PushSubscriptionJSON", d3642, 3},
-                                    {"RTCDtlsFingerprint", d3643, 2},
-                                    {"RTCLocalIceCandidateInit", d3644, 6},
-                                    {"RTCRtpCapabilities", d3647, 2},
-                                    {"RTCRtpReceiveParameters", d3653, 3},
-                                    {"RTCRtpContributingSource", d3654, 6},
-                                    {"RTCRtpSynchronizationSource", d3654, 6},
-                                    {"RTCRtpSendParameters", d3656, 6},
-                                    {"RTCSetParameterOptions", d3659, 1},
-                                    {"RTCRtpCodec", d3660, 4},
-                                    {"ReadableStreamGetReaderOptions", d3662, 1},
-                                    {"ReadableWritablePair", d3663, 2},
-                                    {"StreamPipeOptions", d3664, 4},
-                                    {"QueuingStrategy", d3666, 2},
-                                    {"ReadableStreamBYOBReaderReadOptions", d3667, 1},
-                                    {"Report", d3669, 3},
-                                    {"ReportingObserverOptions", d3670, 2},
-                                    {"ResizeObserverOptions", d3672, 1},
-                                    {"ResponseInit", d3673, 3},
-                                    {"SanitizerConfig", d3678, 10},
-                                    {"SanitizerElementNamespaceWithAttributes", d3679, 4},
-                                    {"SanitizerElementNamespace", d3680, 2},
-                                    {"SanitizerProcessingInstruction", d3681, 1},
-                                    {"SanitizerAttributeNamespace", d3682, 2},
-                                    {"GetComposedRangesOptions", d3492, 1},
-                                    {"CSSStyleSheetInit", d3685, 3},
-                                    {"TextDecodeOptions", d3686, 1},
-                                    {"TextDecoderOptions", d3687, 2},
-                                    {"TextEncoderEncodeIntoResult", d3688, 2},
-                                    {"TouchInit", d3689, 15},
-                                    {"TrustedTypePolicyOptions", d3694, 4},
-                                    {"URLPatternInit", d3695, 9},
-                                    {"URLPatternResult", d3698, 9},
-                                    {"URLPatternOptions", d3699, 1},
-                                    {"VideoFrameInit", d3702, 9},
-                                    {"VideoFrameBufferInit", d3708, 14},
-                                    {"WebGLContextAttributes", d3710, 10},
-                                    {"WebTransportCloseInfo", d3711, 2},
-                                    {"WebTransportSendStreamOptions", d3712, 3},
-                                    {"WebTransportOptions", d3716, 9},
-                                    {"WebTransportSendOptions", d3717, 2},
-                                    {"WorkletOptions", d3718, 1},
-                                    {"RsaOtherPrimesInfo", d3719, 3},
-                                    {"CanvasToneMapping", d3721, 1},
-                                    {"CredentialPropertiesOutput", d3722, 1},
-                                    {"HMACGetSecretOutput", d3723, 2},
-                                    {"AuthenticationExtensionsLargeBlobOutputs", d3724, 3},
-                                    {"AuthenticationExtensionsPaymentOutputs", d3726, 1},
-                                    {"AuthenticationExtensionsPRFOutputs", d3728, 2},
-                                    {"AuthenticatorSelectionCriteria", d3729, 4},
-                                    {"PublicKeyCredentialDescriptorJSON", d3730, 3},
-                                    {"AuthenticationExtensionsClientInputsJSON", d3733, 6},
-                                    {"PublicKeyCredentialParameters", d3734, 2},
-                                    {"PublicKeyCredentialRpEntity", d3735, 2},
-                                    {"PublicKeyCredentialUserEntityJSON", d3736, 3},
-                                    {"PublicKeyCredentialDescriptor", d3737, 3},
-                                    {"AuthenticationExtensionsClientInputs", d3742, 15},
-                                    {"PublicKeyCredentialUserEntity", d3743, 3},
-                                    {"DigitalCredentialRequestOptions", d3746, 1},
-                                    {"FederatedCredentialRequestOptions", d3747, 2},
-                                    {"IdentityCredentialRequestOptions", d3752, 3},
-                                    {"OTPCredentialRequestOptions", d3755, 1},
-                                    {"DigitalCredentialCreationOptions", d3758, 1},
-                                    {"FederatedCredentialInit", d3759, 6},
-                                    {"PasswordCredentialData", d3760, 5},
-                                    {"RouterCondition", d3765, 7},
-                                    {"RouterSourceDict", d3766, 1},
-                                    {"GPUBindGroupLayoutEntry", d3772, 7},
-                                    {"GPUBindGroupEntry", d3775, 2},
-                                    {"GPUShaderModuleCompilationHint", d3776, 2},
-                                    {"GPUProgrammableStage", d3779, 3},
-                                    {"GPUDepthStencilState", d3781, 10},
-                                    {"GPUFragmentState", d3784, 4},
-                                    {"GPUMultisampleState", d3785, 3},
-                                    {"GPUPrimitiveState", d3789, 5},
-                                    {"GPUVertexState", d3792, 4},
-                                    {"DoubleRange", d3793, 2},
-                                    {"MediaSettingsRange", d3794, 3},
-                                    {"ULongRange", d3795, 2},
-                                    {"ConstrainDoubleRange", d3796, 4},
-                                    {"ConstrainBooleanParameters", d3797, 2},
-                                    {"ConstrainULongRange", d3798, 4},
-                                    {"ConstrainDOMStringParameters", d3799, 2},
-                                    {"ConstrainBooleanOrDOMStringParameters", d3800, 2},
-                                    {"Point2D", d3801, 2},
-                                    {"ConstrainPoint2DParameters", d3802, 2},
-                                    {"MediaTrackConstraintSet", d3803, 44},
-                                    {"PaymentItem", d3805, 3},
-                                    {"PaymentDetailsModifier", d3806, 4},
-                                    {"PaymentShippingOption", d3807, 4},
-                                    {"RTCIceServer", d3810, 3},
-                                    {"RTCRtpEncodingParameters", d3812, 12},
-                                    {"PrivateToken", d3816, 4},
-                                    {"GPUQueueDescriptor", d3426, 1},
-                                    {"GPURenderPassColorAttachment", d3821, 6},
-                                    {"GPURenderPassDepthStencilAttachment", d3822, 9},
-                                    {"GPURenderPassTimestampWrites", d3823, 3},
-                                    {"GPUComputePassTimestampWrites", d3823, 3},
-                                    {"GPUOrigin3DDict", d3824, 3},
-                                    {"GPUOrigin2DDict", d3825, 2},
-                                    {"AudioConfiguration", d3826, 5},
-                                    {"VideoConfiguration", d3830, 11},
-                                    {"MediaCapabilitiesKeySystemConfiguration", d3832, 7},
-                                    {"MediaImage", d3833, 3},
-                                    {"ChapterInformationInit", d3834, 3},
-                                    {"MediaKeySystemMediaCapability", d3835, 3},
-                                    {"PushSubscriptionKeys", d3836, 2},
-                                    {"RTCRtpHeaderExtensionCapability", d3837, 2},
-                                    {"RTCRtpCodecParameters", d3838, 5},
-                                    {"RTCRtpHeaderExtensionParameters", d3839, 3},
-                                    {"RTCRtcpParameters", d3840, 2},
-                                    {"RTCEncodingOptions", d3841, 1},
+                                    {"RTCLocalSessionDescriptionInit", d3532, 2},
+                                    {"RTCSessionDescriptionInit", d3533, 2},
+                                    {"RTCIceCandidateInit", d3534, 4},
+                                    {"RTCConfiguration", d3544, 10},
+                                    {"RTCRtpTransceiverInit", d3547, 3},
+                                    {"RTCDataChannelInit", d3548, 7},
+                                    {"RegistrationOptions", d3550, 3},
+                                    {"GetNotificationOptions", d3551, 1},
+                                    {"SharedWorkerOptions", d3553, 5},
+                                    {"WindowPostMessageOptions", d3554, 2},
+                                    {"IdleRequestOptions", d3555, 1},
+                                    {"ImageBitmapOptions", d3560, 6},
+                                    {"RequestInit", d3564, 17},
+                                    {"WorkerOptions", d3565, 3},
+                                    {"FontFaceDescriptors", d3566, 11},
+                                    {"GPURequestAdapterOptions", d3568, 4},
+                                    {"GPUDeviceDescriptor", d3575, 4},
+                                    {"GPUCanvasConfiguration", d3578, 7},
+                                    {"GPURenderPassDescriptor", d3583, 6},
+                                    {"GPUComputePassDescriptor", d3585, 2},
+                                    {"GPUTexelCopyBufferInfo", d3586, 4},
+                                    {"GPUTexelCopyTextureInfo", d3590, 4},
+                                    {"GPUExtent3DDict", d3591, 3},
+                                    {"GPUCommandBufferDescriptor", d3428, 1},
+                                    {"GPUTexelCopyBufferLayout", d3592, 3},
+                                    {"GPUCopyExternalImageSourceInfo", d3597, 3},
+                                    {"GPUCopyExternalImageDestInfo", d3598, 6},
+                                    {"GPURenderBundleDescriptor", d3428, 1},
+                                    {"GPUColorDict", d3599, 4},
+                                    {"GPUTextureViewDescriptor", d3600, 10},
+                                    {"GamepadTouch", d3602, 4},
+                                    {"GamepadEffectParameters", d3603, 6},
+                                    {"PositionOptions", d3605, 3},
+                                    {"IDBIndexParameters", d3606, 2},
+                                    {"IntersectionObserverInit", d3609, 6},
+                                    {"IntersectionObserverEntryInit", d3611, 8},
+                                    {"LockOptions", d3612, 4},
+                                    {"MediaDecodingConfiguration", d3617, 4},
+                                    {"MediaEncodingConfiguration", d3619, 3},
+                                    {"MediaMetadataInit", d3624, 5},
+                                    {"MediaPositionState", d3625, 3},
+                                    {"MutationObserverInit", d3626, 7},
+                                    {"MediaKeySystemConfiguration", d3630, 7},
+                                    {"NavigatorUABrandVersion", d3631, 2},
+                                    {"UALowEntropyJSON", d3632, 3},
+                                    {"SubscriptionObserver", d3634, 3},
+                                    {"SubscribeOptions", d3635, 1},
+                                    {"ObservableInspector", d3637, 5},
+                                    {"PerformanceObserverInit", d3638, 4},
+                                    {"PeriodicWaveOptions", d3639, 3},
+                                    {"PushSubscriptionOptionsInit", d3642, 2},
+                                    {"PushSubscriptionJSON", d3644, 3},
+                                    {"RTCDtlsFingerprint", d3645, 2},
+                                    {"RTCLocalIceCandidateInit", d3646, 6},
+                                    {"RTCRtpCapabilities", d3649, 2},
+                                    {"RTCRtpReceiveParameters", d3655, 3},
+                                    {"RTCRtpContributingSource", d3656, 6},
+                                    {"RTCRtpSynchronizationSource", d3656, 6},
+                                    {"RTCRtpSendParameters", d3658, 6},
+                                    {"RTCSetParameterOptions", d3661, 1},
+                                    {"RTCRtpCodec", d3662, 4},
+                                    {"ReadableStreamGetReaderOptions", d3664, 1},
+                                    {"ReadableWritablePair", d3665, 2},
+                                    {"StreamPipeOptions", d3666, 4},
+                                    {"QueuingStrategy", d3668, 2},
+                                    {"ReadableStreamBYOBReaderReadOptions", d3669, 1},
+                                    {"Report", d3671, 3},
+                                    {"ReportingObserverOptions", d3672, 2},
+                                    {"ResizeObserverOptions", d3674, 1},
+                                    {"ResponseInit", d3675, 3},
+                                    {"SanitizerConfig", d3680, 10},
+                                    {"SanitizerElementNamespaceWithAttributes", d3681, 4},
+                                    {"SanitizerElementNamespace", d3682, 2},
+                                    {"SanitizerProcessingInstruction", d3683, 1},
+                                    {"SanitizerAttributeNamespace", d3684, 2},
+                                    {"GetComposedRangesOptions", d3494, 1},
+                                    {"CSSStyleSheetInit", d3687, 3},
+                                    {"TextDecodeOptions", d3688, 1},
+                                    {"TextDecoderOptions", d3689, 2},
+                                    {"TextEncoderEncodeIntoResult", d3690, 2},
+                                    {"TouchInit", d3691, 15},
+                                    {"TrustedTypePolicyOptions", d3696, 4},
+                                    {"URLPatternInit", d3697, 9},
+                                    {"URLPatternResult", d3700, 9},
+                                    {"URLPatternOptions", d3701, 1},
+                                    {"VideoFrameInit", d3704, 9},
+                                    {"VideoFrameBufferInit", d3710, 14},
+                                    {"WebGLContextAttributes", d3712, 10},
+                                    {"WebTransportCloseInfo", d3713, 2},
+                                    {"WebTransportSendStreamOptions", d3714, 3},
+                                    {"WebTransportOptions", d3718, 9},
+                                    {"WebTransportSendOptions", d3719, 2},
+                                    {"WorkletOptions", d3720, 1},
+                                    {"RsaOtherPrimesInfo", d3721, 3},
+                                    {"CanvasToneMapping", d3723, 1},
+                                    {"CredentialPropertiesOutput", d3724, 1},
+                                    {"HMACGetSecretOutput", d3725, 2},
+                                    {"AuthenticationExtensionsLargeBlobOutputs", d3726, 3},
+                                    {"AuthenticationExtensionsPaymentOutputs", d3728, 1},
+                                    {"AuthenticationExtensionsPRFOutputs", d3730, 2},
+                                    {"AuthenticatorSelectionCriteria", d3731, 4},
+                                    {"PublicKeyCredentialDescriptorJSON", d3732, 3},
+                                    {"AuthenticationExtensionsClientInputsJSON", d3735, 6},
+                                    {"PublicKeyCredentialParameters", d3736, 2},
+                                    {"PublicKeyCredentialRpEntity", d3737, 2},
+                                    {"PublicKeyCredentialUserEntityJSON", d3738, 3},
+                                    {"PublicKeyCredentialDescriptor", d3739, 3},
+                                    {"AuthenticationExtensionsClientInputs", d3744, 15},
+                                    {"PublicKeyCredentialUserEntity", d3745, 3},
+                                    {"DigitalCredentialRequestOptions", d3748, 1},
+                                    {"FederatedCredentialRequestOptions", d3749, 2},
+                                    {"IdentityCredentialRequestOptions", d3754, 3},
+                                    {"OTPCredentialRequestOptions", d3757, 1},
+                                    {"DigitalCredentialCreationOptions", d3760, 1},
+                                    {"FederatedCredentialInit", d3761, 6},
+                                    {"PasswordCredentialData", d3762, 5},
+                                    {"RouterCondition", d3767, 7},
+                                    {"RouterSourceDict", d3768, 1},
+                                    {"GPUBindGroupLayoutEntry", d3774, 7},
+                                    {"GPUBindGroupEntry", d3777, 2},
+                                    {"GPUShaderModuleCompilationHint", d3778, 2},
+                                    {"GPUProgrammableStage", d3781, 3},
+                                    {"GPUDepthStencilState", d3783, 10},
+                                    {"GPUFragmentState", d3786, 4},
+                                    {"GPUMultisampleState", d3787, 3},
+                                    {"GPUPrimitiveState", d3791, 5},
+                                    {"GPUVertexState", d3794, 4},
+                                    {"DoubleRange", d3795, 2},
+                                    {"MediaSettingsRange", d3796, 3},
+                                    {"ULongRange", d3797, 2},
+                                    {"ConstrainDoubleRange", d3798, 4},
+                                    {"ConstrainBooleanParameters", d3799, 2},
+                                    {"ConstrainULongRange", d3800, 4},
+                                    {"ConstrainDOMStringParameters", d3801, 2},
+                                    {"ConstrainBooleanOrDOMStringParameters", d3802, 2},
+                                    {"Point2D", d3803, 2},
+                                    {"ConstrainPoint2DParameters", d3804, 2},
+                                    {"MediaTrackConstraintSet", d3805, 44},
+                                    {"PaymentItem", d3807, 3},
+                                    {"PaymentDetailsModifier", d3808, 4},
+                                    {"PaymentShippingOption", d3809, 4},
+                                    {"RTCIceServer", d3812, 3},
+                                    {"RTCRtpEncodingParameters", d3814, 12},
+                                    {"PrivateToken", d3818, 4},
+                                    {"GPUQueueDescriptor", d3428, 1},
+                                    {"GPURenderPassColorAttachment", d3823, 6},
+                                    {"GPURenderPassDepthStencilAttachment", d3824, 9},
+                                    {"GPURenderPassTimestampWrites", d3825, 3},
+                                    {"GPUComputePassTimestampWrites", d3825, 3},
+                                    {"GPUOrigin3DDict", d3826, 3},
+                                    {"GPUOrigin2DDict", d3827, 2},
+                                    {"AudioConfiguration", d3828, 5},
+                                    {"VideoConfiguration", d3832, 11},
+                                    {"MediaCapabilitiesKeySystemConfiguration", d3834, 7},
+                                    {"MediaImage", d3835, 3},
+                                    {"ChapterInformationInit", d3836, 3},
+                                    {"MediaKeySystemMediaCapability", d3837, 3},
+                                    {"PushSubscriptionKeys", d3838, 2},
+                                    {"RTCRtpHeaderExtensionCapability", d3839, 2},
+                                    {"RTCRtpCodecParameters", d3840, 5},
+                                    {"RTCRtpHeaderExtensionParameters", d3841, 3},
+                                    {"RTCRtcpParameters", d3842, 2},
+                                    {"RTCEncodingOptions", d3843, 1},
                                     {"ReportBody", NULL, 0},
-                                    {"URLPatternComponentResult", d3845, 2},
-                                    {"VideoFrameMetadata", d3849, 3},
-                                    {"VideoColorSpaceInit", d3853, 4},
-                                    {"PlaneLayout", d3854, 2},
-                                    {"WebTransportHash", d3855, 2},
-                                    {"BrowserBoundSignature", d3856, 1},
-                                    {"AuthenticationExtensionsPRFValues", d3857, 2},
-                                    {"AuthenticationExtensionsLargeBlobInputsJSON", d3858, 3},
-                                    {"AuthenticationExtensionsPRFInputsJSON", d3862, 2},
-                                    {"HMACGetSecretInput", d3863, 2},
-                                    {"AuthenticationExtensionsLargeBlobInputs", d3864, 3},
-                                    {"AuthenticationExtensionsPaymentInputs", d3868, 9},
-                                    {"AuthenticationExtensionsPRFInputs", d3871, 2},
-                                    {"DigitalCredentialGetRequest", d3872, 2},
-                                    {"IdentityProviderRequestOptions", d3873, 6},
-                                    {"DigitalCredentialCreateRequest", d3872, 2},
-                                    {"GPUBufferBindingLayout", d3875, 3},
+                                    {"URLPatternComponentResult", d3847, 2},
+                                    {"VideoFrameMetadata", d3851, 3},
+                                    {"VideoColorSpaceInit", d3855, 4},
+                                    {"PlaneLayout", d3856, 2},
+                                    {"WebTransportHash", d3857, 2},
+                                    {"BrowserBoundSignature", d3858, 1},
+                                    {"AuthenticationExtensionsPRFValues", d3859, 2},
+                                    {"AuthenticationExtensionsLargeBlobInputsJSON", d3860, 3},
+                                    {"AuthenticationExtensionsPRFInputsJSON", d3864, 2},
+                                    {"HMACGetSecretInput", d3865, 2},
+                                    {"AuthenticationExtensionsLargeBlobInputs", d3866, 3},
+                                    {"AuthenticationExtensionsPaymentInputs", d3870, 9},
+                                    {"AuthenticationExtensionsPRFInputs", d3873, 2},
+                                    {"DigitalCredentialGetRequest", d3874, 2},
+                                    {"IdentityProviderRequestOptions", d3875, 6},
+                                    {"DigitalCredentialCreateRequest", d3874, 2},
+                                    {"GPUBufferBindingLayout", d3877, 3},
                                     {"GPUExternalTextureBindingLayout", NULL, 0},
-                                    {"GPUSamplerBindingLayout", d3877, 1},
-                                    {"GPUStorageTextureBindingLayout", d3879, 3},
-                                    {"GPUTextureBindingLayout", d3881, 3},
-                                    {"GPUBufferBinding", d3882, 3},
-                                    {"GPUStencilFaceState", d3884, 4},
-                                    {"GPUColorTargetState", d3886, 3},
-                                    {"GPUVertexBufferLayout", d3890, 3},
-                                    {"PaymentCurrencyAmount", d3891, 2},
-                                    {"RTCResolutionRestriction", d3892, 2},
-                                    {"KeySystemTrackConfiguration", d3893, 2},
-                                    {"BackgroundBlur", d3894, 1},
-                                    {"Segment", d3896, 6},
-                                    {"AuthenticationExtensionsPRFValuesJSON", d3897, 2},
-                                    {"PaymentCredentialInstrument", d3898, 4},
-                                    {"PaymentEntityLogo", d3899, 2},
-                                    {"GPUBlendState", d3901, 2},
-                                    {"GPUVertexAttribute", d3903, 3},
-                                    {"GPUBlendComponent", d3906, 3}};
+                                    {"GPUSamplerBindingLayout", d3879, 1},
+                                    {"GPUStorageTextureBindingLayout", d3881, 3},
+                                    {"GPUTextureBindingLayout", d3883, 3},
+                                    {"GPUBufferBinding", d3884, 3},
+                                    {"GPUStencilFaceState", d3886, 4},
+                                    {"GPUColorTargetState", d3888, 3},
+                                    {"GPUVertexBufferLayout", d3892, 3},
+                                    {"PaymentCurrencyAmount", d3893, 2},
+                                    {"RTCResolutionRestriction", d3894, 2},
+                                    {"KeySystemTrackConfiguration", d3895, 2},
+                                    {"BackgroundBlur", d3896, 1},
+                                    {"Segment", d3898, 6},
+                                    {"AuthenticationExtensionsPRFValuesJSON", d3899, 2},
+                                    {"PaymentCredentialInstrument", d3900, 4},
+                                    {"PaymentEntityLogo", d3901, 2},
+                                    {"GPUBlendState", d3903, 2},
+                                    {"GPUVertexAttribute", d3905, 3},
+                                    {"GPUBlendComponent", d3908, 3}};
 const WebEnum web_enums[]        = {
     {"CompositeOperation", (const char* const[]){"replace", "add", "accumulate"}, 3},
     {"IterationCompositeOperation", (const char* const[]){"replace", "accumulate"}, 2},

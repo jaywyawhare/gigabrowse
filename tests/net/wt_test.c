@@ -15,7 +15,7 @@ typedef struct Session {
     WsConn* w;
     bool opened, ready, closed, failed, clean, drained, got_close, holds;
     int code;
-    u64 room, close_code, written, token_id[8];
+    u64 room, close_code, written, written_of[8], token_id[8];
     char reason[64];
     Seen s[KEPT];
     int nstreams;
@@ -118,6 +118,7 @@ static void on_message(void* ud, Str data, bool binary) {
         break;
     case WT_WRITTEN:
         g->written += m.n;
+        g->written_of[m.id / 4 % 8] += m.n;
         break;
     case WT_DATAGRAM:
         buf_puts(&g->datagrams, m.data);
@@ -396,6 +397,32 @@ static void test_reset_stop(Net* n, WtSrv* v) {
 }
 
 /**
+ * Of two streams of one send group the one with the higher order goes first, although it was filled
+ * later.
+ * @param n (Net*)
+ * @param v (WtSrv*)
+ * @return (void)
+ */
+static void test_order(Net* n, WtSrv* v) {
+    enum { SIZE = 3 << 20 };
+
+    Session* g  = session(n, v, "/echo");
+    const u64 a = open_stream(g, 1, false), b = open_stream(g, 2, false);
+    const u32 group = 0;
+    Buf piece       = {0};
+    for (int i = 0; i < SIZE; i++)
+        buf_putc(&piece, 'x');
+    say(g, WT_ORDER, b, 7, str_n((const char*)&group, sizeof group));
+    say(g, WT_DATA, a, 0, buf_str(&piece));
+    say(g, WT_DATA, b, 0, buf_str(&piece));
+    UNTIL(g, g->written_of[b / 4] == SIZE);
+    CHECK(g->written_of[a / 4] < SIZE / 2);
+    UNTIL(g, g->written_of[a / 4] == SIZE);
+    buf_free(&piece);
+    drop(g);
+}
+
+/**
  * The client closes, the server closes, and it asks to close soon.
  * @param n (Net*)
  * @param v (WtSrv*)
@@ -500,6 +527,7 @@ int main(void) {
     test_from_server(n, &v);
     test_backpressure(n, &v);
     test_datagrams(n, &v);
+    test_order(n, &v);
     test_reset_stop(n, &v);
     wts_stop(&v);
     wts_start(&v, &c);

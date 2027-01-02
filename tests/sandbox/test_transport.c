@@ -87,6 +87,23 @@ static char g_pin[200];
     "  const late = await t.getStats().catch(e => e.name);\n"                                      \
     "  return [s.bytesSent > 5000, s.bytesReceived > 5000, s.packetsSent > 4, s.smoothedRtt > 0, " \
     "s.bytesAcknowledged > 0, s.datagrams.lostOutgoing >= 0, late].join(); },\n"                   \
+    "async ordered() {\n"                                                                          \
+    "  const t = make('/echo'); await t.ready; const g = t.createSendGroup();\n"                   \
+    "  const b = await t.createBidirectionalStream({sendOrder: 5, sendGroup: g}), w = "            \
+    "b.writable;\n"                                                                                \
+    "  const was = [w.sendOrder, w.sendGroup === g]; w.sendOrder = -3; w.sendGroup = null;\n"      \
+    "  const other = make('/echo'); await other.ready; let no;\n"                                  \
+    "  try { w.sendGroup = other.createSendGroup(); } catch (e) { no = e.name; }\n"                \
+    "  await send(w, 'in order'); const got = await all(b.readable);\n"                            \
+    "  return [...was, w.sendOrder, w.sendGroup, no, got].join(); },\n"                            \
+    "async moved() {\n"                                                                            \
+    "  const t = make('/echo'); await t.ready; const b = await t.createBidirectionalStream();\n"   \
+    "  const c = new MessageChannel(), got = new Promise(r => c.port2.onmessage = e => "           \
+    "r(e.data));\n"                                                                                \
+    "  c.port1.postMessage([b.writable, b.readable], [b.writable, b.readable]);\n"                 \
+    "  const [w, r] = await got; await send(w, 'moved');\n"                                        \
+    "  return [w instanceof WebTransportSendStream, r instanceof WebTransportReceiveStream, "      \
+    "await all(r), w.sendOrder].join(); },\n"                                                      \
     "async closed() {\n"                                                                           \
     "  const t = make('/close'); const i = await t.closed; return [i.closeCode, "                  \
     "i.reason].join(); "                                                                           \
@@ -223,6 +240,8 @@ static void run(bool far, bool get_only) {
         page_step(p, 2);
     CHECK(atomic_load(&g_server.close_code) == 3);
     says(p, "closed", "7,bye");
+    says(p, "ordered", "5,true,-3,,InvalidStateError,in order");
+    says(p, "moved", "true,true,moved,0");
     says(p, "counted", "true,true,true,true,true,true,InvalidStateError");
     says(p, "pinned", "by hash,WebTransportError,session,");
     says(p, "asked", ",two,here,false,SyntaxError,SyntaxError,SyntaxError");

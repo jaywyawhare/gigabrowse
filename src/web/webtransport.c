@@ -34,6 +34,7 @@ typedef struct Transport {
     Buf offered, protocol;
     VEC(Stream*) streams;
     u64 tokens, dropped;
+    u32 groups;
     VEC(Waiting) stats;
 } Transport;
 
@@ -42,9 +43,17 @@ struct Stream {
     Transport* t;
     JSValue tv, readable, writable, made;
     u64 id, token, given, told, written, sent;
+    i64 order;
+    JSValue group;
     bool opened, bidi, rx_over, tx_over;
     VEC(Waiting) writes;
 };
+
+typedef struct SendGroup {
+    WebObj o;
+    JSValue tv;
+    u32 id;
+} SendGroup;
 
 typedef struct Datagrams {
     WebObj o;
@@ -68,6 +77,7 @@ static void stream_trace(JSTracer* t, void* p) {
     js_trace(t, s->readable);
     js_trace(t, s->writable);
     js_trace(t, s->made);
+    js_trace(t, s->group);
     for (size_t i = 0; i < s->writes.n; i++)
         js_trace(t, s->writes.p[i].promise);
 }
@@ -141,10 +151,21 @@ static void datagrams_trace(JSTracer* t, void* p) {
     js_trace(t, d->writable);
 }
 
+/**
+ * Mark the session of a WebTransportSendGroup.
+ * @param t (JSTracer*)
+ * @param p (void*)
+ * @return (void)
+ */
+static void group_trace(JSTracer* t, void* p) { js_trace(t, ((SendGroup*)p)->tv); }
+
+WEB_CLASS(WebTransportSendGroup, .trace = group_trace);
+WEB_CLASS(WebTransportSendStream, .trace = web_ws_trace, .finalize = web_ws_free,
+          .transfer = web_writable_transfer);
+WEB_CLASS(WebTransportReceiveStream, .trace = web_rs_trace, .transfer = web_readable_transfer);
 WEB_CLASS(WebTransport, .trace = transport_trace, .finalize = transport_done);
 WEB_CLASS(WebTransportBidirectionalStream, .trace = both_trace);
 WEB_CLASS(WebTransportDatagramDuplexStream, .trace = datagrams_trace);
-WEB_EXPOSE(WebTransportSendStream, WebTransportReceiveStream)
 
 #define TRANSPORT ((Transport*)w->self)
 
@@ -356,7 +377,7 @@ static Stream* stream_new(Web* w, Transport* t, bool bidi) {
     s->tv       = SELF(t);
     s->bidi     = bidi;
     s->token    = ++t->tokens;
-    s->readable = s->writable = s->made = JS_UNDEFINED;
+    s->readable = s->writable = s->made = s->group = JS_UNDEFINED;
     vec_push(&t->streams, s);
     return s;
 }
@@ -372,13 +393,14 @@ static Stream* stream_new(Web* w, Transport* t, bool bidi) {
 static JSValue stream_faces(Web* w, Stream* s, bool reads, bool writes) {
     JSValue sv = s->s.self;
     if (reads) {
-        s->readable = web_readable(w, stream_pull, stream_cancel, sv, READ_WINDOW, true);
-        js_set_proto(w->cx, s->readable, web_proto(w, WI_WebTransportReceiveStream));
+        s->readable = web_readable_of(w, WI_WebTransportReceiveStream, stream_pull, stream_cancel,
+                                      sv, READ_WINDOW, true);
     } else
         s->rx_over = true;
     if (writes) {
-        s->writable = web_writable(w, stream_write, stream_close, stream_abort, sv);
-        js_set_proto(w->cx, s->writable, web_proto(w, WI_WebTransportSendStream));
+        s->writable = web_writable_of(w, WI_WebTransportSendStream, stream_write, stream_close,
+                                      stream_abort, sv);
+        ws_of(s->writable)->of = sv;
     } else
         s->tx_over = true;
     if (!reads)
@@ -463,6 +485,34 @@ static void ask_stream(Transport* t, const Stream* s) {
 }
 
 /**
+ * Tell the network in which order a stream is to be sent.
+ * @param s (const Stream*) opened
+ * @return (void)
+ */
+static void tell_order(const Stream* s) {
+    const SendGroup* g = web_unwrap(s->group, WI_WebTransportSendGroup);
+    const u32 group    = g ? g->id : 0;
+    tell(s->t, WT_ORDER, s->id, (u64)s->order, str_n((const char*)&group, sizeof group));
+}
+
+/**
+ * Take the send group of an option or attribute, which has to be one of the same session.
+ * @param w (WCall*)
+ * @param s (Stream*)
+ * @param v (JSValue) null or a WebTransportSendGroup
+ * @return (bool) false: threw
+ */
+static bool join_group(WCall* w, Stream* s, JSValue v) {
+    const SendGroup* g = web_unwrap(v, WI_WebTransportSendGroup);
+    if (g && web_unwrap(g->tv, WI_WebTransport) != s->t) {
+        web_fail(w, "InvalidStateError", "The send group is of another session.");
+        return false;
+    }
+    s->group = g ? v : JS_UNDEFINED;
+    return true;
+}
+
+/**
  * The connection has opened a stream that was asked for.
  * @param w (Web*)
  * @param t (Transport*)
@@ -477,6 +527,8 @@ static void stream_opened(Web* w, Transport* t, u64 token, u64 id) {
             continue;
         s->opened = true;
         s->id     = id;
+        if (s->order || !js_is_undefined(s->group))
+            tell_order(s);
         js_resolve(w->cx, s->made, stream_faces(w, s, s->bidi, true));
         return;
     }
@@ -1036,7 +1088,14 @@ static JSValue create(WCall* w, bool bidi) {
     Transport* t = TRANSPORT;
     if (t->state == T_OVER)
         return web_fail(w, "InvalidStateError", "The session is closed.");
-    Stream* s    = stream_new(w->w, t, bidi);
+    const WVal* d = w->a[0].dict;
+    Stream* s     = stream_new(w->w, t, bidi);
+    s->order      = d[WD_WebTransportSendStreamOptions_sendOrder].l;
+    if (d[WD_WebTransportSendStreamOptions_sendGroup].has &&
+        !join_group(w, s, d[WD_WebTransportSendStreamOptions_sendGroup].v)) {
+        vec_pop(&t->streams);
+        return JS_EXCEPTION;
+    }
     JSValue made = js_promise_new(w->cx);
     s->made      = made;
     ask_stream(t, s);
@@ -1064,3 +1123,52 @@ WEB_OP(WebTransportDatagramDuplexStream, createWritable) {
 WEB_GET(WebTransportBidirectionalStream, readable) { return ((Both*)w->self)->readable; }
 
 WEB_GET(WebTransportBidirectionalStream, writable) { return ((Both*)w->self)->writable; }
+
+WEB_OP(WebTransport, createSendGroup) {
+    Transport* t = TRANSPORT;
+    if (t->state == T_OVER)
+        return web_fail(w, "InvalidStateError", "The session is closed.");
+    SendGroup* g = web_obj_new(w->w, WI_WebTransportSendGroup, sizeof *g);
+    g->tv        = SELF(t);
+    g->id        = ++t->groups;
+    return g->o.self;
+}
+
+/**
+ * Return what a send stream writes to; NULL for one that was transferred here.
+ * @param w (WCall*)
+ * @return (Stream*)
+ */
+static Stream* sender(WCall* w) {
+    const WS* x = w->self;
+    return x->of ? OP(x->of) : NULL;
+}
+
+WEB_GET(WebTransportSendStream, sendOrder) {
+    const Stream* s = sender(w);
+    return js_number(s ? (f64)s->order : 0);
+}
+
+WEB_SET(WebTransportSendStream, sendOrder) {
+    Stream* s = sender(w);
+    if (s) {
+        s->order = w->a[0].l;
+        tell_order(s);
+    }
+    return JS_UNDEFINED;
+}
+
+WEB_GET(WebTransportSendStream, sendGroup) {
+    const Stream* s = sender(w);
+    return s && !js_is_undefined(s->group) ? s->group : JS_NULL;
+}
+
+WEB_SET(WebTransportSendStream, sendGroup) {
+    Stream* s = sender(w);
+    if (!s)
+        return JS_UNDEFINED;
+    if (!join_group(w, s, w->a[0].v))
+        return JS_EXCEPTION;
+    tell_order(s);
+    return JS_UNDEFINED;
+}

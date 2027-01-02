@@ -619,6 +619,7 @@ enum {
     WI_WebTransport,
     WI_WebTransportBidirectionalStream,
     WI_WebTransportDatagramDuplexStream,
+    WI_WebTransportSendGroup,
     WI_WorkerLocation,
     WI_WorkerNavigator,
     WI_Worklet,

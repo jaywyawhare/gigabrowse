@@ -144,7 +144,7 @@ static u64 send_limit(const Quic* q, const QuicStream* s) {
 
 /**
  * Choose the stream whose data goes next: our own ones first, then the most urgent requests, those
- * that are equal in turn.
+ * that are equal in turn. Among those of one send group the highest order goes first.
  * @param q (Quic*)
  * @return (QuicStream*) NULL when none has anything that may go
  */
@@ -155,7 +155,8 @@ static QuicStream* next_stream(Quic* q) {
         size_t k      = (q->turn + i) % q->streams.n;
         QuicStream* s = q->streams.p[k];
         if (!s->reset && qout_pending(&s->out, send_limit(q, s)) &&
-            (!best || s->urgency < best->urgency)) {
+            (!best || s->urgency < best->urgency ||
+             (s->urgency == best->urgency && s->group == best->group && s->order > best->order))) {
             best = s;
             at   = k;
         }

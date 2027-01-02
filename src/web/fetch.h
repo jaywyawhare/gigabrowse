@@ -36,6 +36,15 @@ typedef struct ReadOps {
 } ReadOps;
 
 JSValue web_readable(Web* w, StreamFn pull, StreamFn cancel, JSValue data, f64 hwm, bool bytes);
+JSValue web_readable_of(Web* w, WebIfaceId iface, StreamFn pull, StreamFn cancel, JSValue data,
+                        f64 hwm, bool bytes);
+JSValue web_writable_of(Web* w, WebIfaceId iface, StreamFn write, StreamFn close, StreamFn abort,
+                        JSValue data);
+void web_rs_trace(JSTracer* t, void* p);
+void web_ws_trace(JSTracer* t, void* p);
+void web_ws_free(JSRuntime* rt, void* p);
+JSValue web_readable_transfer(Web* to, void* self, bool check);
+JSValue web_writable_transfer(Web* to, void* self, bool check);
 bool web_readable_enqueue(Web* w, JSValue stream, JSValue chunk);
 void web_readable_close(Web* w, JSValue stream);
 void web_readable_error(Web* w, JSValue stream, JSValue e);

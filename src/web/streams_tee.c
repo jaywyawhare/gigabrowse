@@ -1048,7 +1048,7 @@ JSValue web_readable_transfer(Web* to, void* self, bool check) {
     JSValue lv = l->s.self;
     l->to      = to;
     l->end     = rd_acquire(s->o.w, s->o.self, false);
-    l->peer    = web_readable(to, link_pull, link_cancel, lv, 0, false);
+    l->peer    = web_readable_of(to, (WebIfaceId)s->o.iface, link_pull, link_cancel, lv, 0, false);
     return l->peer;
 }
 
@@ -1115,7 +1115,7 @@ JSValue web_writable_transfer(Web* to, void* self, bool check) {
     JSValue lv = l->s.self;
     l->to      = to;
     l->end     = ww_acquire(s->o.w, s->o.self);
-    return web_writable(to, link_write, link_end, link_abort, lv);
+    return web_writable_of(to, (WebIfaceId)s->o.iface, link_write, link_end, link_abort, lv);
 }
 
 /**
