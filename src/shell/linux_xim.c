@@ -193,6 +193,23 @@ void xim_caret(void* ic, Rect r, bool reset) {
 }
 
 /**
+ * Append what XLookupString wrote: UTF-8 in a locale that has it, else Latin-1.
+ * @param s (const char*)
+ * @param n (int)
+ * @param out (Buf*)
+ * @return (void)
+ */
+void xim_looked(const char* s, int n, Buf* out) {
+    const char *at = s, *end = s + MAX(n, 0);
+    while (at < end)
+        if (utf8_next(&at, end) == 0xFFFD) {
+            latin1_to_utf8((const u8*)s, (size_t)n, out);
+            return;
+        }
+    buf_put(out, s, (size_t)(end - s));
+}
+
+/**
  * Tell what a key types.
  * @param ic (void*) from xim_open
  * @param e (XPlaceEvent*) of the key
@@ -213,13 +230,13 @@ unsigned long xim_type(void* ic, XPlaceEvent* e, Buf* text, char plain[16]) {
         buf_put(text, s, (size_t)CLAMP(n, 0, (int)sizeof s));
     } else {
         n = g_x.XLookupString(e, s, sizeof s, &sym, NULL);
-        latin1_to_utf8((const u8*)s, (size_t)CLAMP(n, 0, (int)sizeof s), text);
+        xim_looked(s, MIN(n, (int)sizeof s), text);
     }
     buf_putc(text, 0);
     bare.state &= ~(unsigned)(ControlMask | Mod1Mask | Mod4Mask);
     n     = g_x.XLookupString(&bare, s, sizeof s, &sym, NULL);
     Buf b = {0};
-    latin1_to_utf8((const u8*)s, (size_t)CLAMP(n, 0, 8), &b);
+    xim_looked(s, MIN(n, 8), &b);
     if (!b.n && sym >= 0x01000100 && sym < 0x01110000)
         buf_put_cp(&b, (u32)(sym - 0x01000000));
     snprintf(plain, 16, "%.*s", (int)MIN(b.n, (size_t)15), b.n ? b.p : "");

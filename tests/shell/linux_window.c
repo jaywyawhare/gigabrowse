@@ -1,4 +1,5 @@
 #include "../../src/shell/linux_app.c"
+#include "../../src/shell/linux_xlib.h"
 #define FAKE_ENGINE_NO_MAIN
 #include "fake_engine.c"
 #include "../scratch.h"
@@ -301,6 +302,20 @@ static void typing(Win* w) {
     press(w, 1, NULL);
     press(w, 1, NULL);
     rounds(30);
+}
+
+/**
+ * Read what Xlib writes for a key in a UTF-8 locale and in others.
+ * @return (void)
+ */
+static void looked_up(void) {
+    Buf b = {0};
+    xim_looked("\xC3\xBC", 2, &b);
+    CHECK_STR(buf_str(&b), S("\xC3\xBC"));
+    b.n = 0;
+    xim_looked("\xFC", 1, &b);
+    CHECK_STR(buf_str(&b), S("\xC3\xBC"));
+    buf_free(&b);
 }
 
 /**
@@ -670,6 +685,7 @@ static void finished(void) {
  * @return (int)
  */
 int main(void) {
+    looked_up();
     alarm(120);
     bool busy;
     fake_with_net = true;

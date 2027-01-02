@@ -434,6 +434,7 @@ void* xim_open(Window w, long id);
 void xim_close(void* ic);
 void xim_focus(void* ic, bool on);
 void xim_caret(void* ic, Rect r, bool reset);
+void xim_looked(const char* s, int n, Buf* out);
 unsigned long xim_type(void* ic, XPlaceEvent* e, Buf* text, char plain[16]);
 void xim_stop(void);
 
