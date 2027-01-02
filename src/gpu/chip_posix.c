@@ -3,7 +3,6 @@
 #else
 #include "gl.h"
 #endif
-#include <stdarg.h>
 
 enum { MOST_SIDE = 16384, MOST_LAYERS = 2048, MOST_LEVELS = 15 };
 
@@ -14,13 +13,10 @@ enum { MOST_SIDE = 16384, MOST_LAYERS = 2048, MOST_LEVELS = 15 };
  * @return (void)
  */
 void chip_say(Chip* c, const char* fmt, ...) {
-    char text[1024];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(text, sizeof text, fmt, ap);
+    gpu_note(&c->say, fmt, ap);
     va_end(ap);
-    if (c->say.n + strlen(text) + 1 < GPU_SAY_MAX)
-        buf_printf(&c->say, "%s%s", c->say.n ? "\n" : "", text);
 }
 
 /**
@@ -59,13 +55,11 @@ Thing* chip_new_thing(Chip* c, u32 number, ThingKind kind) {
  * @return (bool)
  */
 bool chip_spend(Chip* c, u64 work) {
-    if (work > c->most_draw || c->spent + work > c->most_submit) {
-        chip_say(c, "too much work: %llu", (unsigned long long)work);
-        c->lost = true;
-        return false;
-    }
-    c->spent += work;
-    return true;
+    if (gpu_fits(work, c->most_draw, c->most_submit, &c->spent))
+        return true;
+    chip_say(c, "too much work: %llu", (unsigned long long)work);
+    c->lost = true;
+    return false;
 }
 
 /**
@@ -73,13 +67,7 @@ bool chip_spend(Chip* c, u64 work) {
  * @param c (Chip*)
  * @return (void)
  */
-void chip_alive(Chip* c) {
-    if (now_ms() - c->told < 1000)
-        return;
-    c->told = now_ms();
-    ipc_send(c->channel, GPU_MSG_ALIVE, 0, &(GpuAlive){.yes = true});
-    ipc_flush(c->channel, 100);
-}
+void chip_alive(Chip* c) { gpu_alive(c->channel, &c->told); }
 
 /**
  * Find both ends of a buffer copy and tell whether it stays inside them.
@@ -108,34 +96,6 @@ bool chip_copy_span(Chip* c, const GpuBuffer* g, bool out, Thing** from, Thing**
 static bool texture_fits(const GpuTexture* g) {
     return g->w <= MOST_SIDE && g->h_ <= MOST_SIDE && g->d <= MOST_LAYERS &&
            g->levels <= MOST_LEVELS;
-}
-
-/**
- * Return the layers or faces of a texture, or 1.
- * @param g (const GpuTexture*)
- * @return (u32)
- */
-u32 chip_slices(const GpuTexture* g) {
-    return g->shape == GLSL_CUBE ? 6 : g->shape == GLSL_2D_ARRAY ? g->d : 1;
-}
-
-/**
- * Tell whether a part is inside a level of a texture.
- * @param g (const GpuTexture*)
- * @param level (u32)
- * @param o (const u32[3]) where it begins; z: layer, face or plane
- * @param s (const u32[3]) its size
- * @return (bool)
- */
-bool chip_inside(const GpuTexture* g, u32 level, const u32 o[3], const u32 s[3]) {
-    if (level >= g->levels)
-        return false;
-    const u32 all[3] = {MAX(g->w >> level, 1), MAX(g->h_ >> level, 1),
-                        g->shape == GLSL_3D ? MAX(g->d >> level, 1) : chip_slices(g)};
-    for (int i = 0; i < 3; i++)
-        if (!s[i] || o[i] > all[i] || s[i] > all[i] - o[i])
-            return false;
-    return true;
 }
 
 /**
@@ -276,50 +236,10 @@ bool chip_command(Chip* c, const GpuHead* h, const u8* data) {
  * @return (void)
  */
 void chip_run_commands(Chip* c, const u8* p, u64 bytes, bool inside) {
-    static const u16 sizes[GPU_OPS] = {[GPU_BUFFER_NEW]   = sizeof(GpuBuffer),
-                                       [GPU_BUFFER_PUT]   = sizeof(GpuBuffer),
-                                       [GPU_BUFFER_COPY]  = sizeof(GpuBuffer),
-                                       [GPU_BUFFER_READ]  = sizeof(GpuBuffer),
-                                       [GPU_FREE]         = sizeof(GpuFree),
-                                       [GPU_TEXTURE_NEW]  = sizeof(GpuTexture),
-                                       [GPU_TEXTURE_PUT]  = sizeof(GpuRegion),
-                                       [GPU_TEXTURE_READ] = sizeof(GpuRegion),
-                                       [GPU_TEXTURE_COPY] = sizeof(GpuCopy),
-                                       [GPU_TEXTURE_DRAW] = sizeof(GpuCopy),
-                                       [GPU_MIPMAPS]      = sizeof(GpuFree),
-                                       [GPU_RESOLVE]      = sizeof(GpuCopy),
-                                       [GPU_PROGRAM_NEW]  = sizeof(GpuProgram),
-                                       [GPU_TARGET]       = sizeof(GpuTarget),
-                                       [GPU_RASTER]       = sizeof(GpuRaster),
-                                       [GPU_TEXTURES]     = sizeof(GpuTextures),
-                                       [GPU_UNIFORMS]     = sizeof(GpuUniforms),
-                                       [GPU_BLOCKS]       = sizeof(GpuBlocks),
-                                       [GPU_ARRAYS]       = sizeof(GpuArrays),
-                                       [GPU_CLEAR]        = sizeof(GpuClear),
-                                       [GPU_DRAW]         = sizeof(GpuDraw),
-                                       [GPU_QUERY]        = sizeof(GpuQuery),
-                                       [GPU_QUERY_READ]   = sizeof(GpuQuery),
-                                       [GPU_WORK]         = sizeof(GpuWork),
-                                       [GPU_VIEW_NEW]     = sizeof(GpuView),
-                                       [GPU_SAMPLER_NEW]  = sizeof(GpuSamplerNew),
-                                       [GPU_PIPELINE_NEW] = sizeof(GpuPipeline),
-                                       [GPU_STATUS]       = sizeof(GpuStatus),
-                                       [GPU_PASS]         = sizeof(GpuPass),
-                                       [GPU_COMPUTE]      = sizeof(GpuWork),
-                                       [GPU_END]          = sizeof(GpuWork),
-                                       [GPU_STATE]        = sizeof(GpuState),
-                                       [GPU_USE]          = sizeof(GpuUse),
-                                       [GPU_BIND]         = sizeof(GpuBinds),
-                                       [GPU_SHAPES]       = sizeof(GpuShapes),
-                                       [GPU_DISPATCH]     = sizeof(GpuDispatch),
-                                       [GPU_PICTURE]      = sizeof(GpuPicture),
-                                       [GPU_FILL]         = sizeof(GpuFill),
-                                       [GPU_LIMIT]        = sizeof(GpuLimit)};
     for (u64 at = 0; at + sizeof(GpuHead) <= bytes && !c->lost;) {
-        const GpuHead* h = (const GpuHead*)(p + at);
-        if (h->op >= GPU_OPS || h->fixed != sizes[h->op] || h->bytes > bytes - at ||
-            (u64)h->fixed + h->ndata > h->bytes || (inside && h->op == GPU_WORK)) {
-            chip_say(c, "a damaged command: %u", h->op);
+        const GpuHead* h = gpu_next(p, bytes, at, inside);
+        if (!h) {
+            chip_say(c, "a damaged command");
             c->lost = true;
             break;
         }
@@ -329,13 +249,41 @@ void chip_run_commands(Chip* c, const u8* p, u64 bytes, bool inside) {
 }
 
 /**
+ * Take the room for work or for answers.
+ * @param ud (void*) Chip
+ * @param m (const GpuRoom*)
+ * @return (void)
+ */
+static void take_room(void* ud, const GpuRoom* m) {
+    Chip* c = ud;
+    if (!c->lost && !chip_take_room(c, m)) {
+        chip_say(c, "no room for %s", m->out ? "answers" : "work");
+        c->lost = true;
+    }
+}
+
+/**
+ * Do a batch of commands and say how it went.
+ * @param ud (void*) Chip
+ * @param run (const GpuRun*)
+ * @param done (GpuDone*)
+ * @return (void)
+ */
+static void batch(void* ud, const GpuRun* run, GpuDone* done) {
+    Chip* c = ud;
+    c->told = now_ms();
+    chip_batch(c, run);
+    *done = (GpuDone){
+        .lost = c->lost, .slow = c->slow, .rough = !chip_smooth(), .say = buf_str(&c->say)};
+}
+
+/**
  * Do what the browser asks until it goes away.
  * @param channel (IpcChannel*)
  * @return (void)
  */
 void gpu_run(IpcChannel* channel) {
-    Chip* c = chip_open();
-    IpcIncoming in;
+    Chip* c        = chip_open();
     c->most_draw   = DRAW_WORK_MAX;
     c->most_submit = SUBMIT_WORK_MAX;
     c->most_ms     = SUBMIT_MS_MAX;
@@ -344,23 +292,5 @@ void gpu_run(IpcChannel* channel) {
     c->out.peer    = IPC_NO_HANDLE;
     if (c->lost)
         chip_say(c, "there is no chip");
-    while (ipc_recv(channel, &in, -1) == IPC_GOT) {
-        if (in.id == GPU_MSG_ROOM) {
-            if (!c->lost && !chip_take_room(c, in.body)) {
-                chip_say(c, "no room for %s", ((const GpuRoom*)in.body)->out ? "answers" : "work");
-                c->lost = true;
-            }
-            continue;
-        }
-        const GpuRun run = *(const GpuRun*)in.body;
-        c->told          = now_ms();
-        chip_batch(c, &run);
-        const Str say = str_cut(buf_str(&c->say), GPU_SAY_MAX - 1);
-        if (!ipc_send(channel, GPU_MSG_DONE, 0,
-                      &(GpuDone){
-                          .lost = c->lost, .slow = c->slow, .rough = !chip_smooth(), .say = say}) ||
-            !ipc_flush(channel, 1000))
-            break;
-        c->say.n = 0;
-    }
+    gpu_serve(channel, &(GpuDriver){c, take_room, batch, &c->say});
 }

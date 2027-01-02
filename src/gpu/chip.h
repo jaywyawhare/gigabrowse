@@ -24,8 +24,6 @@ void chip_texture_draw(Chip* c, const GpuCopy* g);
 bool chip_copy_inside(Chip* c, const GpuCopy* g, Thing** from, Thing** to);
 const Thing* chip_read_from(Chip* c, const GpuRegion* g);
 void chip_mipmaps(Chip* c, const GpuFree* g);
-u32 chip_slices(const GpuTexture* g);
-bool chip_inside(const GpuTexture* g, u32 level, const u32 o[3], const u32 s[3]);
 Chip* chip_open(void);
 bool chip_smooth(void);
 void chip_drop(Chip* c, u32 number);
