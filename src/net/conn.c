@@ -534,7 +534,7 @@ static void conn_reached(Conn* c) {
  * @return (void)
  */
 static void conn_at_proxy(Conn* c) {
-    if (tunnel_wanted(c->g))
+    if (tunnel_wanted(c->g) || (c->g->proxy && proxy_login_waits(c)))
         tunnel_begin(c);
     else
         conn_reached(c);
@@ -771,6 +771,11 @@ static bool open_way(Conn* c) {
     if (!c->dead && c->st == CS_PROXY) {
         const char* err;
         const int r = tunnel_run(c, &err);
+        if (c->login.redial) {
+            c->dead = c->net->pump = true;
+            c->g->nconnecting--;
+            return false;
+        }
         if (r < 0)
             conn_fail(c, err);
         if (r <= 0)
@@ -1025,6 +1030,7 @@ static void conn_free(Conn* c) {
     buf_free(&c->in);
     buf_free(&c->out);
     free(c->addrs);
+    proxy_login_free(c);
     free(c);
 }
 

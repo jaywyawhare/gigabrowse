@@ -181,6 +181,23 @@ typedef enum { OFFER_WEB, OFFER_WS, OFFER_QUIC, OFFER_KINDS } OfferKind;
 
 typedef enum { P_H1, P_H2, P_WS, P_H3 } Proto;
 
+typedef enum {
+    LOGIN_NONE,
+    LOGIN_BASIC,
+    LOGIN_DIGEST,
+    LOGIN_NTLM,
+    LOGIN_NEGOTIATE,
+    LOGIN_SCHEMES
+} LoginScheme;
+
+typedef struct ConnLogin {
+    u64 id;
+    Buf next;
+    u8 sent, leg, tries;
+    bool waiting, unsent, again, redial, chunked;
+    i64 drain;
+} ConnLogin;
+
 struct Conn {
     bool small_hello;
     bool moved;
@@ -227,6 +244,7 @@ struct Conn {
     Quic* q;
     H3* h3;
     Wt* wt;
+    ConnLogin login;
 };
 
 typedef struct QuicLimits {
@@ -241,6 +259,10 @@ struct Proxy {
     Str host;
     Str user, password;
     f64 bad_until;
+    u8 scheme;
+    bool no_gss;
+    u32 nc;
+    struct DigestAsk* digest;
 };
 
 typedef enum { WAY_DIRECT, WAY_PROXY, WAY_UNKNOWN, WAY_WAITS } NetWay;
@@ -254,6 +276,13 @@ void basic_put(Str user, Str password, Buf* out);
 void proxy_asked(Net* n, const Proxy* p);
 void proxy_address(const Proxy* p, Buf* out);
 bool basic_wanted(const Headers* h, Str name);
+bool proxy_login_waits(Conn* c);
+void proxy_login_token(Net* n, u64 id, Str token);
+void proxy_token_make(Net* n, u64 id, Str host);
+void proxy_login_put(Conn* c, Str method, Str uri, Buf* out);
+const char* proxy_login_answer(Conn* c, const Headers* h);
+void proxy_login_ok(Conn* c);
+void proxy_login_free(Conn* c);
 const Proxy* proxy_for(Net* n, bool tls, Str host, int port);
 bool proxy_waits(Net* n, bool tls, Str host, int port);
 bool proxy_scripted(Net* n, bool tls, Str host);
@@ -276,7 +305,6 @@ void find_forget(const Net* n);
 #define NET_PROXY_UNTRUSTED "proxy: its certificate cannot be trusted"
 #define NET_PROXY_REFUSES "proxy: it does not let us connect to this server"
 bool tunnel_wanted(const Group* g);
-const char* tunnel_login_error(const Headers* h);
 void tunnel_begin(Conn* c);
 int tunnel_run(Conn* c, const char** err);
 
@@ -312,6 +340,7 @@ struct Group {
     struct Issuer* issuers;
 
     Xfer* q;
+    int redials;
 };
 
 bool issuer_ask(Conn* c);
@@ -730,6 +759,8 @@ void netwire_own_certs(Net* n);
 void netwire_proxy_changed(Net* n);
 bool netwire_dns_waits(Net* n);
 void netwire_proxy_login(Net* n, const Proxy* p);
+void netwire_token(Net* n, u64 id, Str token);
+void serve_token_ask(Net* n, u64 id, Str host);
 void netwire_forget(Net* n, Str site);
 void netwire_socket_take(Xfer* x, bool deflate, bool no_context);
 void netwire_socket_send(Xfer* x, Buf data, bool binary);
@@ -828,6 +859,7 @@ struct Net {
     Map plain_hosts;
     WsConn* ws_net;
     u64 seq;
+    u64 login_ids;
     bool pump;
     char* rbuf;
 };

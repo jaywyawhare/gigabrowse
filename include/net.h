@@ -403,6 +403,8 @@ bool net_proxy_asks(Net* n, Buf* address);
 struct OsProxy;
 void net_system_proxy(bool tls, const char* host, struct OsProxy* out);
 void net_system_pretend(Str what);
+typedef bool (*NetTokenFn)(const char* host, Buf* out);
+void net_gss_pretend(NetTokenFn fn);
 
 enum { NET_SCRIPT_MOST = 900 << 10 };
 typedef struct NetScripts NetScripts;

@@ -1,7 +1,10 @@
 #ifndef PROXY_SERVER_H
 #define PROXY_SERVER_H
+#define OPENSSL_SUPPRESS_DEPRECATED
 #include "http_server.h"
 #include <errno.h>
+#include <openssl/hmac.h>
+#include <openssl/md4.h>
 #include <poll.h>
 
 typedef enum {
@@ -12,13 +15,19 @@ typedef enum {
     PROXY_ASKS_ODD,
     PROXY_REFUSES,
     PROXY_NO_SERVER,
-    PROXY_TALKS
+    PROXY_TALKS,
+    PROXY_DIGEST,
+    PROXY_NTLM,
+    PROXY_NEGOTIATE
 } ProxyMode;
+
+typedef enum { ENDS_LENGTH, ENDS_CHUNKED, ENDS_CLOSE, ENDINGS } ProxyEnding;
 
 typedef struct TestProxy {
     Srv s;
     atomic_int mode, out;
     atomic_int connects, asks, socks;
+    atomic_int ending, round, granted, tickets;
     pthread_mutex_t mu;
     char last[300];
     Buf noise;
@@ -222,6 +231,150 @@ static bool proxy_ask(Peer* p, const SReq* r) {
 }
 
 /**
+ * Hash a text and write it in hex.
+ * @param md (const EVP_MD*)
+ * @param text (const char*)
+ * @param out (char*) room for 65
+ * @return (void)
+ */
+static void proxy_hex(const EVP_MD* md, const char* text, char* out) {
+    u8 sum[EVP_MAX_MD_SIZE];
+    unsigned n = 0;
+    EVP_Digest(text, strlen(text), sum, &n, md, NULL);
+    for (unsigned i = 0; i < n; i++)
+        snprintf(out + 2 * i, 3, "%02x", sum[i]);
+}
+
+/**
+ * Find what a Digest login says under a name.
+ * @param login (Str)
+ * @param name (const char*) with its = and any quote
+ * @param out (char*) room for 128
+ * @return (void)
+ */
+static void proxy_field(Str login, const char* name, char* out) {
+    char z[1024];
+    snprintf(z, sizeof z, STR_FMT, STR_ARG(login));
+    const char* at = strstr(z, name);
+    at             = at ? at + strlen(name) : "";
+    snprintf(out, 128, "%.*s", (int)strcspn(at, "\","), at);
+}
+
+/**
+ * Check a Digest login as a server does.
+ * @param login (Str)
+ * @param method (Str)
+ * @param uri (Str)
+ * @return (bool)
+ */
+static bool proxy_digest_right(Str login, Str method, Str uri) {
+    char nonce[128], nc[128], cnonce[128], said[128], signed_uri[128], alg[128];
+    char one[65], two[65], want[65], z[600];
+    proxy_field(login, " nonce=\"", nonce);
+    proxy_field(login, " nc=", nc);
+    proxy_field(login, " cnonce=\"", cnonce);
+    proxy_field(login, " response=\"", said);
+    proxy_field(login, " uri=\"", signed_uri);
+    proxy_field(login, " algorithm=", alg);
+    if (!str_starts(login, S("Digest username=\"me\"")) || strcmp(alg, "SHA-256") ||
+        !str_eq(str_c(signed_uri), uri))
+        return false;
+    proxy_hex(EVP_sha256(), "me:p:a b:c", one);
+    snprintf(z, sizeof z, STR_FMT ":%s", STR_ARG(method), signed_uri);
+    proxy_hex(EVP_sha256(), z, two);
+    snprintf(z, sizeof z, "%s:%s:%s:%s:auth:%s", one, nonce, nc, cnonce, two);
+    proxy_hex(EVP_sha256(), z, want);
+    return !strcmp(want, said);
+}
+
+/**
+ * Check the last message of an NTLM login as a server does (MS-NLMP, 3.3.2).
+ * @param m (const u8*) the message
+ * @param n (size_t)
+ * @return (bool)
+ */
+static bool proxy_ntlm_right(const u8* m, size_t n) {
+    static const u8 wide[] = "a\0 \0b\0:\0c", who[] = "M\0E\0";
+    u8 nt[16], key[16], sum[16], all[600];
+    const size_t len = n > 64 ? (size_t)(m[20] | m[21] << 8) : 0,
+                 at  = n > 64 ? (size_t)(m[24] | m[25] << 8) : 0;
+    if (len < 16 || at + len > n || len > sizeof all - 8)
+        return false;
+    MD4(wide, sizeof wide, nt);
+    HMAC(EVP_md5(), nt, 16, who, 4, key, NULL);
+    memcpy(all, "12345678", 8);
+    memcpy(all + 8, m + at + 16, len - 16);
+    HMAC(EVP_md5(), key, 16, all, len - 8, sum, NULL);
+    return !memcmp(sum, m + at, 16);
+}
+
+/**
+ * Judge the login of a request to a proxy that wants more than Basic.
+ * @param mode (int)
+ * @param r (const SReq*)
+ * @param known (bool*) set once the connection is the user's, for NTLM and Negotiate
+ * @param said (Buf*) gets the challenge when the request is not let through
+ * @return (void)
+ */
+static void proxy_judge(int mode, const SReq* r, bool* known, Buf* said) {
+    static const char type2[] = "NTLMSSP\0\2\0\0\0\0\0\0\0\x30\0\0\0\1\2\x88\0"
+                                "12345678\0\0\0\0\0\0\0\0\4\0\4\0\x30\0\0\0\0\0\0\0";
+    const Str login           = headers_get(&r->h.h, S("Proxy-Authorization"));
+    const bool open           = str_eq(r->method, S("CONNECT"));
+    const Str line            = str_sub(buf_str(&r->in), r->method.n + 1, r->in.n);
+    Str uri                   = str_sub(line, 0, (size_t)str_find_ch(line, ' '));
+    if (!open) {
+        const Str rest = str_sub(uri, 7, uri.n);
+        uri            = str_sub(rest, (size_t)str_find_ch(rest, '/'), rest.n);
+    }
+    u8 m[1024] = {0};
+    size_t n   = 0;
+    if (str_starts(login, S("NTLM ")) && login.n < 1300)
+        n = (size_t)MAX(EVP_DecodeBlock(m, (const u8*)login.p + 5, (int)login.n - 5), 0);
+    char offer[600] = "";
+    if (mode == PROXY_DIGEST) {
+        const int round = atomic_load(&g_proxy.round);
+        char nonce[128], now[32];
+        proxy_field(login, " nonce=\"", nonce);
+        snprintf(now, sizeof now, "nonce%d", round);
+        const bool right = login.n && proxy_digest_right(login, r->method, uri);
+        *known           = right && !strcmp(nonce, now);
+        snprintf(offer, sizeof offer,
+                 "Proxy-Authenticate: Digest realm=\"p\", nonce=\"%s\", qop=\"auth\"\r\n"
+                 "Proxy-Authenticate: Digest realm=\"p\", nonce=\"%s\", qop=\"auth\", "
+                 "algorithm=SHA-256%s\r\nProxy-Authenticate: Basic realm=\"p\"\r\n",
+                 now, now, right && !*known ? ", stale=true" : "");
+    } else if (mode == PROXY_NTLM && n > 12 && m[8] == 1) {
+        Buf b = {0};
+        buf_reserve(&b, sizeof type2 * 2);
+        EVP_EncodeBlock((u8*)b.p, (const u8*)type2, 52);
+        snprintf(offer, sizeof offer, "Proxy-Authenticate: NTLM %s\r\n", b.p);
+        buf_free(&b);
+    } else if (mode == PROXY_NTLM) {
+        *known |= n > 64 && m[8] == 3 && proxy_ntlm_right(m, n);
+        snprintf(offer, sizeof offer,
+                 "Proxy-Authenticate: NTLM\r\nProxy-Authenticate: Basic realm=\"p\"\r\n");
+    } else {
+        *known |= str_eq(login, S("Negotiate dGlja2V0"));
+        atomic_fetch_add(&g_proxy.tickets, str_starts(login, S("Negotiate ")));
+        snprintf(offer, sizeof offer,
+                 "Proxy-Authenticate: Negotiate\r\nProxy-Authenticate: Basic realm=\"p\"\r\n");
+        *known |= str_eq(login, S("Basic bWU6YSBiOmM="));
+    }
+    if (*known) {
+        atomic_fetch_add(&g_proxy.granted, 1);
+        return;
+    }
+    const int ending = atomic_load(&g_proxy.ending);
+    buf_printf(said, "HTTP/1.1 407 Who\r\n%s", offer);
+    buf_puts(said, ending == ENDS_CHUNKED ? S("Transfer-Encoding: chunked\r\n\r\n3\r\nwho\r\n"
+                                              "0\r\n\r\n")
+                   : ending == ENDS_CLOSE && !(mode == PROXY_NTLM && n > 12 && m[8] == 1)
+                       ? S("Connection: close\r\n\r\nwho")
+                       : S("Content-Length: 3\r\n\r\nwho"));
+}
+
+/**
  * Be a proxy.
  * @param p (Peer*)
  * @return (void)
@@ -236,15 +389,26 @@ static void proxy_serve(Peer* p) {
         proxy_socks(p);
         return;
     }
+    bool mine = false;
     for (bool on = true; on && peer_request(p, &r, &carry);) {
-        const int mode   = atomic_load(&g_proxy.mode);
-        const bool open  = str_eq(r.method, S("CONNECT"));
-        const char* said = NULL;
-        on               = false;
-        const Str login  = headers_get(&r.h.h, S("Proxy-Authorization"));
-        const bool known = str_eq(login, S("Basic bWU6YSBiOmM="));
-        SCHECK(mode == PROXY_ASKS || !login.n || known);
-        if (mode == PROXY_ASKS && !known)
+        const int mode    = atomic_load(&g_proxy.mode);
+        const bool open   = str_eq(r.method, S("CONNECT"));
+        const char* said  = NULL;
+        on                = false;
+        const Str login   = headers_get(&r.h.h, S("Proxy-Authorization"));
+        const bool known  = str_eq(login, S("Basic bWU6YSBiOmM="));
+        const bool strong = mode >= PROXY_DIGEST;
+        Buf asks          = {0};
+        SCHECK(mode == PROXY_ASKS || strong || !login.n || known);
+        if (strong)
+            proxy_judge(mode, &r, &mine, &asks);
+        if (mode == PROXY_DIGEST)
+            mine = false;
+        if (asks.n) {
+            on = atomic_load(&g_proxy.ending) != ENDS_CLOSE ||
+                 strstr(asks.p, "Content-Length: 3") != NULL;
+            peer_write(p, buf_str(&asks));
+        } else if (mode == PROXY_ASKS && !known)
             said = "HTTP/1.1 407 Who\r\nProxy-Authenticate: Basic realm=\"p\"\r\nContent-Length: "
                    "0\r\n\r\n";
         else if (mode == PROXY_ASKS_ODD)
@@ -266,6 +430,7 @@ static void proxy_serve(Peer* p) {
             on = proxy_ask(p, &r);
         if (said)
             peer_write(p, str_c(said));
+        buf_free(&asks);
         sreq_free(&r);
     }
     buf_free(&carry);

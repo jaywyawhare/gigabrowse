@@ -402,6 +402,7 @@ static void secret_drop(Str* s) {
 void proxy_login(Net* n, Proxy* p, Str user, Str password) {
     secret_drop(&p->user);
     secret_drop(&p->password);
+    p->no_gss = false;
     if (user.n > PROXY_LOGIN_MOST || password.n > PROXY_LOGIN_MOST)
         return;
     p->user     = str_own(user);
@@ -728,6 +729,7 @@ void proxy_free(Net* n) {
         str_free(&p->host);
         secret_drop(&p->user);
         secret_drop(&p->password);
+        free(p->digest);
         free(p);
     }
     buf_free(&n->proxy_asks);

@@ -412,6 +412,110 @@ static void test_login(Str how, const char* odd) {
 }
 
 /**
+ * Give a made-up Kerberos token, as the system would with a ticket.
+ * @param host (const char*)
+ * @param out (Buf*)
+ * @return (bool)
+ */
+static bool ticket(const char* host, Buf* out) {
+    CHECK(!strcmp(host, "127.0.0.1"));
+    buf_puts(out, S("ticket"));
+    return true;
+}
+
+/**
+ * Give none, as the system does without a ticket.
+ * @param host (const char*)
+ * @param out (Buf*)
+ * @return (bool) false
+ */
+static bool no_ticket(const char* host, Buf* out) { return false; }
+
+/**
+ * Load through a proxy over TLS, plain, twice over, and by WebSocket.
+ * @param n (Net*)
+ * @param id (int) for addresses of their own
+ * @return (void)
+ */
+static void load_all(Net* n, int id) {
+    Talk k;
+    check_load(n, U("https://s%d.t.example:%d/resp?body=x", id, tls.port), "");
+    check_load(n, U("http://s%d.t.example:%d/resp?body=x&id=%d", id, web.port, id), "");
+    check_load(n, U("http://s%d.t.example:%d/resp?body=y&id=%d", id, web.port, id), "");
+    WsConn* w = talk(n, U("ws://s%d.t.example:%d/", id, sockets.port), &k);
+    CHECK(res_spin(n, &k.heard, 5000));
+    ws_free(w);
+}
+
+/**
+ * Check a login that needs the password: asked for, refused when wrong, then taken.
+ * @param how (Str) the proxy
+ * @param mode (ProxyMode) PROXY_DIGEST or PROXY_NTLM
+ * @param ending (ProxyEnding) how the proxy's question ends
+ * @return (void)
+ */
+static void test_password(Str how, ProxyMode mode, ProxyEnding ending) {
+    Net* n       = net_new(&(NetConfig){0});
+    Buf at       = {0};
+    const int id = (int)mode * 10 + (int)ending;
+    net_set_proxy(n, how);
+    atomic_store(&g_proxy.ending, ending);
+    atomic_store(&g_proxy.mode, mode);
+    atomic_store(&g_proxy.granted, 0);
+    check_load(n, U("https://q%d.t.example:%d/resp?body=x", id, tls.port), NET_PROXY_ASKS);
+    CHECK(net_proxy_asks(n, &at));
+    net_proxy_login(n, buf_str(&at), S("me"), S("wrong"));
+    check_load(n, U("https://q%d.t.example:%d/resp?body=x", id, tls.port), NET_PROXY_ASKS);
+    check_load(n, U("http://q%d.t.example:%d/resp?body=x", id, web.port), NET_PROXY_ASKS);
+    CHECK(atomic_load(&g_proxy.granted) == 0);
+    net_proxy_login(n, buf_str(&at), S("me"), S("a b:c"));
+    load_all(n, id);
+    CHECK(atomic_load(&g_proxy.granted) > 0);
+    if (mode == PROXY_DIGEST) {
+        atomic_fetch_add(&g_proxy.round, 1);
+        load_all(n, id + 100);
+    }
+    atomic_store(&g_proxy.mode, PROXY_WORKS);
+    atomic_store(&g_proxy.ending, ENDS_LENGTH);
+    buf_free(&at);
+    net_free(n);
+}
+
+/**
+ * Check Kerberos: the system's token is sent; without one the next kind of login is taken.
+ * @param how (Str) the proxy
+ * @param ending (ProxyEnding)
+ * @return (void)
+ */
+static void test_negotiate(Str how, ProxyEnding ending) {
+    const int id = 500 + (int)ending;
+    atomic_store(&g_proxy.ending, ending);
+    atomic_store(&g_proxy.mode, PROXY_NEGOTIATE);
+    net_gss_pretend(ticket);
+    Net* n = net_new(&(NetConfig){0});
+    Buf at = {0};
+    net_set_proxy(n, how);
+    atomic_store(&g_proxy.tickets, 0);
+    load_all(n, id);
+    CHECK(atomic_load(&g_proxy.tickets) > 0);
+    CHECK(!net_proxy_asks(n, &at));
+    net_free(n);
+    net_gss_pretend(no_ticket);
+    n = net_new(&(NetConfig){0});
+    net_set_proxy(n, how);
+    atomic_store(&g_proxy.tickets, 0);
+    check_load(n, U("https://k%d.t.example:%d/resp?body=x", id, tls.port), NET_PROXY_ASKS);
+    CHECK(net_proxy_asks(n, &at) && !atomic_load(&g_proxy.tickets));
+    net_proxy_login(n, buf_str(&at), S("me"), S("a b:c"));
+    load_all(n, id + 100);
+    net_gss_pretend(NULL);
+    atomic_store(&g_proxy.mode, PROXY_WORKS);
+    atomic_store(&g_proxy.ending, ENDS_LENGTH);
+    buf_free(&at);
+    net_free(n);
+}
+
+/**
  * Check a proxy that is spoken to over TLS: its certificate, and that one that is not there or not
  * trusted is not gone around.
  * @param n (Net*)
@@ -1319,6 +1423,11 @@ int main(void) {
     test_udp(n, http);
     test_login(http, "proxy: it wants a kind of login");
     test_login(socks, NULL);
+    for (ProxyEnding e = ENDS_LENGTH; e < ENDINGS; e++) {
+        test_password(http, PROXY_DIGEST, e);
+        test_password(http, PROXY_NTLM, e);
+        test_negotiate(http, e);
+    }
     test_past(http);
     test_past_part(http);
     test_login_held(http);

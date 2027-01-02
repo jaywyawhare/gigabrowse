@@ -34,6 +34,7 @@ typedef enum WireMessage {
     WM_DNS_PROXY,
     WM_PROXY_LOGIN,
     WM_WAY,
+    WM_TOKEN,
     WM_PONG,
     WM_REACHED,
     WM_HEAD,
@@ -47,6 +48,7 @@ typedef enum WireMessage {
     WM_TRUST,
     WM_DNS_GONE,
     WM_WAY_ASK,
+    WM_TOKEN_ASK,
     WM_COUNT
 } WireMessage;
 

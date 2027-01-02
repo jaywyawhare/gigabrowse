@@ -566,6 +566,17 @@ void serve_way_ask(Net* n, u64 id, const Proxy* gone, Str host, int port) {
 }
 
 /**
+ * Ask the Net for a Kerberos token, which only it can make: we are shut off from the tickets.
+ * @param n (Net*)
+ * @param id (u64) comes back with the token
+ * @param host (Str) of the proxy
+ * @return (void)
+ */
+void serve_token_ask(Net* n, u64 id, Str host) {
+    say(n->server, WM_TOKEN_ASK, &(WmBytes){id, host});
+}
+
+/**
  * Take a message of the Net.
  * @param v (struct Server*)
  * @param in (const IpcIncoming*)
@@ -599,6 +610,9 @@ static void take(struct Server* v, const IpcIncoming* in) {
             v->n,
             proxy_entry(v->n, &(Proxy){.kind = (u8)m->kind, .host = m->host, .port = (int)m->port}),
             m->user, m->password);
+    } else if (in->id == WM_TOKEN) {
+        const WmBytes* m = in->body;
+        proxy_login_token(v->n, m->id, m->bytes);
     } else if (in->id == WM_OWN_CERTS)
         own_certs_use(v->n, ((const WmFlag*)in->body)->ok);
     else if (in->id == WM_PING)

@@ -54,6 +54,8 @@ static const IpcMessage messages[WM_COUNT] = {
                     IPC_NUM(WmWay, port, 65535), IPC_STR(WmWay, host, 255),
                     IPC_NUM(WmWay, to_port, 65535), IPC_STR(WmWay, to, 255)),
 
+    [WM_TOKEN] = IPC_MESSAGE(WmBytes, IPC_BROKER, ID(WmBytes), IPC_BLOB(WmBytes, bytes, WIRE_PART)),
+
     [WM_PONG]    = IPC_MESSAGE(WmFlag, IPC_CHILD, FLAG(WmFlag, ok)),
     [WM_REACHED] = IPC_MESSAGE(WmId, IPC_CHILD, ID(WmId)),
     [WM_HEAD]    = IPC_MESSAGE(WmHead, IPC_CHILD, ID(WmHead), IPC_NUM(WmHead, until, 1ull << 52),
@@ -81,6 +83,8 @@ static const IpcMessage messages[WM_COUNT] = {
         IPC_MESSAGE(WmWay, IPC_CHILD, ID(WmWay), IPC_NUM(WmWay, kind, OS_PROXY_HTTPS),
                     IPC_NUM(WmWay, port, 65535), IPC_STR(WmWay, host, 255),
                     IPC_NUM(WmWay, to_port, 65535), IPC_STR(WmWay, to, 255)),
+    [WM_TOKEN_ASK] =
+        IPC_MESSAGE(WmBytes, IPC_CHILD, ID(WmBytes), IPC_STR(WmBytes, bytes, 255)),
 };
 // clang-format on
 

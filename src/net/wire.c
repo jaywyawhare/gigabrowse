@@ -642,6 +642,32 @@ void netwire_proxy_login(Net* n, const Proxy* p) {
 }
 
 /**
+ * Give the process a Kerberos token.
+ * @param n (Net*)
+ * @param id (u64)
+ * @param token (Str)
+ * @return (void)
+ */
+void netwire_token(Net* n, u64 id, Str token) { tell(n->wire, WM_TOKEN, &(WmBytes){id, token}); }
+
+/**
+ * Make a token that the process asks for, if it is for a proxy that we go through: it must not get
+ * one for a server of its own choice.
+ * @param n (Net*)
+ * @param m (const WmBytes*) the host of the proxy
+ * @return (void)
+ */
+static void on_token_ask(Net* n, const WmBytes* m) {
+    const Proxy* p = n->proxies;
+    while (p && !(p->kind != OS_PROXY_SOCKS5 && str_eq(p->host, m->bytes)))
+        p = p->next;
+    if (p)
+        proxy_token_make(n, m->id, p->host);
+    else
+        netwire_token(n, m->id, S(""));
+}
+
+/**
  * The way that things go has changed.
  * @param n (Net*)
  * @return (void)
@@ -1194,6 +1220,10 @@ static bool take(Net* n, const IpcIncoming* in) {
         return on_trust(n, in->body);
     if (in->id == WM_DNS_GONE) {
         on_dns_gone(n, in->body);
+        return true;
+    }
+    if (in->id == WM_TOKEN_ASK) {
+        on_token_ask(n, in->body);
         return true;
     }
     if (in->id == WM_WAY_ASK) {

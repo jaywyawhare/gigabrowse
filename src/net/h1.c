@@ -320,10 +320,8 @@ void h1_send(Conn* c, Xfer* x) {
     buf_puts(o, x->target);
     buf_puts(o, S(" HTTP/1.1\r\nHost: "));
     buf_puts(o, x->authority);
-    if (by_proxy(c) && c->g->proxy->user.n) {
-        buf_puts(o, S("\r\nProxy-Authorization: "));
-        basic_put(c->g->proxy->user, c->g->proxy->password, o);
-    }
+    if (by_proxy(c))
+        proxy_login_put(c, x->method, x->target, o);
     if (!x->ws)
         buf_puts(o, S("\r\nConnection: keep-alive"));
     for (size_t i = 0; i < x->h.n; i++) {
@@ -370,6 +368,12 @@ static void finish_ok(Conn* c) {
     bool reuse = c->keep && c->req_sent;
     c->body    = B_HEAD;
     c->scan    = 0;
+    if (c->login.again) {
+        c->login.again = x->got_head = false;
+        x->body_off                  = 0;
+        h1_send(c, x);
+        return;
+    }
     if (reuse)
         conn_h1_idle(c);
     else {
@@ -433,6 +437,44 @@ static bool has_token(const Headers* h, Str name, Str tok) {
 }
 
 /**
+ * Send a request again that its proxy has not let through for want of a login: on this connection
+ * when what the proxy says has been read, else on a new one.
+ * @param c (Conn*) framed for that answer
+ * @return (void)
+ */
+static void send_again(Conn* c) {
+    Xfer* x = c->x;
+    if (c->keep && c->req_sent && c->g->proxy->scheme != LOGIN_NEGOTIATE) {
+        c->login.again = true;
+        return;
+    }
+    if (++c->g->redials > 8) {
+        conn_fail(c, NET_PROXY_ASKS);
+        return;
+    }
+    c->x    = NULL;
+    x->c    = NULL;
+    c->dead = c->net->pump = true;
+    xfer_requeue(x);
+}
+
+/**
+ * Tell the login of a proxy how a request went.
+ * @param c (Conn*)
+ * @param h (const H1Head*) of the answer
+ * @param asks (bool) the proxy wants to know who we are
+ * @return (bool) false: the connection has failed for want of that
+ */
+static bool login_taken(Conn* c, const H1Head* h, bool asks) {
+    const char* err = asks ? proxy_login_answer(c, &h->h) : NULL;
+    if (err)
+        conn_fail(c, err);
+    else if (!asks)
+        proxy_login_ok(c);
+    return !err;
+}
+
+/**
  * Act on a response head: settle the body framing and whether the connection can be reused.
  * @param c (Conn*)
  * @param h (H1Head*)
@@ -452,10 +494,9 @@ static void on_head(Conn* c, H1Head* h) {
             conn_fail(c, "http: too many interim responses");
         return;
     }
-    if (h->status == 407 && by_proxy(c)) {
-        conn_fail(c, tunnel_login_error(&h->h));
+    const bool asks = h->status == 407 && by_proxy(c);
+    if (by_proxy(c) && !login_taken(c, h, asks))
         return;
-    }
     TeScan te = {0};
     headers_split(&h->h, S("Transfer-Encoding"), te_cb, &te);
     i64 len      = h1_content_length(&h->h);
@@ -484,6 +525,10 @@ static void on_head(Conn* c, H1Head* h) {
     } else {
         c->body = B_EOF;
         c->keep = false;
+    }
+    if (asks) {
+        send_again(c);
+        return;
     }
     x->got_head = true;
     alt_learn(c, &h->h);
@@ -533,7 +578,7 @@ void h1_input(Conn* c) {
                 return;
             if (r == 2)
                 finish_ok(c);
-            else
+            else if (!c->login.again)
                 x->ops->data(x, out);
             continue;
         }
@@ -547,7 +592,8 @@ void h1_input(Conn* c) {
         c->in_off += n;
         if (c->body == B_LEN)
             c->body_left -= (i64)n;
-        x->ops->data(x, str_n(in.p, n));
+        if (!c->login.again)
+            x->ops->data(x, str_n(in.p, n));
     }
 }
 
