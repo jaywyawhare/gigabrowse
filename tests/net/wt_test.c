@@ -169,7 +169,8 @@ static Session* ask(Net* n, Str url, WsReach reach) {
     Session* g     = xcalloc(1, sizeof *g);
     g->n           = n;
     WsCallbacks cb = {g, on_open, on_message, on_closed, on_error};
-    g->w = wt_connect_within(n, url, S("https://localhost"), S("https://localhost"), &reach, &cb);
+    g->w = wt_connect_within(n, url, NULL, 0, S("https://localhost"), S("https://localhost"),
+                             &reach, &cb);
     return g;
 }
 

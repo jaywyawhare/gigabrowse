@@ -1,4 +1,5 @@
 #include "sock.h"
+#include "fetch.h"
 #include "streams.h"
 
 enum {
@@ -6,7 +7,10 @@ enum {
     WRITE_AHEAD    = 256 << 10,
     DATAGRAMS_MOST = 1000,
     INCOMING_MOST  = 1000,
-    REASON_MOST    = 1024
+    REASON_MOST    = 1024,
+    PROTOCOL_MOST  = 512,
+    PROTOCOLS_MOST = 100,
+    OPTIONS_MOST   = 8 << 10
 };
 
 enum { T_CONNECTING, T_OPEN, T_OVER };
@@ -25,7 +29,8 @@ typedef struct Transport {
     u8 state;
     u32 close_code, max_datagram;
     Buf close_reason;
-    JSValue ready, closed, draining, datagrams, in_uni, in_bidi;
+    JSValue ready, closed, draining, datagrams, in_uni, in_bidi, answered;
+    Buf offered, protocol;
     VEC(Stream*) streams;
     u64 tokens;
 } Transport;
@@ -86,6 +91,7 @@ static void transport_trace(JSTracer* t, void* p) {
     js_trace(t, x->datagrams);
     js_trace(t, x->in_uni);
     js_trace(t, x->in_bidi);
+    js_trace(t, x->answered);
     for (size_t i = 0; i < x->streams.n; i++)
         js_trace(t, x->streams.p[i]->s.self);
 }
@@ -101,6 +107,8 @@ static void transport_done(JSRuntime* rt, void* p) {
     if (t->s)
         sock_free(t->s);
     buf_free(&t->close_reason);
+    buf_free(&t->offered);
+    buf_free(&t->protocol);
     vec_free(&t->streams);
 }
 
@@ -574,13 +582,62 @@ static void heard(Web* w, Transport* t, const WtMsg* m) {
 }
 
 /**
- * Connection callback: the request was accepted; the session is ready once its limits are known.
- * @param ud (void*)
- * @param protocol (Str)
+ * Take the protocol that the server chose, if it is one that was offered.
+ * @param t (Transport*)
+ * @param value (Str) a string of RFC 8941
+ * @return (void)
+ */
+static void take_protocol(Transport* t, Str value) {
+    Buf name = {0};
+    value    = str_trim(value);
+    if (value.n < 2 || value.p[0] != '"')
+        return;
+    for (size_t i = 1; i < value.n && value.p[i] != '"'; i++) {
+        i += value.p[i] == '\\' && i + 1 < value.n;
+        buf_putc(&name, value.p[i]);
+    }
+    for (Str left = buf_str(&t->offered); left.n;) {
+        const ptrdiff_t end = str_find_ch(left, '\n');
+        if (end < 0)
+            break;
+        if (str_eq(str_sub(left, 0, (size_t)end), buf_str(&name))) {
+            t->protocol.n = 0;
+            buf_puts(&t->protocol, buf_str(&name));
+        }
+        left = str_sub(left, (size_t)end + 1, left.n);
+    }
+    buf_free(&name);
+}
+
+/**
+ * WsCallbacks.open: the headers that the server answered with, a line each.
+ * @param ud (void*) Transport
+ * @param lines (Str)
  * @param extensions (Str)
  * @return (void)
  */
-static void on_open(void* ud, Str protocol, Str extensions) {}
+static void on_open(void* ud, Str lines, Str extensions) {
+    Transport* t = ud;
+    Web* w       = t->op.w;
+    UNUSED(extensions);
+    web_enter(w);
+    WebHeaders* h = web_headers_new(w, GUARD_IMMUTABLE);
+    t->answered   = h->o.self;
+    for (Str left = lines; left.n;) {
+        const ptrdiff_t end = str_find_ch(left, '\n');
+        const Str line      = str_sub(left, 0, end < 0 ? left.n : (size_t)end);
+        left                = str_sub(left, line.n + 1, left.n);
+        const ptrdiff_t at  = str_find(line, S(": "));
+        if (at <= 0)
+            continue;
+        const Str name  = str_sub(line, 0, (size_t)at),
+                  value = str_sub(line, (size_t)at + 2, line.n);
+        headers_add(&h->h, name, value);
+        if (str_ieq(name, S("wt-protocol")))
+            take_protocol(t, value);
+    }
+    web_leave(w);
+}
 
 /**
  * Connection callback: a message of the session.
@@ -698,6 +755,84 @@ static JSValue datagram_writable(Web* w, JSValue tv) {
     return web_writable(w, datagram_write, NULL, NULL, tv);
 }
 
+/**
+ * Write the protocols that a page offers, which have to be short, printable and each one once.
+ * @param w (WCall*)
+ * @param list (const WVal*) a sequence of DOMString
+ * @param offer (Buf*) gets a line for each name
+ * @param options (Buf*) gets the lines for the network
+ * @return (bool) false: threw
+ */
+static bool offer_protocols(WCall* w, const WVal* list, Buf* offer, Buf* options) {
+    for (u32 i = 0; i < list->seq.n; i++) {
+        const Str name = list->seq.v[i].s;
+        bool ok        = name.n && name.n <= PROTOCOL_MOST && list->seq.n <= PROTOCOLS_MOST;
+        for (size_t k = 0; ok && k < name.n; k++)
+            ok = (u8)name.p[k] >= ' ' && (u8)name.p[k] <= '~';
+        for (u32 k = 0; ok && k < i; k++)
+            ok = !str_eq(list->seq.v[k].s, name);
+        if (!ok) {
+            web_fail(w, "SyntaxError", "The protocol '" STR_FMT "' is invalid.", STR_ARG(name));
+            return false;
+        }
+        buf_printf(offer, STR_FMT "\n", STR_ARG(name));
+        buf_printf(options, "p " STR_FMT "\n", STR_ARG(name));
+    }
+    return true;
+}
+
+/**
+ * Write the lines that tell the network what a session is to be asked with.
+ * @param w (WCall*)
+ * @param d (const WVal*) the members of WebTransportOptions
+ * @param offer (Buf*)
+ * @param options (Buf*)
+ * @return (bool) false: threw
+ */
+static bool session_options(WCall* w, const WVal* d, Buf* offer, Buf* options) {
+    WebHeaders* h = web_headers_new(w->w, GUARD_REQUEST);
+    if (d[WD_WebTransportOptions_headers].has &&
+        !web_headers_fill(w, h, &d[WD_WebTransportOptions_headers]))
+        return false;
+    for (size_t i = 0; i < h->h.n; i++)
+        buf_printf(options, "h " STR_FMT ": " STR_FMT "\n", STR_ARG(h->h.p[i].name),
+                   STR_ARG(h->h.p[i].value));
+    if (!offer_protocols(w, &d[WD_WebTransportOptions_protocols], offer, options))
+        return false;
+    if (options->n <= OPTIONS_MOST)
+        return true;
+    web_type_error(w, "The headers and protocols are too long.");
+    return false;
+}
+
+/**
+ * Open the connection of a session.
+ * @param t (Transport*)
+ * @param url (Str)
+ * @param options (Str) lines
+ * @return (void)
+ */
+static void connect(Transport* t, Str url, Str options) {
+    Web* me        = t->op.w;
+    WsCallbacks cb = {t, on_open, on_message, on_closed, on_error};
+    Buf o          = {0};
+    VEC(Str) lines = {0};
+    for (Str left = options; left.n;) {
+        const ptrdiff_t end = str_find_ch(left, '\n');
+        vec_push(&lines, str_sub(left, 0, (size_t)end));
+        left = str_sub(left, (size_t)end + 1, left.n);
+    }
+    web_origin(me, &o);
+    if (me->worker)
+        web_worker_breaches(me, S(""), url);
+    t->s = sock_open(me, me->worker ? web_worker_rules(me->worker) : NULL, url, lines.p,
+                     (int)lines.n, buf_str(&o), &cb, true, false);
+    if (!t->s)
+        web_post_task(me, refused, SELF(t), NULL, 0);
+    vec_free(&lines);
+    buf_free(&o);
+}
+
 WEB_CTOR(WebTransport) {
     Web* me = w->w;
     Url u;
@@ -707,15 +842,20 @@ WEB_CTOR(WebTransport) {
                       : u.has_fragment              ? "The URL contains a fragment identifier."
                                                     : NULL;
     bool hashes     = w->a[1].dict[WD_WebTransportOptions_serverCertificateHashes].seq.n;
-    Transport* t    = why || hashes ? NULL : web_obj_new_ctor(w, sizeof *t);
+    Buf offer = {0}, options = {0};
+    bool asked   = !why && !hashes && session_options(w, w->a[1].dict, &offer, &options);
+    Transport* t = asked ? web_obj_new_ctor(w, sizeof *t) : NULL;
     if (!t) {
         url_free(&u);
+        buf_free(&offer);
+        buf_free(&options);
         if (why)
             return web_fail(w, "SyntaxError", "%s", why);
         return hashes
                    ? web_fail(w, "NotSupportedError", "serverCertificateHashes is not supported.")
                    : JS_EXCEPTION;
     }
+    t->offered   = offer;
     JSValue v    = SELF(t);
     t->ready     = quiet_promise(me);
     t->closed    = quiet_promise(me);
@@ -727,18 +867,10 @@ WEB_CTOR(WebTransport) {
     d->tv        = v;
     d->readable  = web_readable(me, NULL, drop_incoming, v, 1, false);
     d->writable  = datagram_writable(me, v);
-    Buf o        = {0};
-    web_origin(me, &o);
     web_op_add(me, &t->op, v, kill);
-    WsCallbacks cb = {t, on_open, on_message, on_closed, on_error};
-    if (me->worker)
-        web_worker_breaches(me, S(""), u.href);
-    t->s = sock_open(me, me->worker ? web_worker_rules(me->worker) : NULL, u.href, NULL, 0,
-                     buf_str(&o), &cb, true, false);
-    if (!t->s)
-        web_post_task(me, refused, v, NULL, 0);
+    connect(t, u.href, buf_str(&options));
     url_free(&u);
-    buf_free(&o);
+    buf_free(&options);
     return v;
 }
 
@@ -761,7 +893,13 @@ WEB_GET(WebTransport, reliability) {
 
 WEB_GET(WebTransport, congestionControl) { return web_str(w->w, S("default")); }
 
-WEB_GET(WebTransport, protocol) { return web_str(w->w, S("")); }
+WEB_GET(WebTransport, protocol) {
+    return web_str(w->w, TRANSPORT->protocol.n ? buf_str(&TRANSPORT->protocol) : S(""));
+}
+
+WEB_GET(WebTransport, responseHeaders) {
+    return TRANSPORT->answered ? TRANSPORT->answered : JS_NULL;
+}
 
 WEB_OP(WebTransport, close) {
     Transport* t = TRANSPORT;

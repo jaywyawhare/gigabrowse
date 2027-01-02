@@ -3416,6 +3416,7 @@ JSValue wi_WebTransport_incomingUnidirectionalStreams_get(WCall* w);
 JSValue wi_WebTransport_protocol_get(WCall* w);
 JSValue wi_WebTransport_ready_get(WCall* w);
 JSValue wi_WebTransport_reliability_get(WCall* w);
+JSValue wi_WebTransport_responseHeaders_get(WCall* w);
 JSValue wi_WheelEvent_wheelDeltaX_get(WCall* w);
 JSValue wi_WheelEvent_wheelDeltaY_get(WCall* w);
 JSValue wi_WheelEvent_wheelDelta_get(WCall* w);
@@ -45893,6 +45894,12 @@ static const WebMember m_WebTransport[] = {{.name  = "ready",
                                             .fn    = wi_WebTransport_congestionControl_get,
                                             .set   = NULL,
                                             .type  = t3131},
+                                           {.name  = "responseHeaders",
+                                            .kind  = WM_ATTR,
+                                            .flags = 0,
+                                            .fn    = wi_WebTransport_responseHeaders_get,
+                                            .set   = NULL,
+                                            .type  = t3133},
                                            {.name  = "protocol",
                                             .kind  = WM_ATTR,
                                             .flags = 0,
@@ -57394,7 +57401,7 @@ const WebIface web_ifaces[] = {
      .last        = 612,
      .flags       = WIF_SECURE | WIF_WORKER | WIF_SERVICE,
      .members     = m_WebTransport,
-     .nmembers    = 12,
+     .nmembers    = 13,
      .ops         = &wc_WebTransport,
      .ctor        = wi_WebTransport_ctor,
      .ctor_length = 1,

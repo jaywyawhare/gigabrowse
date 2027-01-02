@@ -470,8 +470,8 @@ typedef struct WsReach {
 
 WsConn* ws_connect_within(Net* n, Str url, const Str* protocols, int nprotocols, Str origin,
                           Str top_origin, const WsReach* reach, const WsCallbacks* cb);
-WsConn* wt_connect_within(Net* n, Str url, Str origin, Str top_origin, const WsReach* reach,
-                          const WsCallbacks* cb);
+WsConn* wt_connect_within(Net* n, Str url, const Str* options, int noptions, Str origin,
+                          Str top_origin, const WsReach* reach, const WsCallbacks* cb);
 void ws_send(WsConn* w, Str data, bool binary);
 void ws_close(WsConn* w, int code, Str reason);
 size_t ws_buffered(WsConn* w);

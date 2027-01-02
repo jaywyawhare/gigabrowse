@@ -406,7 +406,12 @@ static void hs_headers(Xfer* x, int status, Str reason, Headers* h) {
             fail(w, 0, "server refused the session");
             return;
         }
-        post(w, EV_WS_OPEN, (Buf){0}, NULL, 0, false);
+        Buf answered = {0};
+        for (size_t i = 0; i < h->n && answered.n < 32 << 10; i++)
+            if (!str_starts(h->p[i].name, S(":")) && !str_ieq(h->p[i].name, S("set-cookie")))
+                buf_printf(&answered, STR_FMT ": " STR_FMT "\n", STR_ARG(h->p[i].name),
+                           STR_ARG(h->p[i].value));
+        post(w, EV_WS_OPEN, answered, NULL, 0, false);
         if (x->wire) {
             netwire_socket_take(x, false, false);
             w->st       = W_OPEN;
@@ -618,15 +623,62 @@ static void handshake_headers(WsConn* w, bool tls) {
 }
 
 /**
+ * Add a header that a script asks for with a WebTransport session, if it may set it.
+ * @param h (Headers*)
+ * @param line (Str) "name: value"
+ * @return (void)
+ */
+static void script_header(Headers* h, Str line) {
+    const ptrdiff_t at = str_find(line, S(": "));
+    if (at < 0)
+        return;
+    const Str name = str_sub(line, 0, (size_t)at), text = str_sub(line, (size_t)at + 2, line.n);
+    if (header_name_ok(name) && header_value_ok(text) && !header_forbidden(name, text) &&
+        !str_ieq(str_sub(name, 0, 3), S("wt-")))
+        headers_add(h, name, text);
+}
+
+/**
+ * Append a protocol to the list that the server chooses one from, as a string of RFC 8941.
+ * @param list (Buf*)
+ * @param name (Str)
+ * @return (void)
+ */
+static void offered(Buf* list, Str name) {
+    for (size_t i = 0; i < name.n; i++)
+        if ((u8)name.p[i] < ' ' || (u8)name.p[i] > '~')
+            return;
+    buf_puts(list, list->n ? S(", \"") : S("\""));
+    for (size_t i = 0; i < name.n; i++) {
+        if (name.p[i] == '"' || name.p[i] == '\\')
+            buf_putc(list, '\\');
+        buf_putc(list, name.p[i]);
+    }
+    buf_putc(list, '"');
+}
+
+/**
  * Add the headers of the request that opens a WebTransport session; no cookies and no credentials.
  * @param w (WsConn*)
  * @return (void)
  */
 static void session_headers(WsConn* w) {
     Headers* h = &w->x.h;
+    Buf list   = {0};
     headers_add(h, S("User-Agent"), str_c(w->net->user_agent));
     headers_add(h, S("Origin"), buf_str(&w->origin_s));
     headers_add(h, S("Sec-WebTransport-Http3-Draft02"), S("1"));
+    for (size_t i = 0; i < w->protocols.n; i++) {
+        const Str line = w->protocols.p[i].name;
+        const Str rest = str_sub(line, 2, line.n);
+        if (str_starts(line, S("h ")))
+            script_header(h, rest);
+        else if (str_starts(line, S("p ")))
+            offered(&list, rest);
+    }
+    if (list.n)
+        headers_add(h, S("WT-Available-Protocols"), buf_str(&list));
+    buf_free(&list);
 }
 
 /**
@@ -1269,7 +1321,7 @@ static WsConn* connect_new(Net* n, Str url, const Str* protocols, int nprotocols
         buf_puts(&w->top_s, top_origin);
     buf_puts(&w->origin_s, w->origin.opaque || str_starts(origin, S("file:")) ? S("null") : origin);
     for (int i = 0; i < nprotocols; i++)
-        if (header_name_ok(protocols[i]))
+        if (wt || header_name_ok(protocols[i]))
             headers_add(&w->protocols, protocols[i], S(""));
     send_cmd(w, CMD_WS_OPEN, (Str){0}, 0, false);
     return w;
@@ -1296,15 +1348,17 @@ WsConn* ws_connect_within(Net* n, Str url, const Str* protocols, int nprotocols,
  * Open a WebTransport session.
  * @param n (Net*)
  * @param url (Str) https
+ * @param options (const Str*) lines: "h name: value" a header, "p name" a protocol that is spoken
+ * @param noptions (int)
  * @param origin (Str)
  * @param top_origin (Str)
  * @param reach (const WsReach*)
  * @param cb (const WsCallbacks*)
  * @return (WsConn*)
  */
-WsConn* wt_connect_within(Net* n, Str url, Str origin, Str top_origin, const WsReach* reach,
-                          const WsCallbacks* cb) {
-    return connect_new(n, url, NULL, 0, origin, top_origin, reach, cb, true);
+WsConn* wt_connect_within(Net* n, Str url, const Str* options, int noptions, Str origin,
+                          Str top_origin, const WsReach* reach, const WsCallbacks* cb) {
+    return connect_new(n, url, options, noptions, origin, top_origin, reach, cb, true);
 }
 
 /**

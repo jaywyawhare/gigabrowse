@@ -185,7 +185,8 @@ static bool connect_to(FarProcess* pr, const FmSocket* q) {
     WsReach reach  = pr->pages.n ? page_reach(pr->pages.p[0]->p) : (WsReach){.outside = NEAR_ALL};
     reach.near_ask = 0;
     reach.barred   = q->barred || far_all_barred(pr);
-    s->c = q->transport ? wt_connect_within(pr->b->net, q->url, q->origin, q->top, &reach, &cb)
+    s->c = q->transport ? wt_connect_within(pr->b->net, q->url, protocols.p, (int)protocols.n,
+                                            q->origin, q->top, &reach, &cb)
                         : ws_connect_within(pr->b->net, q->url, protocols.p, (int)protocols.n,
                                             q->origin, q->top, &reach, &cb);
     vec_free(&protocols);

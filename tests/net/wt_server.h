@@ -429,6 +429,9 @@ static void wts_answer(WtsPeer* p, WtsStream* s, const Headers* h) {
                                STR_ARG(h->p[i].name), STR_ARG(h->p[i].value));
     qpack_encode(&e, S(":status"), deny ? S("403") : S("200"), false, &need, &f);
     qpack_encode(&e, S("set-cookie"), S("transport=1"), false, &need, &f);
+    qpack_encode(&e, S("x-answer"), S("here"), false, &need, &f);
+    if (str_find(headers_get(h, S("wt-available-protocols")), S("\"two\"")) >= 0)
+        qpack_encode(&e, S("wt-protocol"), S("\"two\""), false, &need, &f);
     qpack_prefix(&e, need, &b);
     buf_puts(&b, buf_str(&f));
     put_varint(&s->out, 1);

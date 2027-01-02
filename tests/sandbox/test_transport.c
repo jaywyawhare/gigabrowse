@@ -63,6 +63,14 @@ static Buf g_html;
     "  t.close({closeCode: 3, reason: 'done'}); const i = await t.closed;\n"                       \
     "  return [i.closeCode, i.reason, await read, (await ins).done, await "                        \
     "t.createUnidirectionalStream().catch(e => e.name)].join(); },\n"                              \
+    "async asked() {\n"                                                                            \
+    "  const t = make('/echo', {headers: {'x-mine': 'yes', Cookie: 'no', 'wt-x': 'no'}, "          \
+    "protocols: ['one', 'two']});\n"                                                               \
+    "  const before = t.responseHeaders; await t.ready;\n"                                         \
+    "  const bad = [['a', 'a'], [''], ['\\u00e9']].map(p => { try { make('/', {protocols: p}); } " \
+    "catch (e) { return e.name; } });\n"                                                           \
+    "  return [before, t.protocol, t.responseHeaders.get('x-answer'), "                            \
+    "t.responseHeaders.has('set-cookie'), ...bad].join(); },\n"                                    \
     "async closed() {\n"                                                                           \
     "  const t = make('/close'); const i = await t.closed; return [i.closeCode, "                  \
     "i.reason].join(); "                                                                           \
@@ -199,6 +207,10 @@ static void run(bool far, bool get_only) {
         page_step(p, 2);
     CHECK(atomic_load(&g_server.close_code) == 3);
     says(p, "closed", "7,bye");
+    says(p, "asked", ",two,here,false,SyntaxError,SyntaxError,SyntaxError");
+    CHECK(strstr(g_server.heads, "x-mine: yes\n") && !strstr(g_server.heads, "ookie: no") &&
+          !strstr(g_server.heads, "wt-x") &&
+          strstr(g_server.heads, "wt-available-protocols: \"one\", \"two\"\n"));
     says(p, "pushed", "pingpong");
     says(p, "refused",
          "WebTransportError,session, WebTransportError,session, SyntaxError SyntaxError "

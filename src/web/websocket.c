@@ -119,7 +119,8 @@ static Sock* sock_service(const Sock* s, const WsCallbacks* cb) {
     Sock* up = xcalloc(1, sizeof *up);
     up->refs = 1;
     up->cb   = *cb;
-    up->c = s->transport ? wt_connect_within(net, s->url, s->origin, top, &reach, &up->cb)
+    up->c = s->transport ? wt_connect_within(net, s->url, s->protos.p, (int)s->protos.n, s->origin,
+                                             top, &reach, &up->cb)
                          : ws_connect_within(net, s->url, s->protos.p, (int)s->protos.n, s->origin,
                                              top, &reach, &up->cb);
     return up;
@@ -269,7 +270,7 @@ Sock* sock_open(Web* w, const CspWorker* who, Str url, const Str* protos, int n,
         WsReach reach = page_reach(w->page);
         reach.barred |= barred;
         Str top = page_top_origin(w->page);
-        s->c    = transport ? wt_connect_within(net, url, origin, top, &reach, cb)
+        s->c    = transport ? wt_connect_within(net, url, protos, n, origin, top, &reach, cb)
                             : ws_connect_within(net, url, protos, n, origin, top, &reach, cb);
         return s;
     }
