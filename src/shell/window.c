@@ -84,12 +84,12 @@ void win_dirty(Win* w, u32 l) {
 static bool is_active(const Tab* t) { return t->win && win_tab(t->win) == t; }
 
 /**
- * Set the window title from the active tab.
+ * Set the window title from the active tab; the page of an extension's button does not name it.
  * @param w (Win*)
  * @return (void)
  */
 void win_update_title(Win* w) {
-    Tab* t = win_tab(w);
+    Tab* t = w->peek && w->peek->popup[0] ? win_base(w) : win_tab(w);
     if (!t)
         return;
     Buf b = {0};

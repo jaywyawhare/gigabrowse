@@ -1,5 +1,6 @@
 #include "../../src/shell/linux_app.c"
 #include "../../src/shell/linux_xlib.h"
+#include "../../src/shell/window_priv.h"
 #define FAKE_ENGINE_NO_MAIN
 #include "fake_engine.c"
 #include "../scratch.h"
@@ -13,7 +14,7 @@ static struct {
     Frame last;
     int shows, raised, away, lents;
     Rect r;
-    Buf primary, lent, ask_name;
+    Buf primary, lent, ask_name, title;
     bool lent_uris, ask_ok;
     int ask_root, ask_n, ask_focus, ask_kind, ask_step, ask_was;
     Buf landed;
@@ -123,12 +124,15 @@ static int no_fd(void) { return -1; }
 static f64 never(void) { return INFINITY; }
 
 /**
- * Do nothing with a title.
+ * Keep the title of the window.
  * @param p (PWin*)
  * @param title (const char*)
  * @return (void)
  */
-static void titled(PWin* p, const char* title) {}
+static void titled(PWin* p, const char* title) {
+    seen.title.n = 0;
+    buf_puts(&seen.title, str_c(title));
+}
 
 /**
  * Do nothing with a cursor.
@@ -319,6 +323,23 @@ static void looked_up(void) {
     xim_looked("\xFC", 1, &b);
     CHECK_STR(buf_str(&b), S("\xC3\xBC"));
     buf_free(&b);
+}
+
+/**
+ * Check that the page over the window that an extension's button opens leaves the title alone.
+ * @param w (Win*)
+ * @return (void)
+ */
+static void popup_title(Win* w) {
+    win_update_title(w);
+    char* was = str_dupz(buf_str(&seen.title));
+    peek_show(w, tab_make(w, S("https://popup.example/"), S("Popup")));
+    snprintf(w->peek->popup, sizeof w->peek->popup, "x");
+    win_update_title(w);
+    CHECK_STR(buf_str(&seen.title), str_c(was));
+    peek_close(w);
+    rounds(30);
+    free(was);
 }
 
 /**
@@ -704,6 +725,7 @@ int main(void) {
     pictures(w);
     typing(w);
     alt_graph(w);
+    popup_title(w);
     questions(w);
     fingers(w);
     second_start(w);
