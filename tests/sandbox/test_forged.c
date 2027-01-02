@@ -264,6 +264,8 @@ static void test_forged(void) {
     with("origin", false);
     CHECK(!seen_forged);
     with("socket", false);
+    with("delete", false);
+    CHECK(!seen_delete);
 }
 
 /**

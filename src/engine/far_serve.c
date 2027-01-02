@@ -326,6 +326,67 @@ static void headers_of_page(Str lines, Buf* out) {
 }
 
 /**
+ * Tell whether a request that no server is asked about first has only what a page may give one: a
+ * method of links and forms, and headers that the engine or a page may set.
+ * @param q (const FmFetch*)
+ * @return (bool)
+ */
+static bool is_simple(const FmFetch* q) {
+    static const char* const names[] = {"accept",
+                                        "accept-encoding",
+                                        "accept-language",
+                                        "cache-control",
+                                        "content-language",
+                                        "content-type",
+                                        "ping-from",
+                                        "ping-to",
+                                        "pragma",
+                                        "range",
+                                        "upgrade-insecure-requests"};
+    static const char* const types[] = {"application/x-www-form-urlencoded", "multipart/form-data",
+                                        "text/plain", "text/ping", "application/csp-report"};
+    if (q->method.n && !str_eq(q->method, S("GET")) && !str_eq(q->method, S("HEAD")) &&
+        !str_eq(q->method, S("POST")))
+        return false;
+    for (Str lines = q->headers; lines.n;) {
+        const ptrdiff_t end = str_find_ch(lines, '\n');
+        const Str line      = str_sub(lines, 0, end < 0 ? lines.n : (size_t)end);
+        const ptrdiff_t at  = str_find_ch(line, ':');
+        const Str name      = str_sub(line, 0, at < 0 ? line.n : (size_t)at);
+        const Str value     = str_sub(line, name.n + 1, line.n);
+        const ptrdiff_t cut = str_find_ch(value, ';');
+        const Str type      = http_trim(str_sub(value, 0, cut < 0 ? value.n : (size_t)cut));
+        bool known = false, typed = !str_ieq(name, S("content-type"));
+        for (size_t i = 0; i < ARRAY_LEN(names); i++)
+            known |= str_ieq(name, str_c(names[i]));
+        for (size_t i = 0; i < ARRAY_LEN(types); i++)
+            typed |= str_ieq(type, str_c(types[i]));
+        if (!known || !typed)
+            return false;
+        lines = str_sub(lines, line.n + 1, lines.n);
+    }
+    return true;
+}
+
+/**
+ * Tell whether an address is of the origin that a request comes from.
+ * @param url (Str)
+ * @param origin (Str)
+ * @return (bool)
+ */
+static bool same_origin(Str url, Str origin) {
+    Url u;
+    Buf b = {0};
+    if (!url_parse(url, NULL, &u))
+        return false;
+    url_origin(&u, &b);
+    const bool same = !str_eq(origin, S("null")) && str_eq(buf_str(&b), origin);
+    url_free(&u);
+    buf_free(&b);
+    return same;
+}
+
+/**
  * Hold a request against what the renderer is, with the checks of the broker.
  * @param pr (const FarProcess*)
  * @param q (const FmFetch*)
@@ -340,6 +401,9 @@ static SbVerdict check(const FarProcess* pr, const FmFetch* q) {
     const bool frame  = q->mode == MODE_NAVIGATE && (plugin || str_eq(q->dest, S("iframe")));
     if (q->mode == MODE_NAVIGATE && !frame)
         return SB_END;
+    if ((q->mode == MODE_NO_CORS || frame) && str_starts(q->url, S("http")) &&
+        !same_origin(q->url, q->origin) && !is_simple(q))
+        return SB_REFUSE;
     if (str_starts(q->url, S("chrome-extension://")))
         return frame || (q->method.n && !str_eq(q->method, S("GET"))) ? SB_REFUSE : SB_ALLOW;
     Buf headers = {0};
