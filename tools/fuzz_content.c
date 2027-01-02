@@ -4,6 +4,8 @@
 #include "paint.h"
 #include "regexp.h"
 #include "xpath.h"
+#include "../src/engine/internal.h"
+#include "../src/shell/feed.h"
 #include "../src/image/checksum.h"
 #include "../src/text/internal.h"
 
@@ -541,6 +543,39 @@ static void visit(Str html, f64 ms) {
 }
 
 /**
+ * Read a feed, or a page that names one.
+ * @param in (Str) a byte of what to do, a line for the content type, then the text
+ * @return (void)
+ */
+static void run_feed(Str in) {
+    u8 how   = fuzz_byte(&in);
+    Str type = fuzz_line(&in);
+    Feed f   = {0};
+    feed_parse(in, how & 1, type, S("https://a.test/dir/feed"), 1.7e12, &f);
+    feed_free(&f);
+}
+
+/**
+ * Read a Content-Security-Policy and ask it about an address.
+ * @param in (Str) a byte of what to do, a line for the address, then the policy
+ * @return (void)
+ */
+static void run_csp(Str in) {
+    static const char* const dest[] = {"script", "style", "image", "connect", "frame", "worker"};
+    u8 how                          = fuzz_byte(&in);
+    Str url                         = fuzz_line(&in);
+    Url self                        = {0};
+    if (!url_parse(S("https://a.test/dir/page"), NULL, &self))
+        return;
+    Csp* c = csp_add(NULL, in, &self, how & 1, how & 2);
+    for (size_t i = 0; i < ARRAY_LEN(dest); i++)
+        csp_allows(c, str_c(dest[i]), url, how & 4);
+    csp_evals(c);
+    csp_unref(c);
+    url_free(&self);
+}
+
+/**
  * Open a page.
  * @param in (Str)
  * @return (void)
@@ -609,15 +644,15 @@ static const Str text_seeds[] = {S("\2\x81\x30\x81\x30\xB0\xA1\xFE\x39"),
                                  S("\x4F<meta charset=euc-kr>\xB0\xA1")};
 static const Str css_seeds[]  = {
     S("@media (min-width:1px) and (hover){.a{color:red;margin:1px calc(2em + 3%);&:hover>b{--x:{a}"
-        "}}}@supports (display:grid){p{grid:auto-flow/repeat(2,[a] 1fr)}}@keyframes k{0%,50%{top:0}"
-        "to{top:1px}}*{animation:k 1s steps(2) infinite;transition:all .1s}"),
+      "}}}@supports (display:grid){p{grid:auto-flow/repeat(2,[a] 1fr)}}@keyframes k{0%,50%{top:0}"
+      "to{top:1px}}*{animation:k 1s steps(2) infinite;transition:all .1s}"),
     S("@layer a,b.c;@container n (width>1px) and style(--v:3px){li::before{content:counter(i,x) "
-        "attr(id)}}@counter-style x{system:cyclic;symbols:'a' '\\62'}@property --q{syntax:'<length>';"
-        "inherits:false;initial-value:0px}@scope(.a)to(.b){:scope{width:var(--q,1px)}}@font-face{"
-        "font-family:F;src:url(x)format('woff2');unicode-range:U+4??}"),
+      "attr(id)}}@counter-style x{system:cyclic;symbols:'a' '\\62'}@property --q{syntax:'<length>';"
+      "inherits:false;initial-value:0px}@scope(.a)to(.b){:scope{width:var(--q,1px)}}@font-face{"
+      "font-family:F;src:url(x)format('woff2');unicode-range:U+4??}"),
     S("div:has(> p:nth-child(2n+1 of .c)):not(#x,.y)|a,[data-x^='y' i]{background:url(a)0 0/cover,"
-        "linear-gradient(in oklch,red 1%,hsl(from red h s l/.5));font:italic 1em/2 'A',serif;filter:"
-        "blur(1px);transform:matrix(1,2,3,4,5,6)rotate(1turn);clip-path:path('M0 0L1 1z')}"),
+      "linear-gradient(in oklch,red 1%,hsl(from red h s l/.5));font:italic 1em/2 'A',serif;filter:"
+      "blur(1px);transform:matrix(1,2,3,4,5,6)rotate(1turn);clip-path:path('M0 0L1 1z')}"),
 };
 static const Str query_seeds[] = {
     S("\0not screen and (min-width: 20em), (400px <= width < 90rem) or (resolution > 1.5dppx)"),
@@ -711,6 +746,21 @@ static const Str api_seeds[] = {
       "2020-W05\n[a-z]+"),
     S("\x13[{\"opacity\":\"0\",\"offset\":0.5}]")};
 
+static const Str feed_seeds[] = {
+    S("\0application/rss+xml\n<rss><channel><title>t</title><item><title>a</title><link>/a</link>"
+      "<guid>1</guid><pubDate>Sun, 06 Nov 1994 08:49:37 GMT</pubDate></item></channel></rss>"),
+    S("\0application/atom+xml\n<feed xmlns='http://www.w3.org/2005/Atom' xml:base='/b/'><entry>"
+      "<link href='x'/><updated>2027-01-02T10:00:00.5+01:00</updated></entry></feed>"),
+    S("\0application/feed+json\n{\"version\":\"https://jsonfeed.org/version/1\",\"items\":[{"
+      "\"id\":\"1\",\"url\":\"/a\",\"date_published\":\"2027-01-02T10:00:00Z\"}]}"),
+    S("\0text/html\n<link rel=alternate type=application/rss+xml href=/f title=x><base href=/d/>"),
+};
+static const Str csp_seeds[] = {
+    S("\0https://b.a.test:8443/x/y?q\ndefault-src 'self' *.a.test:* https://c.test/x/; "
+      "script-src 'nonce-abc' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWG3hSuFU=' "
+      "'strict-dynamic' blob: data:; report-uri /r; sandbox allow-scripts; "
+      "require-trusted-types-for 'script'; trusted-types a b, img-src http://[::1]:80/"),
+};
 #define TARGET(name) {#name, run_##name, name##_seeds, ARRAY_LEN(name##_seeds), NULL}
 
 const FuzzTarget fuzz_targets[] = {TARGET(html),
@@ -727,4 +777,6 @@ const FuzzTarget fuzz_targets[] = {TARGET(html),
                                    TARGET(pack),
                                    TARGET(page),
                                    TARGET(api),
+                                   TARGET(feed),
+                                   TARGET(csp),
                                    {0}};

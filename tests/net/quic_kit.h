@@ -21,7 +21,7 @@ static Net* kit_net(void) {
  * @param n (Net*)
  * @return (void)
  */
-static void kit_net_free(Net* n) {
+__attribute__((unused)) static void kit_net_free(Net* n) {
     conn_tls_free(n);
     os_loop_free(n->loop);
     net_free(n);

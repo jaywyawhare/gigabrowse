@@ -196,7 +196,7 @@ static void run_head(Str in) {
     ask_headers(&h.h, &u);
     Str body = str_sub(in, (size_t)n, in.n), slice;
     bool decoded;
-    out.n = 0;
+    buf_free(&out);
     body_decode(&h.h, body, &out, &decoded);
     net_mime_sniff(headers_get(&h.h, S("Content-Type")), body, false, NULL);
     orb_sniff_blocks(body);
