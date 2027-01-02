@@ -23,7 +23,9 @@ enum { WK_FUNC, WK_TABLE, WK_MEMORY, WK_GLOBAL, WK_TAG };
 #define WMODULE_COST(n) ((n) * 5)
 #define WMAX_MODULE ((size_t)1 << 28)
 #define WMAX_PAGES 65536u
+#define WMAX_PAGES64 (1ull << 48)
 #define WMAX_TABLE 10000000u
+#define WMAX_MEMORIES 100u
 #define WMAX_ARITY 1000u
 
 typedef union WSlot {
@@ -61,8 +63,8 @@ typedef struct WSig {
 } WSig;
 
 typedef struct WLimits {
-    u32 min, max;
-    bool has_max, shared;
+    u64 min, max;
+    bool has_max, shared, is64;
 } WLimits;
 
 typedef struct WGlobalType {
@@ -105,6 +107,7 @@ typedef struct WElem {
 
 typedef struct WData {
     u8 mode;
+    u32 mem;
     Str offset, bytes;
 } WData;
 
@@ -288,6 +291,7 @@ u8 wdec_u8(WDec* d);
 u32 wdec_u32(WDec* d);
 i32 wdec_i32(WDec* d);
 i64 wdec_i64(WDec* d);
+u64 wdec_u64(WDec* d);
 i64 wdec_i33(WDec* d);
 const u8* wdec_bytes(WDec* d, size_t n);
 u8 wdec_valtype(WDec* d);
@@ -337,7 +341,8 @@ void wasm_fn_free(struct WFn* f);
 char wasm_simd_shape(u32 sub);
 
 bool wasm_run(JSContext* cx, const WFunc* f, WSlot* base);
-const char* wasm_atomic(WInst* in, u32 sub, u32 offset, WSlot* s);
+const char* wasm_atomic(WInst* in, u32 sub, u32 mem, u64 offset, WSlot* s);
+const char* wasm_far_access(WInst* in, const WIns* i, WSlot* fp);
 
 typedef enum {
     WA_LOAD,
@@ -363,7 +368,7 @@ bool wasm_call_host(JSContext* cx, const WFunc* f, WSlot* s);
 const WHandler* wasm_find_handler(const WInst* in, const WCode* code, u32 pc, const WExn* e);
 void wasm_land(const WHandler* h, WSlot* fp, JSValue v, const WExn* e);
 void wasm_raise(JSContext* cx, WTag* tag, const WSlot* s);
-const char* wasm_bulk_memory(WInst* in, u16 op, const WSlot* s, u32 seg);
+const char* wasm_bulk_memory(WInst* in, const WIns* i, const WSlot* s);
 const char* wasm_table_op(JSContext* cx, WInst* in, const WIns* i, WSlot* s);
 #define WPOLL 2048
 const char* wasm_trap_text(u32 kind);
@@ -455,6 +460,15 @@ void wasm_state_free(JSRuntime* rt);
 JSValue wasm_trap(JSContext* cx, const char* msg);
 JSValue wasm_throw(JSContext* cx, Intrinsic proto, const char* fmt, ...) PRINTF_LIKE(3, 4);
 void wasm_space_free(void* p, size_t n);
+/**
+ * Whether compiled code can run a module: it knows one memory, of 32 bits.
+ * @param m (const WModule*)
+ * @return (bool)
+ */
+static inline bool wasm_plain_memory(const WModule* m) {
+    return !m->nmems || (m->nmems == 1 && !m->mems[0].is64);
+}
+
 WMemory* wasm_memory_new(JSContext* cx, WLimits lim);
 WMemory* wasm_memory_adopt(JSContext* cx, SharedMem* s, WLimits lim);
 u64 wasm_memory_len(WMemory* m);
@@ -474,7 +488,7 @@ bool wasm_from_js(JSContext* cx, JSValue v, u8 type, WSlot* out);
 JSValue wasm_to_js(JSContext* cx, u8 type, const WSlot* s);
 bool wasm_table_init(JSContext* cx, WInst* in, u32 table, u32 seg, u32 dst, u32 src, u32 n,
                      const char** trap);
-bool wasm_data_init(WInst* in, u32 seg, u32 dst, u32 src, u32 n, const char** trap);
+bool wasm_data_init(WInst* in, u32 mem, u32 seg, u64 dst, u32 src, u32 n, const char** trap);
 JSValue wasm_instantiate(JSContext* cx, JSValue mod_obj, JSValue imports, const char* who,
                          JSValue proto);
 void* wasm_opaque(JSContext* cx, JSValue v, int wc);

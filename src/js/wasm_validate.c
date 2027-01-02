@@ -812,28 +812,78 @@ static void op_numeric(WFn* f, WNum n, bool eqz) {
 }
 
 /**
- * There must be a memory.
- * @param f (WFn*)
- * @return (void)
+ * The type of the addresses of a memory.
+ * @param f (const WFn*)
+ * @param mem (u32)
+ * @return (u8)
  */
-static void need_memory(WFn* f) {
-    if (!f->d->m->nmems)
-        FAIL("memory index 0 exceeds number of declared memories (0)");
+static u8 address_of(const WFn* f, u32 mem) { return f->d->m->mems[mem].is64 ? WT_I64 : WT_I32; }
+
+/**
+ * Whether an access to a memory needs the instructions for any memory.
+ * @param f (const WFn*)
+ * @param mem (u32)
+ * @return (bool)
+ */
+static bool is_far(const WFn* f, u32 mem) { return mem || f->d->m->mems[mem].is64; }
+
+typedef struct WMemArg {
+    u64 offset;
+    u32 mem;
+    u8 addr;
+    bool far;
+} WMemArg;
+
+/**
+ * Check a memory index.
+ * @param f (WFn*)
+ * @param mem (u32)
+ * @return (u32)
+ */
+static u32 known_memory(WFn* f, u32 mem) {
+    if (mem >= f->d->m->nmems)
+        FAIL("memory index %u exceeds number of declared memories (%u)", mem, f->d->m->nmems);
+    return mem;
 }
 
 /**
- * Read alignment and offset of a memory access.
+ * Read alignment, memory and offset of a memory access; bit 6 of the alignment says that the
+ * memory is named.
  * @param f (WFn*)
  * @param max_align (u32)
- * @return (u32)
+ * @param exact (bool) the alignment of an atomic access is the only one allowed
+ * @return (WMemArg)
  */
-static u32 memarg(WFn* f, u32 max_align) {
-    u32 align = wdec_u32(f->d);
+static WMemArg memarg(WFn* f, u32 max_align, bool exact) {
+    u32 align  = wdec_u32(f->d);
+    bool named = align >= 64 && align < 128;
+    if (named)
+        align -= 64;
+    if (exact && align != max_align)
+        FAIL("invalid alignment for atomic operation; expected alignment is %u, actual "
+             "alignment is %u",
+             max_align, align);
     if (align > max_align)
         FAIL("invalid alignment; expected maximum alignment is %u, actual alignment is %u",
              max_align, align);
-    need_memory(f);
-    return wdec_u32(f->d);
+    WMemArg a = {.mem = known_memory(f, named ? wdec_u32(f->d) : 0)};
+    a.addr    = address_of(f, a.mem);
+    a.far     = is_far(f, a.mem);
+    a.offset  = wdec_u64(f->d);
+    if (a.addr == WT_I32 && a.offset > UINT32_MAX)
+        FAIL("memory offset is out of range");
+    return a;
+}
+
+/**
+ * Append the words of a far instruction: the memory and the offset.
+ * @param f (WFn*)
+ * @param a (WMemArg)
+ * @return (void)
+ */
+static void far_words(WFn* f, WMemArg a) {
+    we_word(f, a.mem);
+    we_word(f, a.offset);
 }
 
 /**
@@ -860,19 +910,31 @@ static u16 address(WFn* f, WOpnd* addr, u32* offset) {
  * @return (void)
  */
 static void op_memory(WFn* f, u8 op) {
-    u8 type = g_mem[op - 0x28].type;
-    u32 off = memarg(f, g_mem[op - 0x28].align);
-    WOp wi  = (WOp)g_mem[op - 0x28].op;
+    u8 type   = g_mem[op - 0x28].type;
+    WMemArg m = memarg(f, g_mem[op - 0x28].align, false);
+    WOp wi    = (WOp)g_mem[op - 0x28].op;
+    u32 off   = (u32)m.offset;
     if (op < 0x36) {
-        WOpnd addr = pop(f, WT_I32);
-        u16 r      = f->dead ? 0 : address(f, &addr, &off);
+        WOpnd addr = pop(f, m.addr);
+        if (m.far) {
+            we_op(f, WI_FAR_ACCESS, type, f->dead ? 0 : we_use(f, &addr), wi);
+            far_words(f, m);
+            return;
+        }
+        u16 r = f->dead ? 0 : address(f, &addr, &off);
         we_op(f, wi, type, r, off);
         return;
     }
-    WOpnd v = pop(f, type), addr = pop(f, WT_I32);
+    WOpnd v = pop(f, type), addr = pop(f, m.addr);
     if (f->dead)
         return;
-    u16 rv = we_use(f, &v), ra = address(f, &addr, &off);
+    u16 rv = we_use(f, &v);
+    if (m.far) {
+        we_emit(f, WI_FAR_ACCESS, rv, we_use(f, &addr), wi);
+        far_words(f, m);
+        return;
+    }
+    u16 ra = address(f, &addr, &off);
     we_emit(f, wi, rv, ra, off);
 }
 
@@ -944,15 +1006,11 @@ static u32 elem_index(WFn* f) {
 }
 
 /**
- * Read the reserved memory index of a bulk operation.
+ * Read the memory index of an instruction.
  * @param f (WFn*)
- * @return (void)
+ * @return (u32)
  */
-static void memory_index(WFn* f) {
-    if (wdec_u8(f->d))
-        FAIL("memory index is not 0");
-    need_memory(f);
-}
+static u32 memory_index(WFn* f) { return known_memory(f, wdec_u32(f->d)); }
 
 /**
  * Instructions behind the 0xFC prefix: saturating conversions and bulk operations.
@@ -960,20 +1018,21 @@ static void memory_index(WFn* f) {
  * @return (void)
  */
 static void op_misc(WFn* f) {
-    static const u8 i3[] = {WT_I32, WT_I32, WT_I32};
-    WModule* m           = f->d->m;
+    u8 i3[]    = {WT_I32, WT_I32, WT_I32};
+    WModule* m = f->d->m;
     u32 sub              = wdec_u32(f->d);
     if (sub < ARRAY_LEN(g_sat)) {
         op_numeric(f, g_sat[sub], false);
         return;
     }
-    u32 x = 0, y = 0;
+    u32 x = 0, y = 0, z = 0;
     WOp op;
     switch (sub) {
     case 8:
-        x = data_index(f);
-        memory_index(f);
-        op = WI_MEM_INIT;
+        x     = data_index(f);
+        y     = memory_index(f);
+        i3[0] = address_of(f, y);
+        op    = WI_MEM_INIT;
         break;
     case 9:
         x = data_index(f);
@@ -981,13 +1040,17 @@ static void op_misc(WFn* f) {
         we_word(f, x);
         return;
     case 10:
-        memory_index(f);
-        memory_index(f);
-        op = WI_MEM_COPY;
+        y     = memory_index(f);
+        z     = memory_index(f);
+        i3[0] = address_of(f, y);
+        i3[1] = address_of(f, z);
+        i3[2] = i3[0] == WT_I64 && i3[1] == WT_I64 ? WT_I64 : WT_I32;
+        op    = WI_MEM_COPY;
         break;
     case 11:
-        memory_index(f);
-        op = WI_MEM_FILL;
+        y     = memory_index(f);
+        i3[0] = i3[2] = address_of(f, y);
+        op            = WI_MEM_FILL;
         break;
     case 12:
         x = elem_index(f);
@@ -1026,7 +1089,7 @@ static void op_misc(WFn* f) {
     default:
         FAIL("invalid numeric opcode 0xfc%02x", sub);
     }
-    we_emit(f, op, cold_args(f, i3, 3), y, 0);
+    we_emit(f, op, cold_args(f, i3, 3), y, z);
     we_word(f, x);
 }
 
@@ -1113,16 +1176,19 @@ char wasm_simd_shape(u32 sub) { return g_simd[sub]; }
  * @return (void)
  */
 static void simd_memory(WFn* f, u32 sub) {
-    static const u8 args[] = {WT_I32, WT_V128};
     u32 bytes = wasm_simd_bytes(sub), lane = 0;
-    u32 off      = memarg(f, (u32)__builtin_ctz(bytes));
+    WMemArg m    = memarg(f, (u32)__builtin_ctz(bytes), false);
+    u8 args[]    = {m.addr, WT_V128};
     bool by_lane = sub >= 84 && sub <= 91;
     bool store   = sub == 11 || (sub >= 88 && sub <= 91);
     if (by_lane && (lane = wdec_u8(f->d)) >= 16 / bytes)
         FAIL("invalid lane index");
     u32 base = cold_args(f, args, store || by_lane ? 2 : 1);
-    we_emit(f, WI_SIMD_MEM, base, lane, sub);
-    we_word(f, off);
+    we_emit(f, m.far ? WI_FAR_SIMD : WI_SIMD_MEM, base, lane, sub);
+    if (m.far)
+        far_words(f, m);
+    else
+        we_word(f, m.offset);
     if (!store)
         we_push(f, WT_V128);
 }
@@ -1217,29 +1283,26 @@ static void op_simd(WFn* f) {
 static void op_atomic(WFn* f) {
     u32 sub    = wdec_u32(f->d);
     WAtomic at = wasm_atomic_info(sub);
-    u32 off    = 0;
+    WMemArg m  = {.addr = WT_I32};
     if (!at.type)
         FAIL("invalid opcode 0xfe%02x", sub);
     if (at.kind == WA_FENCE) {
         if (wdec_u8(f->d))
             FAIL("invalid atomic operand");
     } else {
-        u32 align = wdec_u32(f->d);
-        if (align != at.size)
-            FAIL("invalid alignment for atomic operation; expected alignment is %u, actual "
-                 "alignment is %u",
-                 at.size, align);
-        need_memory(f);
-        off = wdec_u32(f->d);
+        m = memarg(f, at.size, true);
     }
-    u8 args[] = {WT_I32, at.type, at.type};
+    u8 args[] = {m.addr, at.type, at.type};
     u32 n     = at.kind == WA_FENCE ? 0 : at.kind == WA_LOAD ? 1 : at.kind == WA_CMPXCHG ? 3 : 2;
     if (at.kind == WA_WAIT) {
         n       = 3;
         args[2] = WT_I64;
     }
-    we_emit(f, WI_ATOMIC, cold_args(f, args, n), 0, sub);
-    we_word(f, off);
+    we_emit(f, m.far ? WI_FAR_ATOMIC : WI_ATOMIC, cold_args(f, args, n), 0, sub);
+    if (m.far)
+        far_words(f, m);
+    else
+        we_word(f, m.offset);
     if (at.kind != WA_FENCE && at.kind != WA_STORE)
         we_push(f, at.kind == WA_WAIT || at.kind == WA_NOTIFY ? WT_I32 : at.type);
 }
@@ -1378,12 +1441,13 @@ static void instruction(WFn* f, u8 op) {
     } else if (op == 0x1B || op == 0x1C) {
         op_select(f, op == 0x1C);
     } else if (op == 0x3F) {
-        memory_index(f);
-        we_op(f, WI_MEM_SIZE, WT_I32, 0, 0);
+        u32 mem = memory_index(f);
+        we_op(f, WI_MEM_SIZE, address_of(f, mem), mem, 0);
     } else if (op == 0x40) {
-        memory_index(f);
-        we_emit(f, WI_MEM_GROW, cold_args(f, (const u8[]){WT_I32}, 1), 0, 0);
-        we_push(f, WT_I32);
+        u32 mem    = memory_index(f);
+        u8 pages[] = {address_of(f, mem)};
+        we_emit(f, WI_MEM_GROW, cold_args(f, pages, 1), mem, 0);
+        we_push(f, pages[0]);
     } else if (op >= 0xD0 && op <= 0xD2) {
         op_reference(f, op);
     } else if (op == 0xFC) {

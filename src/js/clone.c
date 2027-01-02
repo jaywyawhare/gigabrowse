@@ -247,6 +247,7 @@ static bool put_host(Wr* w, JSValue v) {
         put_u64(w, w->c->shared.n);
         put_u64(w, mem->lim.min);
         put_u64(w, mem->lim.max);
+        put_u64(w, mem->lim.is64);
         atomic_fetch_add(&mem->shared->refs, 1);
         vec_push(&w->c->shared, mem->shared);
         return true;
@@ -721,8 +722,9 @@ static JSValue get_ref(Rd* r) {
 static JSValue get_wasm(Rd* r) {
     if (get_tag(r)) {
         SharedMem* s = r->c->shared.p[get_u64(r)];
-        WLimits lim  = {.min = (u32)get_u64(r), .has_max = true, .shared = true};
-        lim.max      = (u32)get_u64(r);
+        WLimits lim  = {.min = get_u64(r), .has_max = true, .shared = true};
+        lim.max      = get_u64(r);
+        lim.is64     = get_u64(r);
         return keep(r, wasm_memory_adopt(r->cx, s, lim)->obj);
     }
     WModule* m = r->c->mods.p[get_u64(r)];

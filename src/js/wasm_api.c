@@ -252,10 +252,103 @@ static bool read_limits(JSContext* cx, JSValue desc, const char* who, u32 cap, W
     out->has_max = !js_is_undefined(v[1]);
     out->max     = out->has_max ? n[1] : UINT32_MAX;
     if (out->max < out->min) {
-        jerr_range(cx, "%s: Property 'maximum': value %u is below the lower bound %u", who,
-                   out->max, out->min);
+        jerr_range(cx, "%s: Property 'maximum': value %llu is below the lower bound %llu", who,
+                   (unsigned long long)out->max, (unsigned long long)out->min);
         return false;
     }
+    return true;
+}
+
+/**
+ * Read the address property of a memory descriptor, "i32" or "i64".
+ * @param cx (JSContext*)
+ * @param desc (JSValue)
+ * @param who (const char*)
+ * @param is64 (bool*)
+ * @return (bool)
+ */
+static bool address_type(JSContext* cx, JSValue desc, const char* who, bool* is64) {
+    JSValue v = js_get(cx, desc, S("address"));
+    *is64     = false;
+    if (v == JS_EXCEPTION)
+        return false;
+    if (js_is_undefined(v))
+        return true;
+    Arena a = {0};
+    Str s   = js_to_str(cx, v, &a);
+    *is64   = str_eq(s, S("i64"));
+    bool ok = *is64 || str_eq(s, S("i32"));
+    arena_free(&a);
+    if (!ok)
+        jerr_type(cx, "%s: Property 'address' must be 'i32' or 'i64'", who);
+    return ok;
+}
+
+/**
+ * A number of pages of a 64-bit memory, which comes as a BigInt.
+ * @param cx (JSContext*)
+ * @param v (JSValue)
+ * @param what (const char*)
+ * @param out (u64*)
+ * @return (bool)
+ */
+static bool pages64(JSContext* cx, JSValue v, const char* what, u64* out) {
+    WSlot s;
+    if (!wasm_from_js(cx, v, WT_I64, &s))
+        return false;
+    if (s.u > WMAX_PAGES64) {
+        jerr_type(cx, "%s must be in the range of pages", what);
+        return false;
+    }
+    *out = s.u;
+    return true;
+}
+
+/**
+ * read_limits for a 64-bit memory.
+ * @param cx (JSContext*)
+ * @param desc (JSValue)
+ * @param who (const char*)
+ * @param out (WLimits*)
+ * @return (bool)
+ */
+static bool read_limits64(JSContext* cx, JSValue desc, const char* who, WLimits* out) {
+    JSValue initial = js_get(cx, desc, S("initial"));
+    JSValue maximum = initial == JS_EXCEPTION ? initial : js_get(cx, desc, S("maximum"));
+    if (maximum == JS_EXCEPTION)
+        return false;
+    if (js_is_undefined(initial)) {
+        jerr_type(cx, "%s: Property 'initial' is required", who);
+        return false;
+    }
+    out->has_max = !js_is_undefined(maximum);
+    out->max     = UINT32_MAX;
+    if (!pages64(cx, initial, "'initial'", &out->min) ||
+        (out->has_max && !pages64(cx, maximum, "'maximum'", &out->max)))
+        return false;
+    if (out->max < out->min) {
+        jerr_range(cx, "%s: Property 'maximum' is below the lower bound", who);
+        return false;
+    }
+    return true;
+}
+
+/**
+ * The argument of Memory.prototype.grow, a BigInt for a 64-bit memory.
+ * @param cx (JSContext*)
+ * @param m (const WMemory*)
+ * @param v (JSValue)
+ * @param n (u32*)
+ * @return (bool)
+ */
+static bool grow_argument(JSContext* cx, const WMemory* m, JSValue v, u32* n) {
+    static const char* const what = "WebAssembly.Memory.grow(): Argument 0";
+    if (!m->lim.is64)
+        return enforce_u32(cx, v, what, UINT32_MAX, n);
+    u64 pages;
+    if (!pages64(cx, v, what, &pages))
+        return false;
+    *n = (u32)MIN(pages, UINT32_MAX);
     return true;
 }
 
@@ -271,7 +364,9 @@ static JSValue memory_ctor(JSCall* c) {
     WLimits lim                  = {0};
     if (!v_obj(ARG(0)))
         return jerr_type(cx, "%s: Argument 0 must be a memory descriptor", who);
-    if (!read_limits(cx, ARG(0), who, WMAX_PAGES, &lim))
+    if (!address_type(cx, ARG(0), who, &lim.is64) ||
+        !(lim.is64 ? read_limits64(cx, ARG(0), who, &lim)
+                   : read_limits(cx, ARG(0), who, WMAX_PAGES, &lim)))
         return JS_EXCEPTION;
     bool shared = js_to_bool(cx, TRY(js_get(cx, ARG(0), S("shared"))));
     if (shared && !lim.has_max)
@@ -312,13 +407,17 @@ static JSValue memory_to_buffer(JSCall* c) {
 static JSValue memory_grow(JSCall* c) {
     WMemory* m = this_of(c, WC_MEMORY);
     u32 n;
-    if (!m || !enforce_u32(c->cx, ARG(0), "WebAssembly.Memory.grow(): Argument 0", UINT32_MAX, &n))
+    if (!m || !grow_argument(c->cx, m, ARG(0), &n))
         return JS_EXCEPTION;
     i64 old = wasm_memory_grow(c->cx, m, n);
     if (old < 0)
         return jerr_range(c->cx, n > m->max - wasm_memory_len(m) / WPAGE
                                      ? "WebAssembly.Memory.grow(): Maximum memory size exceeded"
                                      : "WebAssembly.Memory.grow(): Unable to grow instance memory");
+    if (m->lim.is64) {
+        const WSlot s = {.s = old};
+        return wasm_to_js(c->cx, WT_I64, &s);
+    }
     return js_int((i32)old);
 }
 

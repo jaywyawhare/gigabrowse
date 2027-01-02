@@ -598,7 +598,7 @@ static void malformed(void) {
                                         "\0asm\1\0\0\0\3\1\0\1\1\0",
                                         "\0asm\1\0\0\0\1\5\0\0\0\0",
                                         "\0asm\1\0\0\0\5\4\1\2\1\2",
-                                        "\0asm\1\0\0\0\5\3\1\4\1\0"};
+                                        "\0asm\1\0\0\0\5\3\1\x08\1\0"};
     static const u8 lens[]           = {8, 14, 14, 14, 14, 13};
     for (size_t i = 0; i < ARRAY_LEN(heads); i++) {
         js_set(cx, js_global(cx), S("bytes"), js_arraybuffer(cx, heads[i], lens[i]));

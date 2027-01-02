@@ -219,7 +219,8 @@ u32 wx_memory_grow(WInst* in, WSlot* s, WSlot* top) {
  */
 u32 wx_bulk(WInst* in, u32 op, WSlot* s, u32 seg, WSlot* top) {
     in->st->top = top;
-    return trapped(in, wasm_bulk_memory(in, (u16)op, s, seg));
+    const WIns i[] = {{.op = (u16)op}, {.u = seg}};
+    return trapped(in, wasm_bulk_memory(in, i, s));
 }
 
 /**
@@ -313,7 +314,7 @@ u32 wx_throw_ref(WInst* in, u64 v, WSlot* top) {
  */
 u32 wx_atomic(WInst* in, u32 sub, u32 offset, WSlot* s, WSlot* top) {
     in->st->top = top;
-    return trapped(in, wasm_atomic(in, sub, offset, s));
+    return trapped(in, wasm_atomic(in, sub, 0, offset, s));
 }
 
 /**
@@ -331,7 +332,7 @@ bool wasm_native_ready(void) {
  * @return (WNative*) NULL: the module will be interpreted
  */
 WNative* wasm_native_new(const WModule* m) {
-    if (!wasm_compiler || !m->ncodes || !wasm_native_ready())
+    if (!wasm_compiler || !m->ncodes || !wasm_plain_memory(m) || !wasm_native_ready())
         return NULL;
     WNative* n = xcalloc(1, sizeof *n);
     n->n       = m->ncodes;

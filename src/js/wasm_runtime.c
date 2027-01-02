@@ -357,7 +357,11 @@ JSValue wasm_trap(JSContext* cx, const char* msg) {
  * @return (WMemory*)
  */
 WMemory* wasm_memory_new(JSContext* cx, WLimits lim) {
-    u32 max    = lim.has_max ? MIN(lim.max, WMAX_PAGES) : WMAX_PAGES;
+    u32 max = lim.has_max && lim.max < WMAX_PAGES ? (u32)lim.max : WMAX_PAGES;
+    if (lim.min > max) {
+        jerr_range(cx, "WebAssembly.Memory(): could not allocate memory");
+        return NULL;
+    }
     size_t len = (size_t)lim.min * WPAGE, reserved = MAX((size_t)max * WPAGE, WPAGE);
 #ifndef JIT_X86
     if (wasm_native_ready())
@@ -409,7 +413,7 @@ WMemory* wasm_memory_adopt(JSContext* cx, SharedMem* s, WLimits lim) {
     m->shared = s;
     m->base   = s->data;
     m->len    = atomic_load(&s->len);
-    m->max    = MIN(lim.max, WMAX_PAGES);
+    m->max    = (u32)MIN(lim.max, WMAX_PAGES);
     m->lim    = lim;
     m->buffer = JS_UNDEFINED;
     m->obj    = wasm_object(cx, WC_MEMORY, m, JS_UNDEFINED);

@@ -110,6 +110,13 @@ i32 wdec_i32(WDec* d) { return (i32)(u32)leb(d, 32, true); }
 i64 wdec_i64(WDec* d) { return (i64)leb(d, 64, true); }
 
 /**
+ * Read an unsigned 64-bit number.
+ * @param d (WDec*)
+ * @return (u64)
+ */
+u64 wdec_u64(WDec* d) { return (u64)leb(d, 64, false); }
+
+/**
  * Read a signed 33-bit number, as block types are.
  * @param d (WDec*)
  * @return (i64)
@@ -335,26 +342,32 @@ static WSig* type_index(WDec* d) {
 }
 
 /**
- * Read limits of a table or memory.
+ * Read limits of a table or memory. Those of a 64-bit memory may be larger than what can be made.
  * @param d (WDec*)
  * @param what (const char*)
- * @param cap (u32)
+ * @param cap (u64)
  * @return (WLimits)
  */
-static WLimits limits(WDec* d, const char* what, u32 cap) {
+static WLimits limits(WDec* d, const char* what, u64 cap) {
     u8 flags    = wdec_u8(d);
-    bool shared = *what == 'm' && flags == 3;
-    if (flags == 2 && *what == 'm')
+    bool memory = *what == 'm';
+    bool is64   = memory && (flags & 4);
+    if (is64)
+        flags &= 3;
+    bool shared = memory && flags == 3;
+    if (flags == 2 && memory)
         wdec_fail(d, "shared memory must have a maximum defined");
     if (flags > 1 && !shared)
         wdec_fail(d, "invalid %s limits flags 0x%x", what, flags);
-    WLimits l = {.min = wdec_u32(d), .has_max = flags & 1, .shared = shared};
-    if (l.min > cap)
-        wdec_fail(d, "initial %s size (%u) is larger than implementation limit (%u)", what, l.min,
-                  cap);
-    l.max = l.has_max ? wdec_u32(d) : UINT32_MAX;
+    WLimits l = {.has_max = flags & 1, .shared = shared, .is64 = is64};
+    l.min     = is64 ? wdec_u64(d) : wdec_u32(d);
+    if (l.min > (is64 ? WMAX_PAGES64 : cap))
+        wdec_fail(d, "initial %s size (%llu) is larger than implementation limit (%llu)", what,
+                  (unsigned long long)l.min, (unsigned long long)(is64 ? WMAX_PAGES64 : cap));
+    l.max = !l.has_max ? UINT32_MAX : is64 ? wdec_u64(d) : wdec_u32(d);
     if (l.has_max && l.max < l.min)
-        wdec_fail(d, "maximum %s size (%u) is lower than the initial (%u)", what, l.max, l.min);
+        wdec_fail(d, "maximum %s size (%llu) is lower than the initial (%llu)", what,
+                  (unsigned long long)l.max, (unsigned long long)l.min);
     return l;
 }
 
@@ -365,9 +378,10 @@ static WLimits limits(WDec* d, const char* what, u32 cap) {
  */
 static WLimits memory_type(WDec* d) {
     WLimits l = limits(d, "memory", WMAX_PAGES);
-    if (l.has_max && l.max > WMAX_PAGES)
-        wdec_fail(d, "maximum memory size (%u pages) is larger than implementation limit (%u)",
-                  l.max, WMAX_PAGES);
+    u64 most  = l.is64 ? WMAX_PAGES64 : WMAX_PAGES;
+    if (l.has_max && l.max > most)
+        wdec_fail(d, "maximum memory size (%llu pages) is larger than implementation limit (%llu)",
+                  (unsigned long long)l.max, (unsigned long long)most);
     return l;
 }
 
@@ -423,8 +437,8 @@ static u32 read_def(WDec* d, u8 kind) {
         return m->ntables++;
     }
     case WK_MEMORY: {
-        if (m->nmems)
-            wdec_fail(d, "multiple memories are not supported");
+        if (m->nmems >= WMAX_MEMORIES)
+            wdec_fail(d, "too many memories");
         WLimits l         = memory_type(d);
         m->mems           = grow(d, kind, m->mems, m->nmems, 1, sizeof *m->mems);
         m->mems[m->nmems] = l;
@@ -753,10 +767,11 @@ static void sec_data(WDec* d) {
             wdec_fail(d, "invalid data segment flag %u", flags);
         s->mode = flags & 1;
         if (!(flags & 1)) {
-            if ((flags & 2 ? wdec_u32(d) : 0) >= m->nmems)
+            s->mem = flags & 2 ? wdec_u32(d) : 0;
+            if (s->mem >= m->nmems)
                 wdec_fail(d, "invalid memory index for data segment (having %u memories)",
                           m->nmems);
-            s->offset = const_range(d, WT_I32);
+            s->offset = const_range(d, m->mems[s->mem].is64 ? WT_I64 : WT_I32);
         }
         u32 len   = wdec_u32(d);
         s->bytes  = str_n((const char*)wdec_bytes(d, len), len);
@@ -839,7 +854,7 @@ static void section(WDec* d, u8 id) {
         sec_tables(d);
         break;
     case SEC_MEMORY:
-        for (u32 n = count(d, "memory", 100); n; n--)
+        for (u32 n = count(d, "memory", WMAX_MEMORIES); n; n--)
             read_def(d, WK_MEMORY);
         break;
     case SEC_TAG:

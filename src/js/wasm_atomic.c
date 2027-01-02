@@ -59,12 +59,12 @@ CHANGE(u64)
  * memory.atomic.wait and notify.
  * @param in (WInst*)
  * @param at (WAtomic)
+ * @param shared (bool)
  * @param p (const u8*)
  * @param s (WSlot*)
  * @return (const char*) as wasm_atomic
  */
-static const char* wait_or_notify(WInst* in, WAtomic at, const u8* p, WSlot* s) {
-    bool shared = in->mems[0]->shared;
+static const char* wait_or_notify(WInst* in, WAtomic at, bool shared, const u8* p, WSlot* s) {
     if (at.kind == WA_NOTIFY) {
         s[0].u = shared ? jatomics_notify(p, s[1].w) : 0;
         return NULL;
@@ -85,25 +85,30 @@ static const char* wait_or_notify(WInst* in, WAtomic at, const u8* p, WSlot* s) 
  * Do an atomic instruction on the operands from s on; the result replaces them.
  * @param in (WInst*)
  * @param sub (u32)
- * @param offset (u32)
+ * @param mem (u32)
+ * @param offset (u64)
  * @param s (WSlot*)
  * @return (const char*) NULL, a trap, or "" when the script is stopped
  */
-const char* wasm_atomic(WInst* in, u32 sub, u32 offset, WSlot* s) {
+const char* wasm_atomic(WInst* in, u32 sub, u32 mem, u64 offset, WSlot* s) {
     WAtomic at = wasm_atomic_info(sub);
     if (at.kind == WA_FENCE) {
         atomic_thread_fence(memory_order_seq_cst);
         return NULL;
     }
-    WMemory* m = in->mems[0];
-    u64 ea     = (u64)s[0].w + offset;
+    WMemory* m = in->mems[mem];
+    u64 addr   = in->mod->mems[mem].is64 ? s[0].u : s[0].w;
+    u64 ea     = addr + offset;
+    if (ea < addr)
+        return "memory access out of bounds";
     if (ea & ((1u << at.size) - 1))
         return "operation does not support unaligned accesses";
-    if (ea + (1u << at.size) > wasm_memory_len(m))
+    u64 len = wasm_memory_len(m);
+    if (len < (1u << at.size) || ea > len - (1u << at.size))
         return "memory access out of bounds";
     void* p = m->base + ea;
     if (at.kind >= WA_NOTIFY)
-        return wait_or_notify(in, at, p, s);
+        return wait_or_notify(in, at, m->shared, p, s);
     u64 v = s[1].u, next = s[2].u;
     u64 r = at.size == 0   ? change_u8(at.kind, p, v, next)
             : at.size == 1 ? change_u16(at.kind, p, v, next)

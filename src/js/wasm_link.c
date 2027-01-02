@@ -66,16 +66,17 @@ static JSValue check_limits(WLink* l, const WImport* im, const WLimits* want, co
     const char* kind = im->kind == WK_MEMORY ? "memory" : "table";
     const char* unit = im->kind == WK_MEMORY ? "pages" : "elements";
     if (size < want->min)
-        return LINK_ERR("%s import has %u %s which is smaller than the declared initial of %u",
-                        kind, size, unit, want->min);
+        return LINK_ERR("%s import has %u %s which is smaller than the declared initial of %llu",
+                        kind, size, unit, (unsigned long long)want->min);
     if (!want->has_max)
         return JS_UNDEFINED;
     if (!has->has_max)
-        return LINK_ERR("%s import has no maximum limit, expected at most %u", kind, want->max);
+        return LINK_ERR("%s import has no maximum limit, expected at most %llu", kind,
+                        (unsigned long long)want->max);
     if (has->max > want->max)
-        return LINK_ERR("%s import has a larger maximum size %u than the module's declared "
-                        "maximum %u",
-                        kind, has->max, want->max);
+        return LINK_ERR("%s import has a larger maximum size %llu than the module's declared "
+                        "maximum %llu",
+                        kind, (unsigned long long)has->max, (unsigned long long)want->max);
     return JS_UNDEFINED;
 }
 
@@ -145,6 +146,8 @@ static JSValue link_import(WLink* l, const WImport* im, JSValue v) {
         if (!m->shared != !in->mod->mems[im->index].shared)
             return LINK_ERR("mismatch in shared state of memory, declared = %d, imported = %d",
                             in->mod->mems[im->index].shared, m->shared != NULL);
+        if (m->lim.is64 != in->mod->mems[im->index].is64)
+            return LINK_ERR("mismatch in address type of memory");
         in->mems[im->index] = m;
         return check_limits(l, im, &in->mod->mems[im->index], &m->lim,
                             (u32)(wasm_memory_len(m) / WPAGE));
@@ -255,16 +258,18 @@ bool wasm_table_init(JSContext* cx, WInst* in, u32 table, u32 seg, u32 dst, u32 
 /**
  * memory.init: copy bytes of a segment into the memory. false with *trap set when out of bounds.
  * @param in (WInst*)
+ * @param mem (u32)
  * @param seg (u32)
- * @param dst (u32)
+ * @param dst (u64)
  * @param src (u32)
  * @param n (u32)
  * @param trap (const char**)
  * @return (bool)
  */
-bool wasm_data_init(WInst* in, u32 seg, u32 dst, u32 src, u32 n, const char** trap) {
-    WMemory* m = in->mems[0];
-    if ((u64)dst + n > wasm_memory_len(m) || (u64)src + n > in->ndatas[seg]) {
+bool wasm_data_init(WInst* in, u32 mem, u32 seg, u64 dst, u32 src, u32 n, const char** trap) {
+    WMemory* m = in->mems[mem];
+    u64 len    = wasm_memory_len(m);
+    if (n > len || dst > len - n || (u64)src + n > in->ndatas[seg]) {
         *trap = "memory access out of bounds";
         return false;
     }
@@ -300,12 +305,15 @@ static bool apply_segments(WLink* l) {
         const WData* s = &m->datas[i];
         if (s->mode != WSEG_ACTIVE)
             continue;
-        eval_const(in, s->offset, WT_I32, v);
-        if (!wasm_data_init(in, i, v[0].w, 0, (u32)s->bytes.n, &trap)) {
+        bool is64 = m->mems[s->mem].is64;
+        eval_const(in, s->offset, is64 ? WT_I64 : WT_I32, v);
+        u64 at = is64 ? v[0].u : v[0].w;
+        if (!wasm_data_init(in, s->mem, i, at, 0, (u32)s->bytes.n, &trap)) {
             wasm_throw(l->cx, I_WasmRuntimeErrorPrototype,
-                       "%s: data segment %u is out of bounds (offset %u + size %zu > "
+                       "%s: data segment %u is out of bounds (offset %llu + size %zu > "
                        "memory_size %llu)",
-                       l->who, i, v[0].w, s->bytes.n, (unsigned long long)in->mems[0]->len);
+                       l->who, i, (unsigned long long)at, s->bytes.n,
+                       (unsigned long long)in->mems[s->mem]->len);
             return false;
         }
         in->ndatas[i] = 0;

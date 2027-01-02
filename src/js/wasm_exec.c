@@ -153,28 +153,46 @@ void wasm_raise(JSContext* cx, WTag* tag, const WSlot* s) {
 }
 
 /**
+ * The number in a slot that is an address of a memory.
+ * @param in (const WInst*)
+ * @param mem (u32)
+ * @param s (WSlot)
+ * @return (u64)
+ */
+static u64 address_in(const WInst* in, u32 mem, WSlot s) {
+    return in->mod->mems[mem].is64 ? s.u : s.w;
+}
+
+/**
  * memory.fill, memory.copy and memory.init on the operands at s. NULL, or the trap.
  * @param in (WInst*)
- * @param op (u16)
+ * @param i (const WIns*) b: the memory; c: the one copied from; behind it the segment
  * @param s (const WSlot*)
- * @param seg (u32)
  * @return (const char*)
  */
-const char* wasm_bulk_memory(WInst* in, u16 op, const WSlot* s, u32 seg) {
+const char* wasm_bulk_memory(WInst* in, const WIns* i, const WSlot* s) {
     static const char* const oob = "memory access out of bounds";
-    WMemory* m                   = in->mems[0];
-    u64 dst = s[0].w, n = s[2].w;
-    if (op == WI_MEM_INIT) {
+    WMemory* m                   = in->mems[i->b];
+    u64 dst                      = address_in(in, i->b, s[0]);
+    if (i->op == WI_MEM_INIT) {
         const char* trap = NULL;
-        return wasm_data_init(in, seg, s[0].w, s[1].w, s[2].w, &trap) ? NULL : trap;
+        return wasm_data_init(in, i->b, i[1].lo, dst, s[1].w, s[2].w, &trap) ? NULL : trap;
     }
     u64 len = wasm_memory_len(m);
-    if (dst + n > len || (op == WI_MEM_COPY && (u64)s[1].w + n > len))
-        return oob;
-    if (op == WI_MEM_COPY)
-        memmove(m->base + dst, m->base + s[1].w, n);
-    else
+    if (i->op == WI_MEM_FILL) {
+        u64 n = address_in(in, i->b, s[2]);
+        if (n > len || dst > len - n)
+            return oob;
         memset(m->base + dst, s[1].b[0], n);
+        return NULL;
+    }
+    WMemory* from = in->mems[i->c];
+    u64 src       = address_in(in, i->c, s[1]);
+    u64 n = in->mod->mems[i->b].is64 && in->mod->mems[i->c].is64 ? s[2].u : s[2].w;
+    u64 has = wasm_memory_len(from);
+    if (n > len || dst > len - n || n > has || src > has - n)
+        return oob;
+    memmove(m->base + dst, from->base + src, n);
     return NULL;
 }
 
@@ -261,6 +279,14 @@ const char* wasm_table_op(JSContext* cx, WInst* in, const WIns* i, WSlot* s) {
         if (UNLIKELY(--ticks < 0))                                                                 \
             goto poll;                                                                             \
         goto* labels[pc->op];                                                                      \
+    } while (0)
+#define FAR_STEP()                                                                                 \
+    do {                                                                                           \
+        st->top  = fp + code->nslots;                                                              \
+        run.trap = wasm_far_access(inst, pc, fp);                                                  \
+        if (run.trap)                                                                              \
+            goto trap;                                                                             \
+        NEXT(3);                                                                                   \
     } while (0)
 #define BIN32(name, expr)                                                                          \
     L_I32_##name : {                                                                               \
@@ -374,6 +400,20 @@ const char* wasm_table_op(JSContext* cx, WInst* in, const WIns* i, WSlot* s) {
         mem     = inst->mod->nmems ? inst->mems[0]->base : NULL;                                   \
         mem_len = inst->mod->nmems ? inst->mems[0]->len : 0;                                       \
     } while (0)
+
+/**
+ * memory.grow of the number of pages in the slot s, which gets the old size or -1.
+ * @param cx (JSContext*)
+ * @param in (WInst*)
+ * @param mem (u32)
+ * @param s (WSlot*)
+ * @return (void)
+ */
+static void grow_by(JSContext* cx, WInst* in, u32 mem, WSlot* s) {
+    u64 pages = address_in(in, mem, *s);
+    i64 old   = pages > UINT32_MAX ? -1 : wasm_memory_grow(cx, in->mems[mem], (u32)pages);
+    s->u      = in->mod->mems[mem].is64 ? (u64)old : (u32)old;
+}
 
 /**
  * Whether the memory reaches to `end`: another thread may have made a shared one larger.
@@ -799,18 +839,17 @@ tail:
 L_UNREACHABLE:
     TRAP("unreachable");
 L_MEM_SIZE:
-    mem_len   = wasm_memory_len(inst->mems[0]);
-    RU(pc->a) = mem_len / WPAGE;
+    RU(pc->a) = wasm_memory_len(inst->mems[pc->b]) / WPAGE;
     NEXT(1);
 L_MEM_GROW:
-    st->top   = fp + code->nslots;
-    RU(pc->a) = (u32)wasm_memory_grow(cx, inst->mems[0], RW(pc->a));
+    st->top = fp + code->nslots;
+    grow_by(cx, inst, pc->b, fp + pc->a);
     LOAD_MEM();
     NEXT(1);
 L_MEM_FILL:
 L_MEM_COPY:
 L_MEM_INIT:
-    run.trap = wasm_bulk_memory(inst, pc->op, fp + pc->a, pc[1].lo);
+    run.trap = wasm_bulk_memory(inst, pc, fp + pc->a);
 check_long:
     if (run.trap)
         goto trap;
@@ -856,8 +895,12 @@ L_SIMD_MEM: {
 
 L_ATOMIC:
     st->top  = fp + code->nslots;
-    run.trap = wasm_atomic(inst, pc->c, pc[1].lo, fp + pc->a);
+    run.trap = wasm_atomic(inst, pc->c, 0, pc[1].lo, fp + pc->a);
     goto check_long;
+L_FAR_ACCESS:
+L_FAR_SIMD:
+L_FAR_ATOMIC:
+    FAR_STEP();
 
 L_THROW:
     st->top = fp + code->nslots;

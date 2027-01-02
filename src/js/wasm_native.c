@@ -120,7 +120,8 @@ static u64 poll(WInst* in, WSlot* top) {
  */
 u64 wn_mem_copy(WInst* in, u32 dst, u32 src, u32 n) {
     const WSlot s[] = {{.u = dst}, {.u = src}, {.u = n}};
-    const char* bad = wasm_bulk_memory(in, WI_MEM_COPY, s, 0);
+    const WIns i    = {.op = WI_MEM_COPY};
+    const char* bad = wasm_bulk_memory(in, &i, s);
     return bad ? trap(in, bad) : WN_FINE;
 }
 
@@ -134,7 +135,8 @@ u64 wn_mem_copy(WInst* in, u32 dst, u32 src, u32 n) {
  */
 u64 wn_mem_fill(WInst* in, u32 dst, u32 v, u32 n) {
     const WSlot s[] = {{.u = dst}, {.u = v}, {.u = n}};
-    const char* bad = wasm_bulk_memory(in, WI_MEM_FILL, s, 0);
+    const WIns i    = {.op = WI_MEM_FILL};
+    const char* bad = wasm_bulk_memory(in, &i, s);
     return bad ? trap(in, bad) : WN_FINE;
 }
 
@@ -149,7 +151,8 @@ u64 wn_mem_fill(WInst* in, u32 dst, u32 v, u32 n) {
  */
 u64 wn_mem_init(WInst* in, u32 dst, u32 src, u32 n, u32 seg) {
     const WSlot s[] = {{.u = dst}, {.u = src}, {.u = n}};
-    const char* bad = wasm_bulk_memory(in, WI_MEM_INIT, s, seg);
+    const WIns i[]  = {{.op = WI_MEM_INIT}, {.u = seg}};
+    const char* bad = wasm_bulk_memory(in, i, s);
     return bad ? trap(in, bad) : WN_FINE;
 }
 
@@ -234,7 +237,7 @@ u64 wn_throw(WInst* in, u32 tag, const WSlot* s, WSlot* top) {
  */
 u64 wn_atomic(WInst* in, u32 sub, u32 offset, WSlot* s, WSlot* top) {
     in->st->top     = top;
-    const char* bad = wasm_atomic(in, sub, offset, s);
+    const char* bad = wasm_atomic(in, sub, 0, offset, s);
     return !bad ? WN_FINE : *bad ? trap(in, bad) : WN_TRAPPED;
 }
 
@@ -642,7 +645,7 @@ static void put_together(const WModule* m, WNative* n, Asm* a) {
  * @return (WNative*) NULL: the module will be interpreted
  */
 WNative* wasm_native_new(const WModule* m) {
-    if (!wasm_compiler || !m->ncodes || !wasm_native_ready())
+    if (!wasm_compiler || !m->ncodes || !wasm_plain_memory(m) || !wasm_native_ready())
         return NULL;
     WNative* n = xcalloc(1, sizeof *n);
     n->n       = m->ncodes;
