@@ -8,6 +8,7 @@ enum {
     VK_QUERIES_MAX  = 4096,
     VK_POOLS_MAX    = 64,
     VK_SLOTS        = 128,
+    VK_IDS_MAX      = 1 << 20,
     VK_STENCILS     = 261,
     VK_DEPTH_BOTH   = 260
 };

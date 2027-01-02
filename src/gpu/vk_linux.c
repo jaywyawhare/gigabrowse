@@ -529,6 +529,17 @@ static void run_work(Chip* c, const GpuHead* h, const u8* data) {
 }
 
 /**
+ * Tell whether a command may come while a pass is open: any other could replace or destroy what the
+ * pass was told to use, or write where Vulkan allows only drawing.
+ * @param op (u32)
+ * @return (bool)
+ */
+static bool of_a_pass(u32 op) {
+    return op == GPU_PASS || op == GPU_COMPUTE || op == GPU_END || op == GPU_STATE ||
+           op == GPU_USE || op == GPU_BIND || op == GPU_SHAPES || op == GPU_DISPATCH;
+}
+
+/**
  * Do one command.
  * @param c (Chip*)
  * @param h (const GpuHead*)
@@ -548,6 +559,8 @@ static void perform(Chip* c, const GpuHead* h, const u8* data, const u8* next, c
             c->most_ms = MIN(c->most_ms, (f64)g->ms);
     } else if (h->op == GPU_WORK) {
         run_work(c, h, data);
+    } else if ((c->pass.render || c->pass.compute) && !of_a_pass(h->op)) {
+        vk_damaged(c, "a command that a pass cannot have");
     } else if (!resource_command(c, h, data)) {
         pass_command(c, h, data);
     }

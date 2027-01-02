@@ -121,7 +121,10 @@ static bool vertex_inputs(Chip* c, VkPipe* p, const u8* fetch, Inputs* in) {
         VcFormatProperties has = {0};
         if (format)
             vc.GetPhysicalDeviceFormatProperties(c->physical, format, &has);
-        if (!(has.bufferFeatures & VC_FORMAT_VERTEX) || buffer >= GPU_VERTEX_BUFFERS)
+        if (!(has.bufferFeatures & VC_FORMAT_VERTEX) || buffer >= GPU_VERTEX_BUFFERS ||
+            f.location >= c->limits.maxVertexInputAttributes ||
+            f.offset > c->limits.maxVertexInputAttributeOffset ||
+            f.stride > c->limits.maxVertexInputBindingStride)
             return false;
         if (!(p->vertex_buffers >> buffer & 1))
             in->bindings[nbindings++] = (VcVertexBinding){buffer, f.stride, f.instance};
@@ -268,6 +271,57 @@ static bool render_pipeline(Chip* c, VkPipe* p, const VcHandle* modules, const I
 }
 
 /**
+ * Tell whether the bindings of a pipeline are each at a number that is for their kind, and no two
+ * at one: a binding is filled in by its number and handed to the driver by its kind.
+ * @param p (const VkPipe*)
+ * @return (bool)
+ */
+static bool bindings_agree(const VkPipe* p) {
+    u8 taken[2 * WGSL_VK_STAGE] = {0};
+    for (u32 i = 0; i < p->ndesc; i++) {
+        const WgslDesc d = p->desc[i];
+        if (d.binding >= 2 * WGSL_VK_STAGE || taken[d.binding]++)
+            return false;
+        const u32 local = d.binding % WGSL_VK_STAGE;
+        if (local >= WGSL_VK_SAMPLER   ? d.kind != WGSL_DESC_SAMPLER
+            : local >= WGSL_VK_TEXTURE ? d.kind != WGSL_DESC_TEXTURE && d.kind != WGSL_DESC_IMAGE
+                                       : d.kind != WGSL_DESC_UNIFORM && d.kind != WGSL_DESC_STORAGE)
+            return false;
+    }
+    return true;
+}
+
+/**
+ * Tell whether the numbers of a pipeline that go to the driver as they are can be right.
+ * @param c (const Chip*)
+ * @param g (const GpuPipeline*)
+ * @return (bool)
+ */
+static bool states_known(const Chip* c, const GpuPipeline* g) {
+    const VcPhysicalDeviceLimits* l = &c->limits;
+    if (g->workgroup[0]) {
+        u64 all = 1;
+        for (int i = 0; i < 3; i++) {
+            if (!g->workgroup[i] || g->workgroup[i] > l->maxComputeWorkGroupSize[i])
+                return false;
+            all *= g->workgroup[i];
+            if (all > l->maxComputeWorkGroupInvocations)
+                return false;
+        }
+        return true;
+    }
+    bool ok = g->primitive <= 4 && g->cull <= 2 && g->depth_func <= 7 &&
+              (g->samples <= 1 || g->samples == 4);
+    for (int i = 0; i < 2; i++) {
+        const GpuFace* f = &g->face[i];
+        ok &= f->func <= 7 && f->fail <= 7 && f->zfail <= 7 && f->pass <= 7;
+    }
+    for (int i = 0; i < GPU_TARGETS; i++)
+        ok &= g->color[i].op[0] <= 4 && g->color[i].op[1] <= 4;
+    return ok;
+}
+
+/**
  * Build a pipeline from its description and programs.
  * @param c (Chip*)
  * @param p (VkPipe*) with its description
@@ -281,9 +335,8 @@ static bool build(Chip* c, VkPipe* p, const u8* data) {
     VcHandle modules[2] = {0};
     Inputs in           = {0};
     memcpy(p->desc, desc, (size_t)p->ndesc * sizeof(WgslDesc));
-    for (u32 i = 0; i < p->ndesc; i++)
-        if (p->desc[i].kind > WGSL_DESC_SAMPLER || p->desc[i].binding >= 2 * WGSL_VK_STAGE)
-            return false;
+    if (!bindings_agree(p) || !states_known(c, &p->g))
+        return false;
     bool ok = make_layout(c, p);
     for (int i = 0; ok && i < 2; i++)
         if (p->g.bytes[i])

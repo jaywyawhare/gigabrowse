@@ -187,14 +187,14 @@ void vk_drop(Chip* c, u32 id) {
 }
 
 /**
- * Make room for an object; what had the number goes.
+ * Make room for an object, or for none: what had the number goes, and an unused one stays unused.
  * @param c (Chip*)
  * @param id (u32)
  * @param kind (VkKind)
  * @return (VkThing*) or NULL
  */
 VkThing* vk_new_thing(Chip* c, u32 id, VkKind kind) {
-    if (!id || id > 1 << 24)
+    if (!id || id >= VK_IDS_MAX || (kind == VK_NONE && id >= c->things.n))
         return NULL;
     while (c->things.n <= id)
         vec_push(&c->things, (VkThing){0});
@@ -387,6 +387,16 @@ static void zero_image(Chip* c, const VkThing* t, const VkFormat* f) {
 }
 
 /**
+ * Tell whether the faces of cubes can be looked at in an image of a texture.
+ * @param g (const GpuTexture*)
+ * @return (bool)
+ */
+static bool cube_compatible(const GpuTexture* g) {
+    return g->shape != GLSL_3D && !g->line && g->w == g->h_ && chip_slices(g) >= 6 &&
+           g->samples <= 1;
+}
+
+/**
  * Make a texture.
  * @param c (Chip*)
  * @param g (const GpuTexture*)
@@ -396,14 +406,14 @@ void vk_texture_new(Chip* c, const GpuTexture* g) {
     const VkFormat* f = vk_format(g->format);
     VkThing* t        = vk_new_thing(c, g->id, VK_TEXTURE);
     if (!t || !f || !g->w || !g->h_ || !g->d || !g->levels || g->w > 16384 || g->h_ > 16384 ||
-        g->d > 2048 || g->levels > GPU_LEVELS) {
+        g->d > 2048 || g->levels > GPU_LEVELS || (g->samples > 1 && g->samples != 4)) {
         vk_damaged(c, "a texture that is not possible");
         return;
     }
     t->t            = *g;
     const bool deep = g->shape == GLSL_3D;
     VcFlags flags   = g->viewed ? VC_IMAGE_MUTABLE_FORMAT : 0;
-    if (!deep && !g->line && g->w == g->h_ && chip_slices(g) >= 6 && g->samples <= 1)
+    if (cube_compatible(g))
         flags |= VC_IMAGE_CUBE_COMPATIBLE;
     if (deep && g->renderable)
         flags |= VC_IMAGE_ARRAY_COMPATIBLE;
@@ -605,13 +615,39 @@ void vk_texture_draw(Chip* c, const GpuCopy* g) {
 }
 
 /**
- * Return the type of view of Vulkan for the type that a view is asked in.
+ * Give the type of view of Vulkan for the type that a view is asked in, if an image of a texture
+ * can be looked at that way.
  * @param type (u8)
- * @return (u32)
+ * @param t (const GpuTexture*)
+ * @param layers (u32) of the view
+ * @param out (u32*)
+ * @return (bool)
  */
-static u32 view_type(u8 type) {
-    static const u8 types[] = {[0] = 0, [2] = 1, [3] = 5, [4] = 1, [5] = 3, [6] = 6, [7] = 2};
-    return type < ARRAY_LEN(types) ? types[type] : 1;
+static bool view_type(u8 type, const GpuTexture* t, u32 layers, u32* out) {
+    const bool deep = t->shape == GLSL_3D, flat = !deep && !t->line;
+    *out = 0;
+    switch (type) {
+    case 0:
+        return t->line && layers == 1;
+    case 2:
+    case 4:
+        *out = 1;
+        return flat && layers == 1;
+    case 3:
+        *out = 5;
+        return flat;
+    case 5:
+        *out = 3;
+        return cube_compatible(t) && layers == 6;
+    case 6:
+        *out = 6;
+        return cube_compatible(t) && layers % 6 == 0;
+    case 7:
+        *out = 2;
+        return deep && layers == 1;
+    default:
+        return false;
+    }
 }
 
 /**
@@ -624,8 +660,10 @@ void vk_view_new(Chip* c, const GpuView* g) {
     VkThing* v        = vk_new_thing(c, g->id, VK_VIEW);
     const VkThing* t  = vk_thing(c, g->texture, VK_TEXTURE);
     const VkFormat* f = vk_format(g->format);
+    u32 type          = 0;
     if (!v || !t || !t->image || !f || !g->levels || !g->layers ||
-        (u32)g->level + g->levels > t->t.levels || g->layer + g->layers > chip_slices(&t->t)) {
+        (u32)g->level + g->levels > t->t.levels || g->layer > chip_slices(&t->t) ||
+        g->layers > chip_slices(&t->t) - g->layer || !view_type(g->type, &t->t, g->layers, &type)) {
         vk_damaged(c, "a view of nothing");
         return;
     }
@@ -634,7 +672,7 @@ void vk_view_new(Chip* c, const GpuView* g) {
     VcFlags usage    = VC_IMAGE_SAMPLED;
     if (t->t.writable && g->levels == 1 && f->format != 43 && f->format != 50)
         usage |= VC_IMAGE_STORAGE;
-    v->view = vk_image_view(c, t, f->format, view_type(g->type),
+    v->view = vk_image_view(c, t, f->format, type,
                             (VcSubresourceRange){aspect, g->level, g->levels, g->layer, g->layers},
                             usage);
 }
@@ -650,6 +688,10 @@ void vk_sampler_new(Chip* c, const GpuSamplerNew* g) {
     VkThing* s              = vk_new_thing(c, g->id, VK_SAMPLER);
     if (!s)
         return;
+    if (g->compare > 8 || !(g->lod_min >= 0 && g->lod_max >= g->lod_min)) {
+        vk_damaged(c, "a sampler that is not possible");
+        return;
+    }
     const f32 most = MIN((f32)CLAMP(g->anisotropy, 1, 16), c->limits.maxSamplerAnisotropy);
     const VcSamplerCreateInfo info = {.sType            = VC_S_SAMPLER,
                                       .magFilter        = g->mag != 0,

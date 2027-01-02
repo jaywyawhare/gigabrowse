@@ -612,6 +612,32 @@ void vk_shapes(Chip* c, const GpuShapes* g) {
 }
 
 /**
+ * Return the most workgroups that a dispatch may have on a side.
+ * @param c (const Chip*)
+ * @return (u32)
+ */
+static u32 most_workgroups(const Chip* c) {
+    const u32* n = c->limits.maxComputeWorkGroupCount;
+    return MIN(MIN(n[0], n[1]), MIN(n[2], 65535));
+}
+
+/**
+ * Count the work of a dispatch that says its numbers; a number too large ends it all.
+ * @param c (Chip*)
+ * @param n (const u32*) workgroups on the three sides
+ * @param one (u64) invocations of a workgroup
+ * @return (bool)
+ */
+static bool spend_dispatch(Chip* c, const u32* n, u64 one) {
+    const u32 most = most_workgroups(c);
+    u64 work       = one;
+    bool over      = false;
+    for (int i = 0; i < 3; i++)
+        over |= n[i] > most || __builtin_mul_overflow(work, n[i], &work);
+    return spend(c, over ? UINT64_MAX : work);
+}
+
+/**
  * Compute.
  * @param c (Chip*)
  * @param g (const GpuDispatch*)
@@ -625,8 +651,9 @@ void vk_dispatch(Chip* c, const GpuDispatch* g) {
     const u32 one = w[0] * w[1] * w[2];
     VkSlice s     = {0};
     if (g->indirect)
-        s = check_numbers(c, g->indirect, g->indirect_at, CHECK_WORKGROUPS, 65535, one);
-    else if (!spend(c, (u64)g->n[0] * g->n[1] * g->n[2] * one))
+        s = check_numbers(c, g->indirect, g->indirect_at, CHECK_WORKGROUPS, most_workgroups(c),
+                          one);
+    else if (!spend_dispatch(c, g->n, one))
         return;
     vk_barrier(c);
     if (c->lost || !ready(c))
