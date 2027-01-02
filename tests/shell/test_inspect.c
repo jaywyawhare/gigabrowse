@@ -476,6 +476,25 @@ static void odd_sheets(void) {
 }
 
 /**
+ * A WebTransport session is among the requests, also one that never opened.
+ * @return (void)
+ */
+static void sessions(void) {
+    Inspect* v = begin();
+    inspect_pane(v, INSPECT_NETWORK);
+    gives("new WebTransport('https://localhost:9/x').ready.catch(() => 0); 1", "1");
+    const IReq* r = NULL;
+    for (const f64 end = now_ms() + 15000; (!r || !r->ended) && now_ms() < end;) {
+        app_pump(20);
+        os_sleep(5);
+        win_frame(front, now_ms());
+        for (size_t i = 0; i < v->reqs.n; i++)
+            r = !strcmp(v->reqs.p[i]->type, "webtransport") ? v->reqs.p[i] : r;
+    }
+    CHECK(r && r->ended && r->error && !strcmp(r->url, "https://localhost:9/x"));
+}
+
+/**
  * Test the parts of the developer tools.
  * @return (int)
  */
@@ -499,6 +518,7 @@ int main(void) {
     undoing();
     views();
     sources();
+    sessions();
     apart();
     device();
     app_free();

@@ -1,5 +1,6 @@
 #include "children.h"
 #include "engine.h"
+#include "web.h"
 #include "paint.h"
 #define Origin NetOrigin
 #define LEN_NONE NET_LEN_NONE
@@ -11,6 +12,7 @@
 static WtSrv g_server;
 static Buf g_html;
 static char g_pin[200];
+static Buf g_told;
 
 #define SCRIPT                                                                                     \
     "const enc = s => new TextEncoder().encode(s);\n"                                              \
@@ -199,6 +201,21 @@ static bool h_block(void* ud, Str url, Str dest) {
 }
 
 /**
+ * WebWatch.socket: note what developer tools hear of sessions.
+ * @param ud (void*)
+ * @param w (Web*)
+ * @param n (const WebSocketNews*)
+ * @return (void)
+ */
+static void h_socket(void* ud, Web* w, const WebSocketNews* n) {
+    static const char* const phases[] = {"new", "open", "sent", "got", "failed", "over"};
+    UNUSED(ud);
+    UNUSED(w);
+    if (n->session)
+        buf_printf(&g_told, "%s ", phases[n->what]);
+}
+
+/**
  * Run all cases in a browser.
  * @param far (bool) with the page in a renderer process
  * @param get_only (bool) a browser that may only read, which gets no session
@@ -239,7 +256,12 @@ static void run(bool far, bool get_only) {
     for (const f64 end = now_ms() + 5000; atomic_load(&g_server.close_code) != 3 && now_ms() < end;)
         page_step(p, 2);
     CHECK(atomic_load(&g_server.close_code) == 3);
+    static const WebWatch watch = {.socket = h_socket};
+    web_watch                   = &watch;
+    g_told.n                    = 0;
     says(p, "closed", "7,bye");
+    CHECK(far || str_eq(buf_str(&g_told), S("new open over ")));
+    web_watch = NULL;
     says(p, "ordered", "5,true,-3,,InvalidStateError,in order");
     says(p, "moved", "true,true,moved,0");
     says(p, "counted", "true,true,true,true,true,true,InvalidStateError");
@@ -282,6 +304,7 @@ int main(int argc, char** argv) {
     }
     cert_free(&c);
     buf_free(&g_html);
+    buf_free(&g_told);
     sandbox_cool();
     TEST_DONE();
 }

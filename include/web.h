@@ -62,7 +62,7 @@ typedef struct WebSocketNews {
     u32 id;
     WebSocketPhase what;
     Str text, more;
-    bool binary;
+    bool binary, session;
 } WebSocketNews;
 
 typedef struct WebWatch {

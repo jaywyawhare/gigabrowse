@@ -281,6 +281,34 @@ static void on_socket(Inspect* v, IReq* r, Str what, const Json* p) {
 }
 
 /**
+ * Follow a WebTransport session.
+ * @param v (Inspect*)
+ * @param r (IReq*) NULL: it is new
+ * @param what (Str) the event
+ * @param p (const Json*)
+ * @return (void)
+ */
+static void on_session(Inspect* v, IReq* r, Str what, const Json* p) {
+    const f64 now = json_num(p, "timestamp", 0);
+    if (str_eq(what, S("webTransportCreated")))
+        req_add(v, (IReq){.id     = str_dupz(json_text(p, "transportId")),
+                          .url    = str_dupz(json_text(p, "url")),
+                          .method = str_dupz(S("CONNECT")),
+                          .type   = str_dupz(S("webtransport")),
+                          .when   = wall_ms() / 1000,
+                          .began  = now});
+    else if (r && str_eq(what, S("webTransportConnectionEstablished"))) {
+        r->status   = 200;
+        r->answered = now;
+    } else if (r) {
+        if (!r->answered)
+            set_z(&r->error, S("Connection failed"));
+        r->ended = now;
+    }
+    v->stale |= v->pane == INSPECT_NETWORK;
+}
+
+/**
  * Follow a request.
  * @param v (Inspect*)
  * @param method (Str)
@@ -301,12 +329,18 @@ static void on_network(Inspect* v, Str method, const Json* p) {
         v->stale = true;
         return;
     }
-    IReq* r = NULL;
+    const Str id = str_starts(what, S("webTransport")) ? json_text(p, "transportId")
+                                                       : json_text(p, "requestId");
+    IReq* r      = NULL;
     for (size_t i = v->reqs.n; i-- > 0 && !r;)
-        if (str_eq(json_text(p, "requestId"), str_c(v->reqs.p[i]->id)))
+        if (str_eq(id, str_c(v->reqs.p[i]->id)))
             r = v->reqs.p[i];
     if (str_starts(what, S("webSocket"))) {
         on_socket(v, r, what, p);
+        return;
+    }
+    if (str_starts(what, S("webTransport"))) {
+        on_session(v, r, what, p);
         return;
     }
     if (!r)
@@ -906,7 +940,7 @@ static void place(Inspect* v, Rect r) {
  */
 static void look(Inspect* v) {
     if (!v->req || v->sub[INSPECT_NETWORK] != 1 || v->body || !(v->req->ended > 0) ||
-        !strcmp(v->req->type, "websocket"))
+        !strcmp(v->req->type, "websocket") || !strcmp(v->req->type, "webtransport"))
         return;
     const Json* r = inspect_want(v, "Network.getResponseBody", "{'requestId':%z}", v->req->id);
     if (!r && v->late)

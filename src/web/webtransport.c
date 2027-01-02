@@ -34,6 +34,7 @@ typedef struct Transport {
     Buf offered, protocol;
     VEC(Stream*) streams;
     u64 tokens, dropped;
+    u32 serial;
     u32 groups;
     VEC(Waiting) stats;
 } Transport;
@@ -427,6 +428,20 @@ static Stream* stream_of(const Transport* t, u64 id) {
 }
 
 /**
+ * Tell developer tools what becomes of a session.
+ * @param t (const Transport*)
+ * @param what (WebSocketPhase) NEW, OPEN, FAILED or OVER
+ * @param url (Str) of a new one
+ * @return (void)
+ */
+static void report(const Transport* t, WebSocketPhase what, Str url) {
+    Web* w                = t->op.w;
+    const WebSocketNews n = {.id = t->serial, .what = what, .text = url, .session = true};
+    if (web_watch && w->page && !w->worker)
+        web_watch->socket(web_watch->ud, w, &n);
+}
+
+/**
  * The session is over: fail or end all that waits for it.
  * @param w (Web*)
  * @param t (Transport*)
@@ -436,8 +451,9 @@ static Stream* stream_of(const Transport* t, u64 id) {
 static void session_over(Web* w, Transport* t, bool clean) {
     if (t->state == T_OVER)
         return;
-    bool was        = t->state == T_OPEN;
-    t->state        = T_OVER;
+    bool was = t->state == T_OPEN;
+    t->state = T_OVER;
+    report(t, SOCKET_OVER, S(""));
     clean           = clean && was;
     const char* why = clean ? "The session is closed."
                       : was ? "Connection lost."
@@ -617,6 +633,7 @@ static void stats_came(Web* w, Transport* t, u64 token, Str data) {
 static void session_ready(Web* w, Transport* t, u32 room) {
     t->state        = T_OPEN;
     t->max_datagram = room;
+    report(t, SOCKET_OPEN, S(""));
     js_resolve(w->cx, t->ready, JS_UNDEFINED);
     for (size_t i = 0; i < t->streams.n; i++)
         ask_stream(t, t->streams.p[i]);
@@ -1010,6 +1027,9 @@ WEB_CTOR(WebTransport) {
     d->readable  = web_readable(me, NULL, drop_incoming, v, 1, false);
     d->writable  = datagram_writable(me, v);
     web_op_add(me, &t->op, v, kill);
+    static _Atomic u32 made;
+    t->serial = 0x80000000u | ++made;
+    report(t, SOCKET_NEW, u.href);
     connect(t, u.href, buf_str(&options));
     url_free(&u);
     buf_free(&options);

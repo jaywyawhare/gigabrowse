@@ -1235,6 +1235,25 @@ static void on_thrown(void* ud, Web* w, JSValue err, Str text, Str file, int lin
 }
 
 /**
+ * Tell the tools of a tab what becomes of a WebTransport session.
+ * @param tab (int)
+ * @param n (const WebSocketNews*)
+ * @return (void)
+ */
+static void on_session(int tab, const WebSocketNews* n) {
+    const char* name = n->what == SOCKET_NEW    ? "Network.webTransportCreated"
+                       : n->what == SOCKET_OPEN ? "Network.webTransportConnectionEstablished"
+                                                : "Network.webTransportClosed";
+    Buf b            = {0};
+    dev_put(&b, "{'transportId':'%d.%u','timestamp':%f", (int)dev.place, n->id, dev_stamp());
+    if (n->what == SOCKET_NEW)
+        dev_put(&b, ",'url':%s", n->text);
+    buf_putc(&b, '}');
+    dev_emit(tab, DEV_NETWORK, name, buf_str(&b));
+    buf_free(&b);
+}
+
+/**
  * WebWatch: something happens to a WebSocket of a page.
  * @param ud (void*)
  * @param w (Web*)
@@ -1251,6 +1270,10 @@ static void on_socket(void* ud, Web* w, const WebSocketNews* n) {
         return;
     char name[60];
     Buf b = {0}, data = {0};
+    if (n->session) {
+        on_session(x->tab, n);
+        return;
+    }
     dev_put(&b, "{'requestId':'%d.%u','timestamp':%f", (int)dev.place, n->id, dev_stamp());
     if (n->what == SOCKET_NEW) {
         dev_put(&b, ",'url':%s,'initiator':{'type':'script','stack':{'callFrames':[", n->text);
