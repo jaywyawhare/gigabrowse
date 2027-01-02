@@ -224,6 +224,22 @@ static void test_cases(Page* p) {
 }
 
 /**
+ * A page that runs in a process of its own reaches the chip by way of the browser.
+ * @param b (Browser*)
+ * @return (void)
+ */
+static void test_apart(Browser* b) {
+    browser_use_processes(b, true);
+    Page* p = open_lab(b, "localhost");
+    CHECK_STR(wait_for(p, "checked(async () => { const t = target(), e = "
+                          "d.createCommandEncoder(), c = into(e, t); c.setPipeline(made(COVER + "
+                          "RED)); c.draw(3); c.end(); return await pixels(e, t, [[1, 1]]); })"),
+              S("255,0,0,255"));
+    CHECK(page_is_far(p));
+    page_free(p);
+}
+
+/**
  * Run all tests.
  * @param argc (int)
  * @param argv (char**)
@@ -238,6 +254,7 @@ int main(int argc, char** argv) {
         Page* p = open_lab(b, "localhost");
         test_cases(p);
         page_free(p);
+        test_apart(b);
     }
     browser_free(b);
     TEST_DONE();
