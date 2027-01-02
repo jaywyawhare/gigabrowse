@@ -232,6 +232,7 @@ void request_send(NetRequest* r, const NetFetch* f) {
  */
 NetRequest* net_fetch(Net* n, const NetFetch* f, const NetCallbacks* cb) {
     NetRequest* r = request_new(n, cb, 2);
+    r->aside      = f->aside;
     request_send(r, f);
     return r;
 }
@@ -552,7 +553,8 @@ bool net_wait(Net* n, NetRequest* r, f64 timeout_ms) {
         pthread_mutex_lock(&n->mu);
         Event *e = NULL, *prev = NULL;
         for (;;) {
-            for (e = n->ev_head, prev = NULL; e && e->r != r; prev = e, e = e->next) {
+            for (e = n->ev_head, prev = NULL; e && e->r != r && !(e->r && e->r->aside);
+                 prev = e, e = e->next) {
             }
             f64 left = until - now_ms();
             if (e || n->away || left <= 0)

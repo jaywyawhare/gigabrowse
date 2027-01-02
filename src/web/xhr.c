@@ -699,7 +699,6 @@ WEB_OP(XMLHttpRequest, send) {
                        .mode            = MODE_CORS,
                        .cred            = x->cred ? CRED_INCLUDE : CRED_SAME_ORIGIN,
                        .force_preflight = x->up_listen && x->async && x->body,
-                       .direct          = !x->async,
                        .priority        = -1};
     NetCallbacks cb = {
         .ud = x, .headers = on_headers, .data = on_data, .done = on_done, .sent = on_sent};

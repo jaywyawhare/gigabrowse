@@ -530,7 +530,7 @@ static SwVersion* answers(SwReg* r, const NetFetch* f) {
     SwVersion* v = r ? r->at[SW_ACTIVE] : NULL;
     if (str_eq(f->dest, S("embed")) || str_eq(f->dest, S("object")))
         return NULL;
-    return v && (v->fetches || v->routes.n) && !f->direct && !f->withheld &&
+    return v && (v->fetches || v->routes.n) && !f->withheld &&
                    str_starts(f->url, S("http"))
                ? v
                : NULL;

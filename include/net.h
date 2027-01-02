@@ -226,7 +226,7 @@ typedef struct NetFetch {
     bool opaque_body;
     u8 embed;
     bool apart;
-    bool direct;
+    bool aside;
     bool barred;
 } NetFetch;
 
@@ -248,6 +248,7 @@ bool net_outside_head(NetRequest* r, Str dest, NetResponse* h);
 void net_outside_data(NetRequest* r, Str chunk);
 void net_outside_end(NetRequest* r, const char* error);
 void net_outside_send(NetRequest* r, const NetFetch* f);
+bool net_outside_waits(const NetRequest* r);
 NetResponse* net_response_copy(const NetResponse* r);
 void net_response_free(NetResponse* r);
 NetFetch net_fetch_copy(Arena* a, const NetFetch* f, Headers* h);

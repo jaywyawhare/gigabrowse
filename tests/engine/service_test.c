@@ -97,6 +97,10 @@ static Route routes[] = {
     {"/app/o/page", "text/html", "<title>o</title>", 0, 0, NULL, 0},
     {"/app/", "text/html", "<title>home</title><p>online page", 0, 0, NULL, 0},
     {"/app/sw.js", "text/javascript", worker, 0, 0, NULL, 0},
+    {"/app/sync-work.js", "text/javascript",
+     "const x = new XMLHttpRequest(); x.open('GET', '/app/made', false); x.send(); "
+     "postMessage(x.responseText)",
+     0, 0, NULL, 0},
     {"/app/lib.js", "text/javascript", "var lib = 1;", 0, 0, NULL, 0},
     {"/app/bad.js", "text/javascript", "throw new Error('bad')", 0, 0, NULL, 0},
     {"/app/syntax.js", "text/javascript", "this is no script", 0, 0, NULL, 0},
@@ -298,9 +302,18 @@ static void answers(void) {
     GIVES(p,
           "const x = new XMLHttpRequest; x.open('GET', 'made', false); x.send(); return "
           "x.status",
-          "404");
+          "201");
     go(p, "localhost", "/app/page");
     GIVES(p, "return document.title + !!navigator.serviceWorker.controller", "from workertrue");
+    GIVES(p,
+          "const get = u => { const x = new XMLHttpRequest(); x.open('GET', u, false); x.send(); "
+          "return x.status + ' ' + x.responseText }; return [get('/app/made'), "
+          "get('/app/thru')].join()",
+          "201 made up,200 from the network");
+    GIVES(p,
+          "const w = new Worker('/app/sync-work.js'); return new Promise(ok => w.onmessage = "
+          "e => ok(e.data))",
+          "made up");
     go(p, "localhost", "/app/redirect");
     GIVES(p, "return location.pathname + document.body.innerText", "/app/mademade up");
     warned = true;

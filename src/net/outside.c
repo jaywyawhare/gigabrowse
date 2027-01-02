@@ -135,6 +135,13 @@ NetResponse* net_response_copy(const NetResponse* r) {
 void net_response_free(NetResponse* r) { response_free(r); }
 
 /**
+ * Tell whether a request is still answered from outside the network, as by a service worker.
+ * @param r (const NetRequest*)
+ * @return (bool)
+ */
+bool net_outside_waits(const NetRequest* r) { return r->source != NULL; }
+
+/**
  * Copy a request with all its strings.
  * @param a (Arena*) for the strings
  * @param f (const NetFetch*)

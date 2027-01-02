@@ -600,7 +600,7 @@ struct NetRequest {
     atomic_bool paused;
     NetCallbacks cb;
     bool cancelled, finished;
-    bool blocking;
+    bool blocking, aside;
     bool handed;
     NetRequest *prev, *next;
     NetResponse* resp;

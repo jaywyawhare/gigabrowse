@@ -583,6 +583,8 @@ void page_fetch_unread(Page* p, NetRequest* r, ptrdiff_t n) {
         net_unread(q->r, n);
 }
 
+static const f64 WORKER_ANSWER_MS = 60000;
+
 /**
  * Block until a request of page_fetch is over, running only its callbacks; false when the time ran
  * out first.
@@ -593,7 +595,18 @@ void page_fetch_unread(Page* p, NetRequest* r, ptrdiff_t n) {
  */
 bool page_fetch_wait(Page* p, NetRequest* r, f64 timeout_ms) {
     const Req* q = p->dead ? NULL : req_named(p->v, r);
-    return q && q->r && net_wait(p->b->net, q->r, timeout_ms);
+    if (!q || !q->r)
+        return false;
+    if (!net_outside_waits(q->r))
+        return net_wait(p->b->net, q->r, timeout_ms);
+    NetRequest* const asked = q->r;
+    const f64 until         = now_ms() + MIN(timeout_ms, WORKER_ANSWER_MS);
+    for (f64 left = until - now_ms(); left > 0; left = until - now_ms()) {
+        web_sw_turn(p->b);
+        if (net_wait(p->b->net, asked, MIN(left, 5)))
+            return true;
+    }
+    return false;
 }
 
 /**
