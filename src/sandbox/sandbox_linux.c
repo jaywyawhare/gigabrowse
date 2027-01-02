@@ -728,6 +728,23 @@ static void leave_sys(int sig) { (void)sig; }
 #endif
 
 /**
+ * Return the version of Landlock, on Android too where its call may be stopped.
+ * @return (long) below 1: there is none
+ */
+static long landlock_version(void) {
+#ifdef __ANDROID__
+    struct sigaction before;
+    const struct sigaction held = {.sa_handler = leave_sys};
+    sigaction(SIGSYS, &held, &before);
+#endif
+    const long version = syscall(SYS_landlock_create_ruleset, NULL, 0, 1);
+#ifdef __ANDROID__
+    sigaction(SIGSYS, &before, NULL);
+#endif
+    return version;
+}
+
+/**
  * Forbid all files, but for the network process those it needs, and all listening and connecting
  * that the kernel can forbid.
  * @param kind (SbKind)
@@ -736,18 +753,9 @@ static void leave_sys(int sig) { (void)sig; }
  */
 static bool limit_files(SbKind kind, Str store) {
     static const u64 file_rights[] = {0, 13, 14, 15, 15, 16};
-#ifdef __ANDROID__
-    struct sigaction before;
-    const struct sigaction held = {.sa_handler = leave_sys};
-    sigaction(SIGSYS, &held, &before);
-#endif
-    const long version = syscall(SYS_landlock_create_ruleset, NULL, 0, 1);
-    if (version < 1) {
-#ifdef __ANDROID__
-        sigaction(SIGSYS, &before, NULL);
-#endif
+    const long version             = landlock_version();
+    if (version < 1)
         return false;
-    }
     const u64 rights    = (1ull << file_rights[MIN(version, 5)]) - 1;
     LandlockRules rules = {.files  = rights,
                            .ports  = version < 4          ? 0
@@ -755,7 +763,12 @@ static bool limit_files(SbKind kind, Str store) {
                                                           : LANDLOCK_BIND | LANDLOCK_CONNECT,
                            .scopes = version < 6 ? 0 : LANDLOCK_SCOPES};
     const size_t size   = version < 4 ? 8 : version < 6 ? 16 : 24;
-    const int fd        = (int)syscall(SYS_landlock_create_ruleset, &rules, size, 0);
+#ifdef __ANDROID__
+    struct sigaction before;
+    const struct sigaction held = {.sa_handler = leave_sys};
+    sigaction(SIGSYS, &held, &before);
+#endif
+    const int fd = (int)syscall(SYS_landlock_create_ruleset, &rules, size, 0);
     if (fd < 0) {
 #ifdef __ANDROID__
         sigaction(SIGSYS, &before, NULL);
@@ -885,7 +898,7 @@ static bool set_limits(SbKind kind, bool writes) {
  */
 static bool does_without(SbKind kind) {
 #ifdef __ANDROID__
-    return kind != SB_NETWORK;
+    return kind != SB_NETWORK || landlock_version() < 1;
 #else
     return false;
 #endif

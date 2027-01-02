@@ -2,6 +2,7 @@
 #include "../../src/net/wire.h"
 #include "../net/http_server.h"
 #include <netdb.h>
+#include <netinet/in.h>
 #include <signal.h>
 #include <unistd.h>
 

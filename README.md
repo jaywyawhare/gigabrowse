@@ -71,7 +71,7 @@ A driven browser reports `navigator.webdriver`. More in [docs/FEATURES.md](docs/
 
 - Many sites look or behave wrong. There is no protected video (DRM), no translation and no way to pay through Payment Request.
 - **Security:** not reviewed by an outside party. Do not use it for banking or mail; use a scratch profile.
-- On macOS, Linux and Android, each site's pages and frames of other sites run in processes of their own; where a renderer cannot start, they stay in the browser process. They are confined on macOS, and on Linux where the system allows the sandbox. On Android they are held only by seccomp and `no_new_privs`, untried on a phone. Network code is confined on macOS, on Linux where the system allows the sandbox, and on Android when Landlock holds. On Windows, pages run in the browser process.
+- On macOS, Linux and Android, each site's pages and frames of other sites run in processes of their own; where a renderer cannot start, they stay in the browser process. They are confined on macOS, and on Linux where the system allows the sandbox. On Android they are held only by seccomp and `no_new_privs`, untried on a phone. Network code is confined on macOS, on Linux where the system allows the sandbox, and on Android, where without Landlock only its system calls are limited, not its files. On Windows, pages run in the browser process.
 - Scripts, layout and painting share one thread: a busy page stalls the interface until it is stopped.
 - The interface translations are machine made and not checked by native speakers.
 - The app is not notarized, and no update server exists.
