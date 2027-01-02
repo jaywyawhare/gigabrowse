@@ -91,7 +91,11 @@ bool control_has_placeholder(ControlType t) {
  * @param e (const Element*)
  * @return (bool)
  */
-bool control_mutable(const Element* e) { return !el_has(e, A_readonly) && !sel_is_disabled(e); }
+bool control_mutable(const Element* e) {
+    const ControlType t = control_type(e);
+    const bool applies  = t == CTL_NONE || t == CTL_TEXTAREA || (t >= CTL_TEXT && t <= CTL_NUMBER);
+    return !(applies && el_has(e, A_readonly)) && !sel_is_disabled(e);
+}
 
 typedef enum { MODE_VALUE, MODE_DEFAULT, MODE_ON, MODE_FILE } ValueMode;
 

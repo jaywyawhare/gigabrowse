@@ -18,15 +18,18 @@ static void same_style(void) {
 }
 
 /**
- * Check clicks on a label's focusable filler, and an input that was a file input for a moment.
+ * Check clicks on a label's filler, an input's change of type and a readonly picker.
  * @return (void)
  */
-static void labels_and_types(void) {
+static void forms(void) {
     wt_run("labels and types",
            "<body><label><input type=checkbox id=c><span tabindex=0 id=s>x</span></label><script>"
            "s.click(); eq(c.checked, true, 'focusable filler toggles'); const i = "
            "document.createElement('input'); i.value = 'foo'; i.type = 'file'; i.type = 'text'; "
            "eq(i.value, '', 'text, file, text'); done();</script>");
+    wt_run("readonly picker",
+           "<body><input type=color readonly id=c><script>try { c.showPicker(); } catch (e) { "
+           "eq(e.name, 'NotAllowedError', 'only the missing gesture'); } done();</script>");
 }
 
 /**
@@ -55,7 +58,7 @@ int main(void) {
         "document.addEventListener('selectionchange', () => done()); getSelection().collapse(a, "
         "0);</script>");
     same_style();
-    labels_and_types();
+    forms();
     wt_run("observers", "<body><ul id=u></ul><script>\n"
                         "const seen = []; const o = new MutationObserver((l, me) => { for (const m "
                         "of l) seen.push(m.type + ':' + (m.attributeName || m.addedNodes.length + "
