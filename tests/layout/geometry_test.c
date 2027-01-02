@@ -75,6 +75,18 @@ static bool range_is(Box* b, f32 x, f32 y) {
 }
 
 /**
+ * Check that the label of a closed select does not give the box around it more to scroll.
+ * @return (void)
+ */
+static void menu_overflow(void) {
+    Page* p = page_html(Q "<div id=s style='width:100px;height:60px;overflow:auto'><select "
+                          "style='width:100%'><option>a long long long long long long long long "
+                          "label</option></select></div>");
+    CHECK(range_is(box(p, "s"), 0, 0));
+    page_free(p);
+}
+
+/**
  * Check scroll ranges, clamping, right-to-left scrollers and classic scrollbars.
  * @return (void)
  */
@@ -380,6 +392,7 @@ static void tall_marker(void) {
  * @return (int)
  */
 int main(void) {
+    menu_overflow();
     scrolling();
     sticky();
     sticky_twice();

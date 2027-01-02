@@ -841,7 +841,9 @@ static bool out_of_reach(LBox* up, Rect r) {
  */
 static void pass_overflow(const Layout* L, LBox* b) {
     LBox* up = b->b.oof ? LB(b->b.cb) : ly_parent(b);
-    if (b->b.kind == BOX_TEXT || b->b.kind == BOX_BR ||
+    const bool menu =
+        up->is_control && el_is(up->b.node, T_select) && !ly_is_listbox((Element*)up->b.node);
+    if (menu || b->b.kind == BOX_TEXT || b->b.kind == BOX_BR ||
         (b->b.oof && up == L->root && b->b.cs->position == POS_FIXED))
         return;
     if (b->b.kind == BOX_INLINE) {
