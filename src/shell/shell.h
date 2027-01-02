@@ -2099,6 +2099,7 @@ void win_wheel(Win* w, f32 x, f32 y, f32 dx, f32 dy, Mods m);
 void win_fingers(Win* w, f32 x, f32 y, f32 dx, f32 dy, Mods m, WheelPhase phase);
 bool win_touch(Win* w, int phase, int id, f32 x, f32 y, const TouchInfo* t);
 bool win_grips(Win* w, int phase, f32 x, f32 y);
+bool phone_selected_at(Win* w, f32 x, f32 y);
 void win_grips_show(Win* w, bool on);
 bool pointer_host(void* ud, bool on);
 bool pointer_back(Win* w);

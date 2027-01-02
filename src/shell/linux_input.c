@@ -472,7 +472,8 @@ static void held_down(PWin* p, const InEvent* e) {
         hold.selects = (now < 0 ? w->cursor : now) == CUR_TEXT;
         hold.x       = e->x;
         hold.y       = e->y;
-        if (!hold.selects) {
+        if (!hold.selects || phone_selected_at(w, e->x, e->y)) {
+            hold.selects = false;
             press_right(p, e->x, e->y);
             return;
         }

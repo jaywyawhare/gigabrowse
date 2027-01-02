@@ -146,6 +146,10 @@ static void handles(Win* w) {
     win_grips_show(w, false);
     layers_draw(w, &k, &damage);
     CHECK(k.s[L_PAGE]->px[at] == before);
+    const Rect page = w->g.page;
+    CHECK(phone_selected_at(w, page.x + 100, page.y + 105));
+    CHECK(!phone_selected_at(w, page.x + 200, page.y + 105));
+    CHECK(!phone_selected_at(w, page.x + 100, page.y + 140));
     fake_sum = NULL;
     fake_end = (Rect){0};
     layers_free(&k);

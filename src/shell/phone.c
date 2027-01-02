@@ -174,6 +174,34 @@ int phone_grip_at(Win* w, f32 x, f32 y) {
 }
 
 /**
+ * Tell whether a point is on the text that is selected, between its two ends in reading order.
+ * @param w (Win*)
+ * @param x (f32)
+ * @param y (f32)
+ * @return (bool)
+ */
+bool phone_selected_at(Win* w, f32 x, f32 y) {
+    Rect a, f;
+    Tab* t = win_tab(w);
+    bool ok;
+    if (!win_phone(w) || !t || !t->page)
+        return false;
+    PG(ok = page_selection_ends(t->page, &a, &f));
+    if (!ok)
+        return false;
+    const Rect page = mirror_rect(w, w->g.page);
+    const f32 k     = dev_scale(t);
+    x               = (x - page.x) / k;
+    y               = (y - page.y) / k;
+    if (f.y < a.y || (f.y == a.y && f.x < a.x)) {
+        const Rect first = f;
+        f                = a;
+        a                = first;
+    }
+    return y >= a.y && y < f.y + f.h && (y >= a.y + a.h || x >= a.x) && (y < f.y || x <= f.x);
+}
+
+/**
  * Draw the two handles of a selection on a phone, under its ends.
  * @param w (Win*)
  * @param c (Canvas*) of the page layer
