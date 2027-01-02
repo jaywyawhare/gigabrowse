@@ -45,7 +45,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 ## Interface
 
 - A split view holds four pages. Undo goes back up to 20 steps with chosen tabs, only while its message is there: 5 seconds, longer with VoiceOver or full keyboard access, and any other message ends it.
-- Folders are for pinned tabs; folders of other browsers are not imported. A window holds up to 10,000.
+- Folders are for pinned tabs. Of other browsers, bookmark folders and the pinned folders of Arc are imported; other folders and groups of tabs are not. A window holds up to 10,000.
 - PDF: 
 no scripts or signing, printed pages are pictures.
 - A download from a POST form resumes only until the browser ends, after a question, when the server says `Accept-Ranges: bytes`, was not redirected, and the form is at most 8 MB.
