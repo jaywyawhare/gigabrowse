@@ -24,6 +24,13 @@ typedef struct Outcome {
 #else
 #define GPU_TITLE ""
 #endif
+#ifdef __linux__
+#define WEBGPU_PROBED 1
+#define WEBGPU_TITLE " webgpu   "
+#else
+#define WEBGPU_PROBED 0
+#define WEBGPU_TITLE ""
+#endif
 
 enum { MSG_ATTEMPT, MSG_OUTCOME };
 
@@ -139,7 +146,7 @@ static int probe_all(const Target* t, bool verbose, const char* only) {
             if (k == SB_GPU)
                 continue;
 #endif
-            if (k == SB_WEBGPU)
+            if (k == SB_WEBGPU && !WEBGPU_PROBED)
                 continue;
             const bool out     = escapes((SbKind)k, i, t, &outcome, &layers);
             const bool allowed = may(&tries[i], k, out, layers);
@@ -176,6 +183,9 @@ int main(int argc, char** argv) {
         {SB_GPU, &protocol, run, open_chip},
 #endif
         {SB_VIDEO, &protocol, run, NULL},        {SB_PHONE, &protocol, run, NULL},
+#ifdef __linux__
+        {SB_WEBGPU, &protocol, run, NULL},
+#endif
         {SB_PAC, &protocol, run, NULL}};
     if (argc == 2 && !strcmp(argv[1], "--escaped")) {
         IpcChannel* c = probe_inherited(&protocol);

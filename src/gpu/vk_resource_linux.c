@@ -364,7 +364,7 @@ static void zero_blocks(Chip* c, const VkThing* t, const VkFormat* f, u32 level)
  * @return (void)
  */
 static void zero_image(Chip* c, const VkThing* t, const VkFormat* f) {
-    const VcSubresourceRange all       = {vk_aspects(f), 0, t->t.levels, 0, chip_slices(&t->t)};
+    const VcSubresourceRange all       = {vk_aspects(f), 0, t->t.levels, 0, UINT32_MAX};
     const VcImageMemoryBarrier general = {.sType               = VC_S_IMAGE_BARRIER,
                                           .dstAccessMask       = VC_ACCESS_MEMORY,
                                           .newLayout           = VC_LAYOUT_GENERAL,

@@ -625,7 +625,21 @@ void webgpu_before(void) {
     setenv("MESA_SHADER_CACHE_DISABLE", "true", 1);
     setenv("VK_LOADER_LAYERS_DISABLE", "~all~", 1);
     setenv("NODEVICE_SELECT", "1", 1);
-    g_chip.ready = vk_open(&g_chip) && vk_checker(&g_chip);
+    g_chip.ready = vk_open(&g_chip);
+}
+
+/**
+ * Compile a program, take memory and give the chip work, all inside the sandbox: a driver that
+ * needs more than it allows ends this process here, and the page is told there is no adapter.
+ * @param c (Chip*)
+ * @return (bool)
+ */
+static bool try_out(Chip* c) {
+    if (!vk_checker(c) || !vk_stream(c, 4).p)
+        return false;
+    vk_barrier(c);
+    vk_wait(c);
+    return !c->lost;
 }
 
 /**
@@ -641,7 +655,7 @@ void webgpu_run(IpcChannel* channel) {
     c->most_ms     = SUBMIT_MS_MAX;
     c->in.peer     = IPC_NO_HANDLE;
     c->out.peer    = IPC_NO_HANDLE;
-    c->lost        = !c->ready;
+    c->lost        = !c->ready || !try_out(c);
     if (c->lost)
         vk_say(c, "there is no chip for WebGPU");
     gpu_serve(channel, &(GpuDriver){c, take_room, batch, &c->say});

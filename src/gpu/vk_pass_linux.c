@@ -348,6 +348,8 @@ void vk_pass_begin(Chip* c, const GpuPass* g) {
     }
     if (g->stencil.view) {
         ok &= attach(c, &g->stencil, &stencil, size);
+        if (g->depth.view)
+            stencil.imageView = depth.imageView;
         stencil.clearValue.depthStencil.stencil = (u32)g->stencil.clear[0];
     }
     if (!ok || c->lost || !size[0])

@@ -327,7 +327,7 @@ static const Call calls_gpu[] = {{SYS_ioctl, ANY},      {SYS_fcntl, ANY}, {SYS_f
 #endif
                                  {SYS_getdents64, ANY}};
 
-static const Call calls_vulkan[] = {{SYS_openat, NOT_THERE}};
+static const Call calls_vulkan[] = {{SYS_ioctl, ANY}, {SYS_openat, NOT_THERE}};
 
 static const Call calls_network[] = {
     {SYS_socket, INTERNET},
@@ -395,7 +395,7 @@ typedef struct CallList {
 
 #define LIST(a) {a, ARRAY_LEN(a)}
 
-static const CallList kind_calls[SB_KINDS][5] = {
+static const CallList kind_calls[SB_KINDS][4] = {
     [SB_DECODER]  = {LIST(calls_base), LIST(calls_no_code)},
     [SB_RENDERER] = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads), LIST(calls_open)},
     [SB_RENDERER_JIT] = {LIST(calls_base), LIST(calls_jit), LIST(calls_threads), LIST(calls_open)},
@@ -404,8 +404,7 @@ static const CallList kind_calls[SB_KINDS][5] = {
     [SB_MEDIA]        = {LIST(calls_base), LIST(calls_no_code)},
     [SB_PDF]          = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads)},
     [SB_GPU]    = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads), LIST(calls_gpu)},
-    [SB_WEBGPU] = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads), LIST(calls_gpu),
-                   LIST(calls_vulkan)},
+    [SB_WEBGPU] = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads), LIST(calls_vulkan)},
     [SB_VIDEO]  = {LIST(calls_base), LIST(calls_no_code)},
     [SB_PHONE]  = {LIST(calls_base), LIST(calls_no_code), LIST(calls_phone)},
     [SB_PAC]    = {LIST(calls_base), LIST(calls_no_code), LIST(calls_threads)},
