@@ -464,7 +464,7 @@ static void save_edit(Library* l, Element* row) {
     else if (!pass.n)
         complain(l, row, "pass", "The password is missing.");
     else if (code.n && !otp_known(code))
-        complain(l, row, "code", "This is not a key for one-time codes that follow the clock.");
+        complain(l, row, "code", "This is not a key for one-time codes.");
     else if (!vault_unlock("change a password"))
         complain(l, row, "pass", "Not saved: the passwords are locked.");
     else {
@@ -564,12 +564,16 @@ static void copy_code(Library* l, Element* row) {
     }
     const f64 now = wall_ms();
     const bool ok = otp_parse(s.code, &o) && otp_code(&o, now, code) && secret_copy(str_c(code));
+    if (ok)
+        vault_code_used(g->id, s.code);
     login_secret_free(&s);
-    char after[80];
+    char after[80] = "";
     const int left = ok ? otp_left(&o, now) : 0;
-    snprintf(after, sizeof after,
-             trn((u64)left, ". It is good for %d more second", ". It is good for %d more seconds"),
-             left);
+    if (left)
+        snprintf(
+            after, sizeof after,
+            trn((u64)left, ". It is good for %d more second", ". It is good for %d more seconds"),
+            left);
     library_say(l, false, ok ? "One-time code copied" : "This could not be copied", S(""),
                 ok ? after : "");
     OPENSSL_cleanse(&o, sizeof o);

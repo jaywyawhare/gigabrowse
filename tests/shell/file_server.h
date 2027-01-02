@@ -1,5 +1,6 @@
 #ifndef FILE_SERVER_H
 #define FILE_SERVER_H
+#include <openssl/evp.h>
 #include "base.h"
 #include "os.h"
 #include <arpa/inet.h>
@@ -50,6 +51,8 @@ static struct {
     f64 paced;
     const char* cookie;
     const char* auth;
+    atomic_bool digest;
+    atomic_int nonce, digested;
     atomic_int leaked;
     atomic_int denied;
 } g_files = {.pace = PTHREAD_MUTEX_INITIALIZER};
@@ -227,6 +230,60 @@ static bool files_range(int fd, long from, long to, bool same) {
 }
 
 /**
+ * Hash a text with SHA-256 and write it in hex.
+ * @param text (const char*)
+ * @param out (char*) room for 65
+ * @return (void)
+ */
+static void files_hex(const char* text, char* out) {
+    u8 sum[EVP_MAX_MD_SIZE];
+    unsigned n = 0;
+    EVP_Digest(text, strlen(text), sum, &n, EVP_sha256(), NULL);
+    for (unsigned i = 0; i < n; i++)
+        snprintf(out + 2 * i, 3, "%02x", sum[i]);
+}
+
+/**
+ * Find what a Digest login says under a name.
+ * @param head (const char*) of the request
+ * @param name (const char*) with its = and any quote
+ * @param out (char*) room for 128
+ * @return (void)
+ */
+static void files_field(const char* head, const char* name, char* out) {
+    const char* at = strstr(head, name);
+    at             = at ? at + strlen(name) : "";
+    snprintf(out, 128, "%.*s", (int)strcspn(at, "\",\r"), at);
+}
+
+/**
+ * Check a Digest login as a server does, for ann with her password.
+ * @param head (const char*) of the request
+ * @return (int) 1: right, -1: right but for an old nonce, 0: wrong or none
+ */
+static int files_digest(const char* head) {
+    char nonce[128], nc[128], cnonce[128], said[128], uri[128], now[16];
+    char one[65], two[65], want[65], z[700];
+    if (!strstr(head, "\r\nAuthorization: Digest username=\"ann\""))
+        return 0;
+    files_field(head, " nonce=\"", nonce);
+    files_field(head, " nc=", nc);
+    files_field(head, " cnonce=\"", cnonce);
+    files_field(head, " response=\"", said);
+    files_field(head, " uri=\"", uri);
+    const char* asked = strchr(head, ' ');
+    if (!asked || strncmp(asked + 1, uri, strlen(uri)) || asked[1 + strlen(uri)] != ' ')
+        return 0;
+    files_hex("ann:Vault 7:p\xC3\xA4:ss", one);
+    snprintf(z, sizeof z, "GET:%s", uri);
+    files_hex(z, two);
+    snprintf(z, sizeof z, "%s:%s:%s:%s:auth:%s", one, nonce, nc, cnonce, two);
+    files_hex(z, want);
+    snprintf(now, sizeof now, "n%d", atomic_load(&g_files.nonce));
+    return strcmp(want, said) ? 0 : strcmp(nonce, now) ? -1 : 1;
+}
+
+/**
  * Answer one request.
  * @param fd (int)
  * @param head (const char*)
@@ -248,6 +305,19 @@ static bool files_answer(int fd, const char* head) {
     const bool open = !strncmp(head, "GET /open.bin", 13);
     if (open && strstr(head, "\r\nAuthorization:"))
         atomic_fetch_add(&g_files.leaked, 1);
+    if (atomic_load(&g_files.digest)) {
+        const int right = files_digest(head);
+        if (right <= 0) {
+            char ask[200];
+            atomic_fetch_add(&g_files.denied, 1);
+            snprintf(ask, sizeof ask,
+                     "401 Unauthorized\r\nWWW-Authenticate: Digest realm=\"Vault 7\", "
+                     "qop=\"auth\", algorithm=SHA-256, nonce=\"n%d\"%s",
+                     atomic_load(&g_files.nonce), right ? ", stale=true" : "");
+            return files_say(fd, ask);
+        }
+        atomic_fetch_add(&g_files.digested, 1);
+    }
     if (g_files.auth && !open && !strstr(head, g_files.auth)) {
         atomic_fetch_add(&g_files.denied, 1);
         return files_say(fd, "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Vault 7\"");

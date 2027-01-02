@@ -118,6 +118,7 @@ bool vault_put(Str origin, Str user, Str pass);
 void vault_used(u64 id);
 bool vault_edit(u64 id, Str origin, Str user, Str pass, Str note, u64* now);
 bool vault_code(u64 id, Str code);
+void vault_code_used(u64 id, Str code);
 bool vault_remove(u64 id);
 bool vault_undo(void);
 void vault_forget_undo(void);

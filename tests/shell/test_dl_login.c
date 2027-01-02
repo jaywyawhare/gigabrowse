@@ -190,6 +190,40 @@ static void test_parts(void) {
 }
 
 /**
+ * A server that wants Digest: asked once, wrong passwords refused, each part signed anew, and a
+ * nonce that has run out replaced without a question.
+ * @return (void)
+ */
+static void test_digest(void) {
+    const char* basic = g_files.auth;
+    g_files.auth      = NULL;
+    atomic_store(&g_files.digest, true);
+    vault_lock();
+    secret_stand_in.owner = false;
+    dialogs               = 0;
+    typed                 = "ann\nwrong";
+    Download* d           = begin("file.bin", 0);
+    run(d, INT64_MAX);
+    CHECK(d->state == DL_FAILED && dialogs == 5 && !atomic_load(&g_files.digested));
+    typed   = "ann\n" PASS;
+    dialogs = 0;
+    d       = begin("file.bin?a=1", 3 << 20);
+    for (const f64 end = now_ms() + 20000; now_ms() < end && ranges_busy(d) < 4;) {
+        app_pump(1);
+        os_sleep(1);
+    }
+    CHECK(ranges_busy(d) == 4 && dialogs == 1 && atomic_load(&g_files.digested) >= 4);
+    app_download_pause(d);
+    atomic_fetch_add(&g_files.nonce, 1);
+    app_download_keep(d);
+    whole(d);
+    CHECK(dialogs == 1);
+    atomic_store(&g_files.digest, false);
+    g_files.auth          = basic;
+    secret_stand_in.owner = true;
+}
+
+/**
  * The download is canceled while its question is open: the answer is for nobody.
  * @return (void)
  */
@@ -222,6 +256,7 @@ int main(void) {
     test_typed();
     test_saved();
     test_parts();
+    test_digest();
     test_gone();
     app_free();
     CHECK(scratch_free(home));

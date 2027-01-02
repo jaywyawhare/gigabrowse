@@ -1840,9 +1840,11 @@ void page_stop(Page* p) {}
 /**
  * Do nothing: nobody signs in here.
  * @param p (Page*)
+ * @param url (Str)
+ * @param body (Str)
  * @return (void)
  */
-void page_login_sends(Page* p) {}
+void page_login_sends(Page* p, Str url, Str body) {}
 
 /**
  * Return false: history cannot be traversed here.

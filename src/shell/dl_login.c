@@ -1,14 +1,15 @@
 #include "vault.h"
 #include "window_priv.h"
 #include <openssl/crypto.h>
-#include <openssl/evp.h>
 
 struct DlLogin {
     u32 number;
     char *url, *origin, *realm;
-    Buf auth;
+    Headers offer;
+    Buf who;
+    u32 nc;
     int tries;
-    bool waits;
+    bool waits, renew;
 };
 
 enum { TRIES = 5 };
@@ -22,7 +23,8 @@ void dl_login_free(Download* d) {
     DlLogin* g = d->login;
     if (!g)
         return;
-    secret_free(&g->auth);
+    secret_free(&g->who);
+    headers_free(&g->offer);
     free(g->url);
     free(g->origin);
     free(g->realm);
@@ -31,24 +33,18 @@ void dl_login_free(Download* d) {
 }
 
 /**
- * Return the challenge of an answer that a name and a password are right for.
- * @param h (const Headers*)
- * @param realm (Buf*) gets what the server calls the place
- * @return (bool)
+ * Keep what a server says about how it wants to be told.
+ * @param g (DlLogin*)
+ * @param h (const Headers*) of its answer
+ * @return (void)
  */
-static bool challenge(const Headers* h, Buf* realm) {
-    for (size_t i = 0; i < h->n; i++) {
-        const Str v = h->p[i].value;
-        if (!str_ieq(h->p[i].name, S("WWW-Authenticate")) || v.n < 5 ||
-            !str_ieq(str_sub(v, 0, 5), S("basic")))
-            continue;
-        const ptrdiff_t open = str_find(v, S("realm=\""));
-        const Str rest       = open < 0 ? S("") : str_sub(v, (size_t)open + 7, v.n);
-        const ptrdiff_t end  = str_find_ch(rest, '"');
-        latin1_to_utf8((const u8*)rest.p, end < 0 ? rest.n : (size_t)end, realm);
-        return true;
-    }
-    return false;
+static void keep_offer(DlLogin* g, const Headers* h) {
+    const Str name = S("WWW-Authenticate");
+    headers_free(&g->offer);
+    for (size_t i = 0; i < h->n; i++)
+        if (str_ieq(h->p[i].name, name))
+            headers_add(&g->offer, name, h->p[i].value);
+    g->nc = 0;
 }
 
 /**
@@ -59,12 +55,13 @@ static bool challenge(const Headers* h, Buf* realm) {
  */
 bool dl_login_wants(Download* d, const NetResponse* r) {
     static u32 numbers;
-    Buf realm = {0}, origin = {0};
+    Buf said = {0}, realm = {0}, origin = {0};
+    bool stale = false;
     if (d->login && r->status < 400)
         d->login->tries = 0;
     if (r->status != 401 || !str_starts(r->raw_url.href, S("http")) || !app_front() ||
-        (d->login && d->login->tries >= TRIES) || !challenge(&r->headers, &realm)) {
-        buf_free(&realm);
+        (d->login && d->login->tries >= TRIES) || !net_login_offered(&r->headers, &said, &stale)) {
+        buf_free(&said);
         return false;
     }
     url_origin(&r->raw_url, &origin);
@@ -75,6 +72,10 @@ bool dl_login_wants(Download* d, const NetResponse* r) {
     DlLogin* g = d->login;
     g->number  = ++numbers;
     g->waits   = true;
+    g->renew   = stale && g->who.n;
+    keep_offer(g, &r->headers);
+    latin1_to_utf8((const u8*)said.p, said.n, &realm);
+    buf_free(&said);
     set_z(&g->url, r->raw_url.href);
     set_z(&g->origin, buf_str(&origin));
     set_z(&g->realm, str_cut(buf_str(&realm), 200));
@@ -100,7 +101,21 @@ bool dl_login_waits(const Download* d) { return d->login && d->login->waits; }
  * @return (Str)
  */
 Str dl_login_url(const Download* d) {
-    return str_c(d->login && d->login->auth.n ? d->login->url : d->url);
+    return str_c(d->login && d->login->who.n ? d->login->url : d->url);
+}
+
+/**
+ * Append what an address has behind its host, as a request asks for it.
+ * @param u (const Url*)
+ * @param out (Buf*)
+ * @return (void)
+ */
+static void target_of(const Url* u, Buf* out) {
+    const ptrdiff_t at   = str_find(u->href, S("://"));
+    const Str rest       = at < 0 ? S("") : str_sub(u->href, (size_t)at + 3, u->href.n);
+    const ptrdiff_t path = str_find_ch(rest, '/'), hash = str_find_ch(rest, '#');
+    if (path >= 0)
+        buf_puts(out, str_sub(rest, (size_t)path, hash < 0 ? rest.n : (size_t)hash));
 }
 
 /**
@@ -111,38 +126,29 @@ Str dl_login_url(const Download* d) {
  * @return (void)
  */
 void dl_login_add(const Download* d, Str url, Headers* h) {
+    DlLogin* g = d->login;
     Url u;
-    Buf origin = {0};
-    if (!d->login || !d->login->auth.n || !url_parse(url, NULL, &u))
+    Buf origin = {0}, target = {0}, value = {0};
+    if (!g || !g->who.n || !url_parse(url, NULL, &u))
         return;
     url_origin(&u, &origin);
-    if (str_eq(buf_str(&origin), str_c(d->login->origin)))
-        headers_set(h, S("Authorization"), buf_str(&d->login->auth));
+    if (str_eq(buf_str(&origin), str_c(g->origin))) {
+        const Str who      = buf_str(&g->who);
+        const ptrdiff_t at = str_find_ch(who, '\n');
+        target_of(&u, &target);
+        buf_reserve(&value, 4096);
+        if (net_login_value(&g->offer,
+                            &(NetLoginUse){d->repost ? S("POST") : S("GET"), buf_str(&target),
+                                           str_sub(who, 0, at < 0 ? who.n : (size_t)at),
+                                           at < 0 ? S("") : str_sub(who, (size_t)at + 1, who.n),
+                                           ++g->nc},
+                            &value))
+            headers_set(h, S("Authorization"), buf_str(&value));
+    }
+    secret_free(&value);
+    buf_free(&target);
     buf_free(&origin);
     url_free(&u);
-}
-
-/**
- * Keep the header for a name and a password.
- * @param g (DlLogin*)
- * @param both (const Buf*) the name, a line feed, the password
- * @return (void)
- */
-static void put_auth(DlLogin* g, const Buf* both) {
-    Buf plain          = {0};
-    const ptrdiff_t at = str_find_ch(buf_str(both), '\n');
-    secret_free(&g->auth);
-    buf_reserve(&plain, both->n + 2);
-    buf_puts(&plain, buf_str(both));
-    if (at >= 0)
-        plain.p[at] = ':';
-    else
-        buf_putc(&plain, ':');
-    buf_reserve(&g->auth, 8 + (plain.n + 2) / 3 * 4);
-    buf_puts(&g->auth, S("Basic "));
-    g->auth.n +=
-        (size_t)EVP_EncodeBlock((u8*)g->auth.p + g->auth.n, (const u8*)plain.p, (int)plain.n);
-    secret_free(&plain);
 }
 
 /**
@@ -208,13 +214,17 @@ void dl_login_pump(void) {
         if (d->state != DL_ACTIVE || !dl_login_waits(d) || !w || app.in_page)
             continue;
         const u32 number = d->login->number;
-        const bool ok    = get_login(w, d->login, &both);
+        const bool renew = d->login->renew;
+        const bool ok    = renew || get_login(w, d->login, &both);
         d                = still(number);
         if (d) {
             d->login->waits = false;
             d->login->tries++;
-            if (ok)
-                put_auth(d->login, &both);
+            if (ok && !renew) {
+                secret_free(&d->login->who);
+                buf_reserve(&d->login->who, both.n);
+                buf_puts(&d->login->who, buf_str(&both));
+            }
             download_login(d, ok);
         }
         secret_free(&both);

@@ -75,7 +75,7 @@ static void test_codes(void) {
     static const char* const bad[] = {"",
                                       "A",
                                       "JBSW1",
-                                      "otpauth://hotp/x?secret=" KEY "&counter=1",
+                                      "otpauth://hotp/x?secret=" KEY "&counter=x",
                                       "otpauth://totp/x",
                                       "otpauth://totp/x?secret=",
                                       "otpauth://totp/x?secret=" KEY "&digits=9",
@@ -83,8 +83,8 @@ static void test_codes(void) {
                                       "otpauth://totp/x?secret=" KEY "&period=0",
                                       "otpauth://totp/x?secret=" KEY "&algorithm=MD5",
                                       "otpauth-migration://offline?data=abc",
-                                      "steam://" KEY,
-                                      "https://shop.test/?secret=" KEY};
+                                      "steam://1",
+                                      ("https://shop.test/?secret=" KEY)};
     for (size_t i = 0; i < ARRAY_LEN(rfc); i++) {
         code(LONG(8, "SHA1", KEY), rfc[i].at, rfc[i].one);
         code(LONG(8, "SHA256", KEY32), rfc[i].at, rfc[i].two);
@@ -317,11 +317,43 @@ static void test_page(void) {
 }
 
 /**
+ * The examples of RFC 4226, codes of letters, and that a counter goes on after a code was used.
+ * @return (void)
+ */
+static void test_other_kinds(void) {
+    static const char* const by_use[] = {"755224", "287082", "359152", "969429", "338314"};
+    Buf link = {0}, next = {0};
+    buf_puts(&link, S("otpauth://hotp/Shop:ann?secret=" KEY "&counter=0&issuer=Shop"));
+    for (size_t i = 0; i < ARRAY_LEN(by_use); i++) {
+        buf_putc(&link, 0);
+        link.n--;
+        code(link.p, 1000000000, by_use[i]);
+        next.n = 0;
+        CHECK(otp_next(buf_str(&link), &next));
+        link.n = 0;
+        buf_puts(&link, buf_str(&next));
+    }
+    CHECK_STR(buf_str(&link), S("otpauth://hotp/Shop:ann?secret=" KEY "&counter=5&issuer=Shop"));
+    Otp o;
+    CHECK(otp_parse(buf_str(&link), &o) && o.counter == 5 && !otp_left(&o, 0));
+    CHECK(!otp_parse(S("otpauth://hotp/x?secret=" KEY), &o));
+    CHECK(!otp_parse(S("otpauth://totp/x?counter=1&secret=" KEY), &o));
+    next.n = 0;
+    CHECK(!otp_next(S(LINK), &next));
+    code("steam://" KEY, 59, "PV9M4");
+    code("otpauth://totp/x?encoder=steam&digits=8&secret=" KEY, 59, "PV9M4");
+    code("steam://" KEY, 1111111109, "PY4YB");
+    buf_free(&link);
+    buf_free(&next);
+}
+
+/**
  * Test one-time codes.
  * @return (int)
  */
 int main(void) {
     test_codes();
+    test_other_kinds();
     test_pictures();
     test_damaged();
     fx_folder(fx_dir);

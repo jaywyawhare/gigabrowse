@@ -639,7 +639,7 @@ static void t_script(void) {
     click("b");
     page_run(P, 100);
     CHECK(sent.n && !sent.s.entered && page_login_result(P, &sent.s) == LOGIN_GONE);
-    page_login_sends(P);
+    page_login_sends(P, S(""), S(""));
     CHECK(page_login_result(P, &sent.s) == LOGIN_PASSED);
 
     show(page, SITE);
@@ -677,6 +677,55 @@ static void t_script(void) {
 }
 
 /**
+ * Check that a script which sends the typed password, with no form and no button, is a sign-in,
+ * however it writes the password, and that a request without it is none.
+ * @return (void)
+ */
+static void t_carried(void) {
+    static const struct {
+        const char* send;
+        int told;
+    } of[] = {
+        {"fetch('/in', {method: 'POST', body: 'u=bob&p=' + p.value})", 1},
+        {"fetch('/in', {method: 'POST', body: JSON.stringify({p: p.value})})", 1},
+        {"fetch('/in', {method: 'POST', body: new URLSearchParams({p: p.value})})", 1},
+        {"fetch('/in?p=' + encodeURIComponent(p.value))", 1},
+        {"var x = new XMLHttpRequest(); x.open('POST', '/in'); x.send(p.value)", 1},
+        {"var x = new XMLHttpRequest(); x.open('POST', '/in', false); x.send(p.value)", 1},
+        {"navigator.sendBeacon('/in', p.value)", 1},
+        {"fetch('/in', {method: 'POST', body: 'u=bob'})", 0},
+        {"fetch('data:,' + p.value)", 0},
+    };
+
+    char at[100], code[300];
+    snprintf(at, sizeof at, "http://a.localhost:%d/login", srv_port);
+    for (size_t i = 0; i < ARRAY_LEN(of); i++) {
+        show("<div id=box><input id=u type=email><input id=p type=password></div>", at);
+        snprintf(code, sizeof code,
+                 "p.onchange = null; p.onkeydown = e => { if (e.key == 'Enter') { "
+                 "e.preventDefault(); %s; setTimeout(() => box.remove(), 100) } }; 1",
+                 of[i].send);
+        js(code);
+        click("u");
+        type("bob");
+        click("p");
+        type("a \"b+c");
+        CHECK(!sent.n);
+        js("p.onkeydown({key: 'Enter', preventDefault: () => 0}); 1");
+        CHECK(sent.n == of[i].told);
+        if (!of[i].told)
+            continue;
+        CHECK_STR(str_c(sent.pass), S("a \"b+c"));
+        CHECK_STR(str_c(sent.user), S("bob"));
+        CHECK(result() == LOGIN_PASSED);
+    }
+    show("<input id=p type=password>", at);
+    click("p");
+    js("p.value = 'planted'; fetch('/in', {method: 'POST', body: p.value}); 1");
+    CHECK(!sent.n);
+}
+
+/**
  * Run all of it.
  * @return (int)
  */
@@ -695,6 +744,7 @@ int main(void) {
     t_frames();
     t_sent();
     t_script();
+    t_carried();
     page_free(P);
     browser_free(B);
     TEST_DONE();

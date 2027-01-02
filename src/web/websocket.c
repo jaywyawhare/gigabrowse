@@ -205,7 +205,7 @@ static void mail_run(Web* w, void* p) {
         if (s->up && !s->dead)
             sock_send(s->up, b, m->flag);
         if (w && w->page)
-            page_login_sends(w->page);
+            page_login_sends(w->page, s->url, b);
     } else if (m->kind == M_CLOSE) {
         if (s->up && !s->dead)
             sock_close(s->up, m->code, b);
@@ -685,7 +685,7 @@ WEB_OP(WebSocket, send) {
         sock_send(x->s, s.n ? s : S(""), !text);
         tell(x, w->w, (WebSocketNews){.what = SOCKET_SENT, .text = s, .binary = !text});
         if (w->w->page)
-            page_login_sends(w->w->page);
+            page_login_sends(w->w->page, x->url, s);
     }
     return JS_UNDEFINED;
 }

@@ -299,3 +299,55 @@ bool digest_pick(const Headers* h, Str name, DigestAsk* out) {
     }
     return out->alg != DIGEST_NONE;
 }
+
+/**
+ * Tell whether a response asks for a name and a password in a way that can be answered.
+ * @param h (const Headers*)
+ * @param realm (Buf*) gets what the server calls the place, as its bytes
+ * @param stale (bool*) only the nonce of an earlier answer has run out
+ * @return (bool)
+ */
+bool net_login_offered(const Headers* h, Buf* realm, bool* stale) {
+    const Str name = S("WWW-Authenticate");
+    DigestAsk d;
+    *stale = false;
+    if (digest_pick(h, name, &d)) {
+        buf_puts(realm, str_c(d.realm));
+        *stale = d.stale;
+        return true;
+    }
+    for (size_t i = 0; i < h->n; i++) {
+        Str v = h->p[i].value;
+        Challenge c;
+        while (str_ieq(h->p[i].name, name) && login_challenge(&v, &c))
+            if (str_ieq(c.scheme, S("Basic"))) {
+                char text[DIGEST_TEXT];
+                if (param(c.params, "realm", text, sizeof text))
+                    buf_puts(realm, str_c(text));
+                return true;
+            }
+    }
+    return false;
+}
+
+/**
+ * Append the Authorization value for a server that has asked who we are: with the Digest scheme if
+ * it offers that, else with Basic.
+ * @param h (const Headers*) of its question
+ * @param a (const NetLoginUse*) who asks for what
+ * @param out (Buf*)
+ * @return (bool) false: it offers neither
+ */
+bool net_login_value(const Headers* h, const NetLoginUse* a, Buf* out) {
+    DigestAsk d;
+    if (digest_pick(h, S("WWW-Authenticate"), &d)) {
+        char cnonce[33];
+        digest_cnonce(cnonce);
+        digest_put(&d, &(DigestUse){a->method, a->uri, a->user, a->password, cnonce, a->nc}, out);
+        return true;
+    }
+    if (!basic_wanted(h, S("WWW-Authenticate")))
+        return false;
+    basic_put(a->user, a->password, out);
+    return true;
+}

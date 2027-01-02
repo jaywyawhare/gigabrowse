@@ -13,12 +13,15 @@ typedef struct Otp {
     size_t n;
     int hash;
     int digits, period;
+    u64 counter;
+    bool counted, steam;
 } Otp;
 
 bool otp_parse(Str s, Otp* out);
 bool otp_code(const Otp* o, f64 at, char out[12]);
 int otp_left(const Otp* o, f64 at);
 bool otp_known(Str s);
+bool otp_next(Str s, Buf* out);
 void otp_link(Str s, Str site, Str user, Buf* out);
 
 bool qr_read(const u8* dark, int w, int h, Buf* out);

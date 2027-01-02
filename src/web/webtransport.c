@@ -195,7 +195,7 @@ static void tell(Transport* t, WtKind kind, u64 id, u64 n, Str data) {
  */
 static void sends(Web* w) {
     if (w->page)
-        page_login_sends(w->page);
+        page_login_sends(w->page, S(""), S(""));
 }
 
 /**

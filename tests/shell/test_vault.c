@@ -386,17 +386,17 @@ static void tables(void) {
            "b,https://b.test/,ann,pw,,\"otpauth://totp/B:ann?secret=JBSWY3DPEHPK3PXP&digits=8\"\n"
            "c,https://c.test/,ann,pw,,otpauth://hotp/C?secret=JBSWY3DPEHPK3PXP&counter=1\n",
            &c, &got);
-    CHECK(c.added == 3 && c.codes == 2 && got.code_keys == 1);
+    CHECK(c.added == 3 && c.codes == 3 && !got.code_keys);
     code_is(SHOP, "JBSW Y3DP EHPK 3PXP");
     code_is("https://b.test", "otpauth://totp/B:ann?secret=JBSWY3DPEHPK3PXP&digits=8");
-    code_is("https://c.test", "");
+    code_is("https://c.test", "otpauth://hotp/C?secret=JBSWY3DPEHPK3PXP&counter=1");
     CHECK(vault_add(&(LoginRow){.url  = S("https://c.test"),
                                 .user = S("ann"),
                                 .pass = S("pw"),
                                 .code = S("JBSWY3DPEHPK3PXP")},
                     1, &c));
-    CHECK(c.known == 1 && c.codes == 1);
-    code_is("https://c.test", "JBSWY3DPEHPK3PXP");
+    CHECK(c.known == 1 && !c.codes);
+    code_is("https://c.test", "otpauth://hotp/C?secret=JBSWY3DPEHPK3PXP&counter=1");
     test_codes();
 
     Buf out = {0}, bad = {0};

@@ -551,6 +551,7 @@ NetRequest* page_fetch_for(Page* p, const CspWorker* who, const NetFetch* f,
     View* v = p->v;
     if (!live(v))
         return NULL;
+    login_carried(v, f->url, f->body);
     v->sends++;
     Req* q         = xcalloc(1, sizeof *q);
     const u64 name = q->name = ++names;

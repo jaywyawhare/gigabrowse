@@ -49,7 +49,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - PDF: no scripts or signing, no saving of filled fields in files with a password; printed pages are pictures.
 - A download from a POST form resumes only until the browser ends, after a question, when the server says `Accept-Ranges: bytes`, was not redirected, and the form is at most 8 MB.
 - A download speed limit covers saved files, not pages; with it, files are not split into parts, and the first moments can come at full speed. Downloads that a page's own request is already bringing do not wait in the queue.
-- Passwords: no HOTP or Steam codes; only Basic for HTTP download logins; sign-ins sent by script without a form submit are not offered to be saved. Other browsers' password stores are not read.
+- Passwords: HOTP counts one up each time a code is filled in or copied, so a code that the site never got has still used up its count; download logins take Basic and Digest; a sign-in that a script sends without a form is offered to be saved only when the request (fetch, XMLHttpRequest, beacon or WebSocket) carries the typed password as it is, form-encoded or in JSON, and has at least 4 characters, not when the page hashes or encrypts it first. Other browsers' password stores are not read.
 - Cards and addresses are not filled into frames of other sites, except cards after a question.
 - Passkeys stay on this computer; security keys work over USB only.
 - Sign-ins are imported on macOS only, and not from every browser; `localStorage` does not come along.

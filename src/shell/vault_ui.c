@@ -424,7 +424,10 @@ static void fill_account(Win* w, u64 id) {
         return;
     }
     if (s.code) {
-        if (fill_code(w, t, &s, secret.code) && !forgetful())
+        const bool filled = fill_code(w, t, &s, secret.code) != FILLED_NOTHING;
+        if (filled)
+            vault_code_used(id, secret.code);
+        if (filled && !forgetful())
             vault_used(id);
         login_secret_free(&secret);
         return;

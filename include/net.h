@@ -403,6 +403,14 @@ void net_proxy_login(Net* n, Str address, Str user, Str password);
 bool net_proxy_asks(Net* n, Buf* address);
 struct OsProxy;
 void net_system_proxy(bool tls, const char* host, struct OsProxy* out);
+
+typedef struct NetLoginUse {
+    Str method, uri, user, password;
+    u32 nc;
+} NetLoginUse;
+
+bool net_login_offered(const Headers* h, Buf* realm, bool* stale);
+bool net_login_value(const Headers* h, const NetLoginUse* a, Buf* out);
 void net_system_pretend(Str what);
 typedef bool (*NetTokenFn)(const char* host, Buf* out);
 void net_gss_pretend(NetTokenFn fn);

@@ -862,7 +862,7 @@ bool page_code_paste(Page* top, const LoginSpot* s, Str code, Str whole);
 bool page_writes_code(Page* top);
 LoginFilled page_login_fill(Page* top, const LoginSpot* s, Str user, Str pass, bool fresh);
 LoginResult page_login_result(Page* top, const LoginSent* s);
-void page_login_sends(Page* p);
+void page_login_sends(Page* p, Str url, Str body);
 
 typedef enum {
     FILL_NONE,

@@ -803,6 +803,19 @@ bool vault_code(u64 id, Str code) {
 }
 
 /**
+ * Keep that a code which goes by use has been used: the next one differs.
+ * @param id (u64)
+ * @param code (Str) the key or link that the code was made from
+ * @return (void)
+ */
+void vault_code_used(u64 id, Str code) {
+    Buf next = {0};
+    if (otp_next(code, &next))
+        vault_code(id, buf_str(&next));
+    secret_free(&next);
+}
+
+/**
  * Forget the account that was removed last.
  * @return (void)
  */

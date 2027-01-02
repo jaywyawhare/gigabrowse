@@ -607,6 +607,7 @@ struct View {
 };
 
 void login_submit(View* v);
+void login_carried(View* v, Str url, Str body);
 bool login_may_send(View* v, Str url);
 View* view_new(Page* p, Str url, Site* site, DocKind kind, Str base);
 void view_drop(View* v);

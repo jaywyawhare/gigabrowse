@@ -1235,7 +1235,7 @@ static void on_headers(void* ud, const NetResponse* n) {
     bool hides    = n->type == RESP_OPAQUE || n->type == RESP_OPAQUE_REDIRECT;
     const Url* at = hides ? &n->raw_url : &n->url;
     JSValue v     = resp_new(w, hides ? n->raw_status : n->status,
-                         hides ? WE_ResponseType_default : types[n->type], GUARD_IMMUTABLE);
+                             hides ? WE_ResponseType_default : types[n->type], GUARD_IMMUTABLE);
     Response* r   = OP(v);
     f->resp       = v;
     r->text       = own(n->status_text);
@@ -1513,7 +1513,7 @@ JSValue web_request_of(Web* w, const NetFetch* f, bool reload, bool history) {
                                  [MODE_SAME_ORIGIN] = WE_RequestMode_same_origin};
     static const Headers none;
     JSValue v    = web_request_make(w, f->method.n ? f->method : S("GET"), f->url,
-                                 f->headers ? f->headers : &none);
+                                    f->headers ? f->headers : &none);
     Request* r   = OP(v);
     r->mode      = to_mode[f->mode];
     r->cred      = (u8)f->cred;
@@ -1614,9 +1614,22 @@ void web_response_info(const void* p, WebRespInfo* i) {
     *i                = (WebRespInfo){r->status,
                                       r->type,
                                       r->redirected,
-                       r->text.p ? r->text : S(""),
-                       r->url.p ? r->url : S(""),
-                       &((WebHeaders*)OP(r->b.headers))->h};
+                                      r->text.p ? r->text : S(""),
+                                      r->url.p ? r->url : S(""),
+                                      &((WebHeaders*)OP(r->b.headers))->h};
+}
+
+/**
+ * Send what sendBeacon was given, and see whether it signs the user in.
+ * @param me (Web*)
+ * @param net (Net*)
+ * @param f (const NetFetch*)
+ * @return (void)
+ */
+static void send_beacon(Web* me, Net* net, const NetFetch* f) {
+    if (me->page)
+        page_login_sends(me->page, f->url, f->body);
+    net_fetch(net, f, &(NetCallbacks){0});
 }
 
 WEB_OP(Navigator, sendBeacon) {
@@ -1665,7 +1678,7 @@ WEB_OP(Navigator, sendBeacon) {
         if (me->page && page_withholds(me->page, u.href, true))
             r = JS_TRUE;
         else if (net && (!me->page || page_csp_url(me->page, S("beacon"), u.href)))
-            net_fetch(net, &f, &(NetCallbacks){0});
+            send_beacon(me, net, &f);
         else
             r = JS_FALSE;
         headers_free(&h);

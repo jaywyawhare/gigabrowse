@@ -855,14 +855,70 @@ void login_submit(View* v) {
     v->sends++;
 }
 
+enum { SECRET_LEAST = 4 };
+
 /**
- * Note that a script of a page sends something that is no request.
- * @param p (Page*)
+ * Tell whether what is sent holds a password: as it is, as a form writes it, or as JSON does.
+ * @param text (Str)
+ * @param pass (Str)
+ * @return (bool)
+ */
+static bool carries(Str text, Str pass) {
+    Buf plus = {0}, plain = {0}, json = {0};
+    buf_puts(&plus, text);
+    for (size_t i = 0; i < plus.n; i++)
+        plus.p[i] = plus.p[i] == '+' ? ' ' : plus.p[i];
+    url_percent_decode(buf_str(&plus), &plain);
+    for (size_t i = 0; i < pass.n; i++) {
+        if (pass.p[i] == '"' || pass.p[i] == '\\')
+            buf_putc(&json, '\\');
+        buf_putc(&json, pass.p[i]);
+    }
+    const bool found = str_find(text, pass) >= 0 || str_find(text, buf_str(&json)) >= 0 ||
+                       str_find(buf_str(&plain), pass) >= 0;
+    buf_free(&plus);
+    buf_free(&plain);
+    buf_free(&json);
+    return found;
+}
+
+/**
+ * Note a request that a script sends: one that takes a typed password along signs in, whether or
+ * not a form is sent.
+ * @param v (View*) live
+ * @param url (Str)
+ * @param body (Str)
  * @return (void)
  */
-void page_login_sends(Page* p) {
-    if (live(p->v))
-        p->v->sends++;
+void login_carried(View* v, Str url, Str body) {
+    int left = NODES_MAX;
+    if (!v->signs_in || !str_starts(url, S("http")))
+        return;
+    for (Node* n = &v->doc->n; n && left-- > 0; n = node_next(n, &v->doc->n)) {
+        Element* e = as_el(n);
+        if (!e || !el_is(n, T_input) || control_type(e) != CTL_PASSWORD || !control_of(e) ||
+            !control_of(e)->by_user)
+            continue;
+        const Str pass = control_value(e);
+        if (pass.n >= SECRET_LEAST && (carries(body, pass) || carries(url, pass))) {
+            tell(v, e, false);
+            return;
+        }
+    }
+}
+
+/**
+ * Note that a script of a page sends something by a way that is not a fetch.
+ * @param p (Page*)
+ * @param url (Str) where to
+ * @param body (Str)
+ * @return (void)
+ */
+void page_login_sends(Page* p, Str url, Str body) {
+    if (!live(p->v))
+        return;
+    login_carried(p->v, url, body);
+    p->v->sends++;
 }
 
 /**
