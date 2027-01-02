@@ -1,0 +1,51 @@
+name: sanitizers
+
+on:
+  pull_request:
+    types: [labeled]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-sanitizers:
+    name: linux-sanitizers (ASan+UBSan)
+    if: github.event_name != 'pull_request' || github.event.label.name == 'run-sanitizers'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make perl curl xz-utils
+
+      - name: Cache build/dl (OpenSSL and downloads)
+        uses: actions/cache@v4
+        with:
+          path: build/dl
+          key: dl-${{ runner.os }}-linux-${{ hashFiles('Makefile', 'src/net/openssl/**', '.github/workflows/sanitizers.yml') }}
+          restore-keys: |
+            dl-${{ runner.os }}-linux-
+
+      - name: Build OpenSSL for Linux if missing
+        shell: bash
+        run: |
+          if [ ! -f build/dl/openssl-4.1.1-linux-x86_64/lib/libssl.a ]; then
+            make openssl -j"$(nproc)"
+          fi
+
+      - name: Run net and media tests under ASan+UBSan
+        shell: bash
+        run: make BUILD=build/ci CFG=debug test-net test-media -j"$(nproc)"
