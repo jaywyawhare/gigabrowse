@@ -1,4 +1,5 @@
 #include "wgsl.h"
+#include "../../src/wgsl/spv.h"
 #include "../test.h"
 #include "../engine/webgpu_cases.h"
 
@@ -196,6 +197,52 @@ static void test_refused(void) {
 }
 
 /**
+ * Check that a program whose SPIR-V would need an instruction longer than one can be is refused.
+ * @param source (const char*) ending with 0
+ * @return (void)
+ */
+static void too_long(const char* source) {
+    const WgslCaps caps = {0};
+    WgslModule* m       = wgsl_parse(str_c(source), &caps);
+    size_t n;
+    const WgslEntry* e  = wgsl_entries(m, &n);
+    WgslSlot slots[]    = {{0, 0, 0}};
+    const WgslEmitIn in = {
+        .slots = slots, .nslots = 1, .max_invocations = 256, .max_size = {256, 256, 64}};
+    Buf spirv = {0}, log = {0};
+    WgslEmitOut out;
+    CHECK(!wgsl_error(m) && n == 1);
+    CHECK(n == 1 && !wgsl_spirv(m, e, &in, &spirv, &out, &log));
+    buf_putc(&log, 0);
+    CHECK(strstr(log.p, "too long for SPIR-V") != NULL);
+    buf_free(&spirv);
+    buf_free(&log);
+    wgsl_free(m);
+}
+
+/**
+ * Lengths of instructions do not wrap: a large constant is refused, and an instruction of very
+ * many operands, as a switch or an entry point could be, is seen.
+ * @return (void)
+ */
+static void test_too_long(void) {
+    static const char large[] =
+        "@group(0) @binding(0) var<storage, read_write> o: array<u32>;"
+        "const k = array<u32, 65536>();"
+        "@compute @workgroup_size(1) fn main(@builtin(local_invocation_index) i: u32) {"
+        "o[0] = k[i]; }";
+    too_long(large);
+    u32* many   = xcalloc(UINT16_MAX, sizeof *many);
+    Words words = {0};
+    spv_put(&words, OP_SWITCH, many, UINT16_MAX - 1);
+    CHECK(spv_whole(&words) && words.n == UINT16_MAX);
+    spv_put(&words, OP_SWITCH, many, UINT16_MAX);
+    CHECK(!spv_whole(&words));
+    vec_free(&words);
+    free(many);
+}
+
+/**
  * Run all tests.
  * @return (int)
  */
@@ -214,6 +261,7 @@ int main(void) {
     for (const Drawing* c = drawings; c->name; c++)
         translate(c->code);
     test_refused();
+    test_too_long();
     printf("%d programs, %s\n", checked, validator ? "validated" : "spirv-val is not there");
     CHECK(!bad);
     TEST_DONE();

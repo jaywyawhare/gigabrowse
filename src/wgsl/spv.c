@@ -505,6 +505,10 @@ static void write_all(WgslModule* m, const WgslEntry* entry, void* ud) {
     if (e->cut)
         wgsl_fail(m, m->fn->tok, "this shader is too long");
     head(e, main_id, e->out);
+    const Words* all[] = {&e->caps, &e->head, &e->decor, &e->globals, &e->funcs};
+    for (size_t i = 0; i < ARRAY_LEN(all); i++)
+        if (!spv_whole(all[i]))
+            wgsl_fail(m, m->fn->tok, "this shader has an instruction too long for SPIR-V");
     assemble(e, job->out);
 }
 

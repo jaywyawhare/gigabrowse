@@ -279,6 +279,7 @@ typedef struct Spv {
 
 #define IDS(...) (const u32[]){__VA_ARGS__}, ARRAY_LEN(((const u32[]){__VA_ARGS__}))
 
+bool spv_whole(const Words* of);
 void spv_put(Words* to, u32 op, const u32* words, size_t n);
 u32 spv_new(Spv* e);
 bool spv_known(const Spv* e, u32 id);

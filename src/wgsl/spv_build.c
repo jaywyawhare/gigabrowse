@@ -1,7 +1,8 @@
 #include "spv.h"
 
 /**
- * Append one instruction to a section.
+ * Append one instruction to a section. One too long to say its length leaves a word of no length,
+ * which spv_whole finds.
  * @param to (Words*)
  * @param op (u32)
  * @param words (const u32*) its operands
@@ -9,9 +10,25 @@
  * @return (void)
  */
 void spv_put(Words* to, u32 op, const u32* words, size_t n) {
+    if (n >= UINT16_MAX) {
+        vec_push(to, 0);
+        return;
+    }
     vec_push(to, (u32)(n + 1) << 16 | op);
     for (size_t i = 0; i < n; i++)
         vec_push(to, words[i]);
+}
+
+/**
+ * Tell whether every instruction of a section could say its length.
+ * @param of (const Words*)
+ * @return (bool)
+ */
+bool spv_whole(const Words* of) {
+    for (size_t at = 0; at < of->n; at += of->p[at] >> 16)
+        if (!(of->p[at] >> 16))
+            return false;
+    return true;
 }
 
 /**
@@ -137,12 +154,16 @@ u32 spv_global(Spv* e, u32 op, const u32* words, size_t n) {
     if (!id) {
         id = spv_new(e);
         map_set(&e->seen, k, (void*)(uintptr_t)id);
-        vec_push(&e->globals, (u32)(n + 2) << 16 | op);
-        if (typed)
-            vec_push(&e->globals, words[0]);
-        vec_push(&e->globals, id);
-        for (size_t i = typed; i < n; i++)
-            vec_push(&e->globals, words[i]);
+        if (n + 1 >= UINT16_MAX) {
+            vec_push(&e->globals, 0);
+        } else {
+            vec_push(&e->globals, (u32)(n + 2) << 16 | op);
+            if (typed)
+                vec_push(&e->globals, words[0]);
+            vec_push(&e->globals, id);
+            for (size_t i = typed; i < n; i++)
+                vec_push(&e->globals, words[i]);
+        }
         if (typed)
             map_set(&e->seen, str_n((const char*)(const u32[]){0x6B, id}, 8), e);
     }
