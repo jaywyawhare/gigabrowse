@@ -234,6 +234,7 @@ NetRequest* net_fetch(Net* n, const NetFetch* f, const NetCallbacks* cb);
 void net_hand_over(NetRequest* r, const NetCallbacks* cb, Str got);
 void net_preconnect(Net* n, const NetFetch* f);
 void net_cancel(NetRequest* r);
+void net_set_save_rate(i64 bytes_per_second);
 void net_unread(NetRequest* r, ptrdiff_t n);
 void net_detach(NetRequest* r);
 

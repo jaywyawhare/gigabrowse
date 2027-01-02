@@ -757,6 +757,7 @@ static void page_settings(Profile* p, Doc* o) {
     choice(s, "sleep", 1, p->set.sleep == 1, "After 30 Minutes");
     choice(s, "sleep", 2, p->set.sleep == 2, "After 2 Hours");
     power_setting(p, o);
+    downloads_settings(p, o);
     s = setting(o, "Links from other programs");
     say(s, T_b, NULL, p->set.links == LINK_QUICK ? S("Quick Window") : S("Last Window"));
     link_to(s, NULL, S("about:links"), S("Rules and More"));
@@ -1194,6 +1195,7 @@ void settings_action(Profile* p, const Query* q) {
     lists_action(q);
     rules_action(q);
     power_action(p, q);
+    downloads_action(p, q);
     if ((v = query_get(q, "sleep")).n) {
         p->set.sleep  = (u8)CLAMP(atoi(v.p), 0, 2);
         app.sleep_due = 0;

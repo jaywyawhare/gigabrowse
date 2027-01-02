@@ -662,10 +662,11 @@ static void h_choose_file(void* ud, Element* in) {
  * @param url (Str)
  * @param origin (Str)
  * @param top (Str)
- * @param once (bool)
+ * @param sent (const FormPost*) the form that it answers, or NULL
  * @return (bool)
  */
-static bool h_answer(void* ud, NetRequest* r, Str got, Str url, Str origin, Str top, bool once) {
+static bool h_answer(void* ud, NetRequest* r, Str got, Str url, Str origin, Str top,
+                     const FormPost* sent) {
     Tab* t = ud;
     if (!origin.n && !t->typed && t->asker)
         origin = str_c(t->asker);
@@ -675,7 +676,7 @@ static bool h_answer(void* ud, NetRequest* r, Str got, Str url, Str origin, Str 
         net_cancel(r);
         return true;
     }
-    if (!app_download_answer(t->jar, r, got, url, origin, top, once))
+    if (!app_download_answer(t->jar, r, got, url, origin, top, sent))
         return false;
     vec_last(&app.prof.dls)->tab = t->id;
     dev_download(vec_last(&app.prof.dls));

@@ -107,6 +107,10 @@ typedef enum HostTopic {
     HOST_TOPICS
 } HostTopic;
 
+typedef struct FormPost {
+    Str method, type, body;
+} FormPost;
+
 typedef struct PageHost {
     void* ud;
     void (*title)(void* ud, Str title);
@@ -162,7 +166,7 @@ typedef struct PageHost {
     void (*authn_cancel)(void* ud, u32 token);
     void (*authn_signal)(void* ud, const struct AuthnSignal* s);
     bool (*download_answer)(void* ud, struct NetRequest* r, Str got, Str url, Str origin, Str top,
-                            bool once);
+                            const struct FormPost* sent);
     void (*outside)(void* ud, Str by, Str url);
     bool (*pointer_lock)(void* ud, bool on);
     u32 (*pads)(void* ud, struct PadState* out);

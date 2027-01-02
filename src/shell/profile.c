@@ -1097,6 +1097,8 @@ void profile_settings_text(const Profile* p, Buf* out) {
     put_rec(&b, 2, (Str[]){S("reader-font"), p->set.reader_sans ? S("sans") : S("serif")});
     put_spaces(&b, &p->set);
     put_rec(&b, 2, (Str[]){S("sleep"), num_str(t, p->set.sleep)});
+    put_rec(&b, 2, (Str[]){S("dl-at-once"), num_str(t, p->set.dl_at_once)});
+    put_rec(&b, 2, (Str[]){S("dl-speed"), num_str(t, p->set.dl_speed)});
     if (p->set.save_energy)
         put_rec(&b, 2, (Str[]){S("save-energy"), num_str(t, p->set.save_energy)});
     print_wish_write(&p->set.print, wish);
@@ -1200,6 +1202,20 @@ static void lists_setting_load(Settings* s, const Str* f, int n) {
         s->lists_fresh = to_int(f[1]) != 0;
     else if (n == 2 && f[1].n && str_eq(f[0], S("filter-extra")))
         map_set(&s->list_extras, f[1], (void*)1);
+}
+
+/**
+ * Take a line of the settings about downloads.
+ * @param s (Settings*)
+ * @param f (const Str*) the fields
+ * @param n (int) how many
+ * @return (void)
+ */
+static void download_setting_load(Settings* s, const Str* f, int n) {
+    if (n == 2 && str_eq(f[0], S("dl-at-once")))
+        s->dl_at_once = (u8)CLAMP(to_int(f[1]), 0, 8);
+    else if (n == 2 && str_eq(f[0], S("dl-speed")))
+        s->dl_speed = (u8)CLAMP(to_int(f[1]), 0, 4);
 }
 
 /**
@@ -1349,6 +1365,7 @@ static void setting_load(Settings* s, const Str* f, int n) {
                                      .color = (u8)CLAMP(to_int(f[2]), 0, SPACE_COLORS - 1)});
     else {
         page_setting_load(s, f, n);
+        download_setting_load(s, f, n);
         way_setting_load(s, f, n);
         lists_setting_load(s, f, n);
         output_setting_load(s, f, n);

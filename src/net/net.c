@@ -205,6 +205,7 @@ NetRequest* request_new(Net* n, const NetCallbacks* cb, int refs) {
     n->live = r;
     n->active++;
     r->t_start = now_ms();
+    r->window  = PAUSE_HIGH;
     return r;
 }
 
@@ -233,6 +234,8 @@ void request_send(NetRequest* r, const NetFetch* f) {
 NetRequest* net_fetch(Net* n, const NetFetch* f, const NetCallbacks* cb) {
     NetRequest* r = request_new(n, cb, 2);
     r->aside      = f->aside;
+    if (f->save)
+        pace_save(r);
     request_send(r, f);
     return r;
 }
@@ -277,6 +280,7 @@ void net_cancel(NetRequest* r) {
  */
 void net_hand_over(NetRequest* r, const NetCallbacks* cb, Str got) {
     atomic_fetch_add(&r->refs, 1);
+    pace_save(r);
     r->cb     = *cb;
     r->handed = r->finished;
     if (r->resp && cb->headers)
@@ -298,7 +302,7 @@ static void eased(NetRequest* r, size_t n) {
         return;
     }
     outside_eased(r, (ptrdiff_t)n);
-    if (atomic_fetch_sub(&r->queued, n) - n < PAUSE_LOW && atomic_exchange(&r->paused, false)) {
+    if (atomic_fetch_sub(&r->queued, n) - n < r->window / 4 && atomic_exchange(&r->paused, false)) {
         atomic_fetch_add(&r->refs, 1);
         post_cmd(r->net, (Cmd){.type = CMD_RESUME, .r = r});
     }
@@ -523,7 +527,7 @@ bool net_poll(Net* n) {
         pthread_mutex_unlock(&n->mu);
         if (!e)
             break;
-        if (!n->pace || !pace_holds(n, e))
+        if ((!n->pace && !(e->r && e->r->save)) || !pace_holds(n, e))
             net_event_run(e);
         any = true;
         if (now_ms() > until)

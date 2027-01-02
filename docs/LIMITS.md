@@ -47,7 +47,8 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - A split view holds four pages. Undo covers the last step with chosen tabs.
 - Folders are for pinned tabs; folders of other browsers are not imported. A window holds up to 10,000.
 - PDF: no scripts or signing, no saving of filled fields in files with a password; printed pages are pictures.
-- A download from a POST form cannot resume. Downloads have no queue or speed limit.
+- A download from a POST form resumes only until the browser ends, after a question, when the server says `Accept-Ranges: bytes`, was not redirected, and the form is at most 8 MB.
+- A download speed limit covers saved files, not pages; with it, files are not split into parts, and the first moments can come at full speed. Downloads that a page's own request is already bringing do not wait in the queue.
 - Passwords: no HOTP or Steam codes; only Basic for HTTP download logins; sign-ins sent by script without a form submit are not offered to be saved. Other browsers' password stores are not read.
 - Cards and addresses are not filled into frames of other sites, except cards after a question.
 - Passkeys stay on this computer; security keys work over USB only.

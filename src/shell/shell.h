@@ -51,6 +51,10 @@ typedef struct Download {
     bool offer;
     char* top;
     bool once;
+    bool repost;
+    bool queued;
+    char* ctype;
+    Buf post;
     bool paused;
     bool single;
     struct Ranges* ranges;
@@ -235,6 +239,7 @@ typedef struct Settings {
     bool only_encrypted;
     u8 save_energy;
     bool phones;
+    u8 dl_at_once, dl_speed;
 } Settings;
 
 typedef struct Profile {
@@ -2133,7 +2138,11 @@ void app_save_session(void);
 void app_download(int jar, Str url, Str name, const char* to_path);
 void app_download_from(int jar, Str url, Str name, const char* to_path, Str origin, Str top);
 void app_download_cancel(Download* d);
-bool app_download_answer(int jar, NetRequest* r, Str got, Str url, Str origin, Str top, bool once);
+bool app_download_answer(int jar, NetRequest* r, Str got, Str url, Str origin, Str top,
+                         const struct FormPost* sent);
+void downloads_turn(void);
+i64 downloads_rate(void);
+bool resume_repost(const Download* d);
 void app_download_pause(Download* d);
 bool dl_can_pause(const Download* d);
 void app_download_stop(Download* d);

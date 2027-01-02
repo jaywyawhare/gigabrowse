@@ -12,8 +12,23 @@
  */
 void resume_note(Download* d, const Headers* h) {
     Str tag = headers_get(h, S("ETag")), date = headers_get(h, S("Last-Modified"));
-    tag = !tag.n || str_starts(tag, S("W/")) ? date : tag;
-    set_z(&d->tag, d->once || headers_get(h, S("Content-Encoding")).n || tag.n > 200 ? S("") : tag);
+    tag              = !tag.n || str_starts(tag, S("W/")) ? date : tag;
+    const bool parts = str_ieq(str_trim(headers_get(h, S("Accept-Ranges"))), S("bytes"));
+    const bool again = !d->once || (d->repost && parts);
+    set_z(&d->tag, !again || headers_get(h, S("Content-Encoding")).n || tag.n > 200 ? S("") : tag);
+}
+
+/**
+ * Ask the user whether the form that a download answers is to be sent once more.
+ * @param d (const Download*)
+ * @return (bool)
+ */
+bool resume_repost(const Download* d) {
+    Win* w = app_front();
+    return w && plat_dialog(w, 1, "Send the form again?",
+                            S("This file is the answer to a form. To get the rest of it, the form "
+                              "has to be sent once more, which can repeat an order or a message."),
+                            S(""), NULL, NULL) == 1;
 }
 
 /**

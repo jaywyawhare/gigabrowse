@@ -692,7 +692,7 @@ void ranges_begin(Download* d, const NetResponse* a) {
     const Url* u = &a->raw_url;
     bool can     = a->status == 206;
     can |= str_ieq(http_trim(headers_get(&a->headers, S("Accept-Ranges"))), S("bytes"));
-    if (!d->ranges && (d->single || d->once || !can || !d->tag || !*d->tag ||
+    if (!d->ranges && (d->single || d->once || downloads_rate() || !can || !d->tag || !*d->tag ||
                        d->total - d->got < MIN_LEFT || a->from_cache || a->raw_served ||
                        !str_starts(u->href, S("http")) || !strong(d, &a->headers)))
         return;
@@ -792,10 +792,13 @@ static void parts_round(Download* d, f64 now, f64 ms) {
 f64 ranges_pump(f64 now) {
     f64 next = INFINITY;
     dl_login_pump();
+    downloads_turn();
+    net_set_save_rate(downloads_rate());
     for (size_t i = 0; i < app.prof.dls.n; i++) {
         Download* d = app.prof.dls.p[i];
-        if (d->state != DL_ACTIVE || d->judging || dl_login_waits(d))
+        if (d->state != DL_ACTIVE || d->judging || d->queued || dl_login_waits(d))
             continue;
+        next   = MIN(next, net_pace_turn(browser_net(jar_browser(d->jar))));
         f64 ms = now - d->round;
         if (!d->round) {
             d->round = now;

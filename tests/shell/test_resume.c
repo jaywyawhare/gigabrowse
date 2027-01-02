@@ -1,4 +1,6 @@
-#include "../../src/shell/shell.h"
+#define plat_dialog answer_dialog
+#include "../../src/shell/resume.c"
+#undef plat_dialog
 #include "../test.h"
 #include "../scratch.h"
 #include <arpa/inet.h>
@@ -11,6 +13,26 @@
 #include <unistd.h>
 
 enum { SIZE = 300000, HALF = 120000 };
+
+static int dialogs, answer_is = 1;
+static atomic_int g_posts, g_forms, g_parts;
+
+/**
+ * Stand in for plat_dialog, and say what the test wants said.
+ * @param w (Win*)
+ * @param kind (int)
+ * @param heading (const char*)
+ * @param msg (Str)
+ * @param deflt (Str)
+ * @param out (Buf*)
+ * @param suppress (bool*)
+ * @return (int)
+ */
+int answer_dialog(Win* w, int kind, const char* heading, Str msg, Str deflt, Buf* out,
+                  bool* suppress) {
+    dialogs++;
+    return answer_is;
+}
 
 typedef enum {
     SERVE,
@@ -43,6 +65,12 @@ static void send_all(int fd, Str s) {
 }
 
 /**
+ * Return the header that offers parts, when the server does.
+ * @return (const char*)
+ */
+static const char* accepts(void) { return atomic_load(&g_parts) ? "Accept-Ranges: bytes\r\n" : ""; }
+
+/**
  * Answer one request.
  * @param fd (int)
  * @param from (long) of the range that is asked for; 0 for none
@@ -70,8 +98,8 @@ static void answer(int fd, long from) {
     from      = !part ? 0 : mode == WRONG_PART ? from - 1 : from;
     buf_printf(&b,
                "HTTP/1.1 %d X\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n"
-               "Content-Length: %ld\r\n%s",
-               part ? 206 : 200, SIZE - from,
+               "%sContent-Length: %ld\r\n%s",
+               part ? 206 : 200, accepts(), SIZE - from,
                mode == CUT_NO_TAG   ? ""
                : mode == OTHER_PART ? "ETag: \"two\"\r\n"
                                     : "ETag: \"one\"\r\n");
@@ -117,6 +145,17 @@ static void* serve(void* ud) {
         }
         atomic_fetch_add(&g_asked, 1);
         atomic_fetch_add(&g_ranges, range && same);
+        if (!strncmp(head, "POST ", 5)) {
+            const char* body = strstr(head, "\r\n\r\n");
+            while (body && n < sizeof head - 1 && strlen(body + 4) < 2) {
+                const ssize_t k = read(fd, head + n, sizeof head - 1 - n);
+                if (k <= 0)
+                    break;
+                head[n += (size_t)k] = 0;
+            }
+            atomic_fetch_add(&g_posts, 1);
+            atomic_fetch_add(&g_forms, body && !strcmp(body + 4, "a="));
+        }
         answer(fd, range && same ? atol(range + 15) : 0);
     }
     return NULL;
@@ -456,6 +495,74 @@ static void form_answers(const char* prof) {
 }
 
 /**
+ * Check that the answer to a form goes on by sending it again, when the server can send parts and
+ * the user agrees.
+ * @return (void)
+ */
+static void form_again(void) {
+    atomic_store(&g_parts, 1);
+    atomic_store(&g_posts, 0);
+    atomic_store(&g_forms, 0);
+    Download* d = submit(0, CUT, INT64_MAX);
+    if (d) {
+        CHECK(d->state == DL_STOPPED && d->once && d->got == HALF);
+        CHECK(atomic_load(&g_posts) == 1);
+        dialogs   = 0;
+        answer_is = 0;
+        app_download_keep(d);
+        CHECK(dialogs == 1 && d->state == DL_STOPPED && atomic_load(&g_posts) == 1);
+        answer_is = 1;
+        atomic_store(&g_mode, SERVE);
+        app_download_keep(d);
+        run(d, INT64_MAX);
+        CHECK(dialogs == 2 && d->state == DL_DONE && !d->post.n);
+        CHECK(atomic_load(&g_posts) == 2 && atomic_load(&g_forms) == 2);
+        holds(d->path, 0);
+    }
+    atomic_store(&g_parts, 0);
+}
+
+/**
+ * Check that with one download at a time the next waits until the first is over.
+ * @return (void)
+ */
+static void in_turn(void) {
+    app_home()->prof.set.dl_at_once = 1;
+    atomic_store(&g_asked, 0);
+    Download* a = begin(HANG, HALF);
+    char url[100];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/second.bin", g_port);
+    app_download_from(0, str_c(url), S(""), NULL, S(""), S(""));
+    Download* b = vec_last(&app.prof.dls);
+    for (int i = 0; i < 100; i++) {
+        app_pump(1);
+        os_sleep(1);
+    }
+    CHECK(a->state == DL_ACTIVE && b->state == DL_ACTIVE && b->queued && !b->got);
+    CHECK(atomic_load(&g_asked) == 1);
+    atomic_store(&g_mode, SERVE);
+    app_download_cancel(a);
+    run(b, INT64_MAX);
+    CHECK(b->state == DL_DONE && !b->queued);
+    holds(b->path, 0);
+    app_home()->prof.set.dl_at_once = 0;
+}
+
+/**
+ * Check that a speed limit holds a download back, and that all of the file still comes.
+ * @return (void)
+ */
+static void held_back(void) {
+    app_home()->prof.set.dl_speed = 1;
+    const f64 start               = now_ms();
+    Download* d                   = begin(SERVE, INT64_MAX);
+    CHECK(d->state == DL_DONE);
+    CHECK(now_ms() - start > 2000);
+    holds(d->path, 0);
+    app_home()->prof.set.dl_speed = 0;
+}
+
+/**
  * Check that a download can be canceled, and the browser be closed, while its file is looked at.
  * @param prof (const char*)
  * @return (void)
@@ -521,6 +628,9 @@ int main(void) {
     while_judged(prof);
     app_free();
     form_answers(prof);
+    form_again();
+    in_turn();
+    held_back();
     app_free();
     CHECK(scratch_free(dir));
     TEST_DONE();

@@ -188,10 +188,11 @@ static bool give_answer(Nav* n) {
     NetRequest* r     = n->r;
     if (!h->download_answer || !r || n->mixed || (n->site && sandboxed(p, SB_DOWNLOADS)))
         return false;
-    n->r = NULL;
+    n->r                = NULL;
+    const FormPost sent = {n->method, n->ctype, n->body};
     if (h->download_answer(h->ud, r, buf_str(&n->raw), n->final_url, n->site ? n->site->ser : S(""),
                            p->parent ? page_origin(top_of(p)) : S(""),
-                           !str_eq(n->method, S("GET"))))
+                           str_eq(n->method, S("GET")) ? NULL : &sent))
         return true;
     n->r = r;
     return false;

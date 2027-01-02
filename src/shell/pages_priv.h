@@ -222,6 +222,8 @@ void dns_settings(Profile* p, Doc* o);
 void proxy_settings(Profile* p, Doc* o);
 void proxy_action(Profile* p, const Query* q);
 void dns_action(Profile* p, const Query* q);
+void downloads_settings(Profile* p, Doc* o);
+void downloads_action(Profile* p, const Query* q);
 bool about_build(Profile* p, Str name, const Query* q, bool act, Doc* o);
 void about_settings(Profile* p, Doc* o);
 void about_action(Profile* p, const Query* q);

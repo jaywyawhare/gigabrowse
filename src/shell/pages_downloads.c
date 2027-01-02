@@ -35,7 +35,9 @@ static bool ended(const Download* d) { return d->state != DL_ACTIVE && !dl_asks(
 static void put_facts(const Download* d, Buf* b) {
     char at[16];
     Str host = d->host ? str_c(d->host) : short_host(str_c(d->url));
-    if (d->state == DL_ACTIVE) {
+    if (d->state == DL_ACTIVE && d->queued)
+        buf_puts(b, tr_text(S("Waiting for its turn")));
+    else if (d->state == DL_ACTIVE) {
         const int n = ranges_busy(d);
         dl_progress(d, b);
         if (n > 1)
@@ -418,4 +420,35 @@ void downloads_refresh(Page* p) {
     if (library_of(p, &l) && !update_progress(&app.prof, &l))
         library_refill(&l, refill);
     library_free(&l);
+}
+
+/**
+ * Append the settings about how many downloads run and how fast.
+ * @param p (Profile*)
+ * @param o (Doc*)
+ * @return (void)
+ */
+void downloads_settings(Profile* p, Doc* o) {
+    static const char* const speeds[] = {"No Limit", "100 KB/s", "500 KB/s", "1 MB/s", "5 MB/s"};
+    Element* s                        = setting(o, "Downloads at a time");
+    choice(s, "dlqueue", 0, !p->set.dl_at_once, "No Limit");
+    choice(s, "dlqueue", 1, p->set.dl_at_once == 1, "1");
+    choice(s, "dlqueue", 3, p->set.dl_at_once == 3, "3");
+    s = setting(o, "Download speed");
+    for (int i = 0; i < (int)ARRAY_LEN(speeds); i++)
+        choice(s, "dlspeed", i, p->set.dl_speed == i, speeds[i]);
+}
+
+/**
+ * Do what the address of the settings page asks about downloads.
+ * @param p (Profile*)
+ * @param q (const Query*)
+ * @return (void)
+ */
+void downloads_action(Profile* p, const Query* q) {
+    Str v;
+    if ((v = query_get(q, "dlqueue")).n)
+        p->set.dl_at_once = (u8)CLAMP(atoi(v.p), 0, 8);
+    if ((v = query_get(q, "dlspeed")).n)
+        p->set.dl_speed = (u8)CLAMP(atoi(v.p), 0, 4);
 }

@@ -98,6 +98,42 @@ const WordRow words_settings[] = {
     {{"Start with a New Tab", "नए टैब से शुरू करें", "Empezar con una pestaña nueva",
       "Mit neuem Tab beginnen", "Commencer par un nouvel onglet", "Começar com uma nova aba",
       "新規タブで開始", "البدء بعلامة تبويب جديدة"}},
+    {{"Downloads at a time", "एक साथ डाउनलोड", "Descargas a la vez", "Downloads gleichzeitig",
+      "Téléchargements à la fois", "Downloads ao mesmo tempo", "同時ダウンロード数",
+      "التنزيلات في وقت واحد"}},
+    {{"Download speed", "डाउनलोड की गति", "Velocidad de descarga", "Download-Geschwindigkeit",
+      "Vitesse de téléchargement", "Velocidade de download", "ダウンロード速度", "سرعة التنزيل"}},
+    {{"No Limit", "कोई सीमा नहीं", "Sin límite", "Ohne Grenze", "Sans limite", "Sem limite",
+      "制限なし", "بلا حد"}},
+    {{"Waiting for its turn", "अपनी बारी की प्रतीक्षा में", "Esperando su turno",
+      "Wartet, bis er an der Reihe ist", "En attente de son tour", "Aguardando a vez",
+      "順番を待っています", "في انتظار دوره"}},
+    {{"This file is the answer to a form. To get the rest of it, the form has to be sent once "
+      "more, which can repeat an order or a message.",
+      "यह फ़ाइल एक फ़ॉर्म का जवाब है. बाकी हिस्सा पाने के लिए फ़ॉर्म एक बार और भेजना होगा, जिससे कोई ऑर्डर या "
+      "संदेश दोहराया जा सकता है.",
+      "Este archivo es la respuesta a un formulario. Para obtener el resto hay que enviar el "
+      "formulario otra vez, lo que puede repetir un pedido o un mensaje.",
+      "Diese Datei ist die Antwort auf ein Formular. Für den Rest muss das Formular noch einmal "
+      "gesendet werden, was eine Bestellung oder Nachricht wiederholen kann.",
+      "Ce fichier est la réponse à un formulaire. Pour obtenir la suite, le formulaire doit être "
+      "renvoyé, ce qui peut répéter une commande ou un message.",
+      "Este arquivo é a resposta a um formulário. Para obter o restante, o formulário precisa ser "
+      "enviado de novo, o que pode repetir um pedido ou uma mensagem.",
+      "このファイルはフォームへの応答です。残りを受け取るにはフォームをもう一度送信する必要があり、"
+      "注文やメッセージが重複することがあります。",
+      "هذا الملف هو الرد على نموذج. للحصول على بقيته يجب إرسال النموذج مرة أخرى، وقد يكرر ذلك طلبًا "
+      "أو رسالة."}},
+    {{"download queue", "डाउनलोड कतार", "cola de descargas", "Download-Warteschlange",
+      "file de téléchargements", "fila de downloads", "ダウンロードの順番待ち",
+      "قائمة انتظار التنزيلات"}},
+    {{"bandwidth, speed limit", "बैंडविड्थ, गति सीमा", "ancho de banda, límite de velocidad",
+      "Bandbreite, Geschwindigkeitsgrenze", "bande passante, limite de vitesse",
+      "largura de banda, limite de velocidade", "帯域幅、速度制限", "عرض النطاق، حد السرعة"}},
+    {{"the server cannot send the rest", "सर्वर बाकी हिस्सा नहीं भेज सकता",
+      "el servidor no puede enviar el resto", "der Server kann den Rest nicht senden",
+      "le serveur ne peut pas envoyer la suite", "o servidor não pode enviar o restante",
+      "サーバーは残りを送信できません", "لا يستطيع الخادم إرسال البقية"}},
     {{"Put unused tabs to sleep", "अप्रयुक्त टैब को स्लीप में डालें", "Suspender pestañas sin usar",
       "Unbenutzte Tabs schlafen legen", "Mettre en veille les onglets inutilisés",
       "Suspender abas sem uso", "使っていないタブをスリープ",

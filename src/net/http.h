@@ -633,6 +633,8 @@ struct NetRequest {
     bool cancelled, finished;
     bool blocking, aside;
     bool handed;
+    bool save;
+    size_t window;
     NetRequest *prev, *next;
     NetResponse* resp;
     f64 t_start;
@@ -872,6 +874,7 @@ u32 tap_from(const NetRequest* r);
 bool pace_holds(Net* n, Event* e);
 void pace_hurry(Net* n, const NetRequest* r);
 void pace_free(Net* n);
+void pace_save(NetRequest* r);
 
 Net* net_blank(const NetConfig* cfg);
 void net_turn(Net* n);

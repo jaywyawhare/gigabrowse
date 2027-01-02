@@ -2556,9 +2556,9 @@ static void deliver(Fetch* f, Str c) {
     if (f->taint == T_OPAQUE && !f->dest.n && !f->opaque_body)
         return;
     post_data(f->r, c);
-    if (f->x.active && atomic_load(&f->r->queued) > PAUSE_HIGH) {
+    if (f->x.active && atomic_load(&f->r->queued) > f->r->window) {
         atomic_store(&f->r->paused, true);
-        if (atomic_load(&f->r->queued) > PAUSE_LOW || !atomic_exchange(&f->r->paused, false))
+        if (atomic_load(&f->r->queued) > f->r->window / 4 || !atomic_exchange(&f->r->paused, false))
             xfer_pause(&f->x, true);
     }
 }

@@ -2,7 +2,10 @@
 #include "shell.h"
 #include "os.h"
 #include <errno.h>
+#include <openssl/crypto.h>
 #include <stdio.h>
+
+enum { POST_MOST = 8 << 20 };
 
 /**
  * Append the decoded last part of the path of a URL; nothing when it ends with a slash.
@@ -179,6 +182,44 @@ static void drop_part(Download* d) {
 }
 
 /**
+ * Overwrite and forget the form that a download answers: it can hold passwords.
+ * @param d (Download*)
+ * @return (void)
+ */
+static void drop_post(Download* d) {
+    if (d->post.n)
+        OPENSSL_cleanse(d->post.p, d->post.n);
+    buf_free(&d->post);
+    free(d->ctype);
+    d->ctype  = NULL;
+    d->repost = false;
+}
+
+/**
+ * Return the most that downloads may take in a second.
+ * @return (i64) bytes; 0: as much as there is
+ */
+i64 downloads_rate(void) {
+    static const i64 rates[] = {0, 100 << 10, 500 << 10, 1 << 20, 5 << 20};
+    return rates[MIN(app_home()->prof.set.dl_speed, ARRAY_LEN(rates) - 1)];
+}
+
+/**
+ * Tell whether one more download may ask for its file now.
+ * @param d (const Download*) the one that would
+ * @return (bool)
+ */
+static bool may_start(const Download* d) {
+    const int most = app_home()->prof.set.dl_at_once;
+    int running    = 0;
+    for (size_t i = 0; i < app.prof.dls.n; i++) {
+        const Download* o = app.prof.dls.p[i];
+        running += o != d && o->state == DL_ACTIVE && !o->queued && !o->judging;
+    }
+    return !most || running < most;
+}
+
+/**
  * Return the name of the file of a download.
  * @param d (const Download*)
  * @return (const char*)
@@ -284,6 +325,7 @@ static void finish(Download* d, u8 state, const char* err) {
     d->err     = why;
     d->fd      = -1;
     d->req     = NULL;
+    d->queued  = false;
     d->judging = 0;
     d->when    = wall_ms();
     d->rate = d->round = 0;
@@ -291,13 +333,17 @@ static void finish(Download* d, u8 state, const char* err) {
         const char* name = file_of(d);
         d->judging       = judge_ask(d->part, str_c(d->sent ? d->sent : name), str_c(name), judged);
         dl_login_free(d);
+        drop_post(d);
+        plat_wake();
         return;
     }
     d->state = state == DL_FAILED && can_resume(d) ? DL_STOPPED : state;
     if (d->state != DL_STOPPED) {
         dl_login_free(d);
+        drop_post(d);
         drop_part(d);
     }
+    plat_wake();
     if (d->state == DL_STOPPED && !app.quitting && !d->paused)
         call_for(d);
     profile_save_downloads(&app.prof);
@@ -508,7 +554,9 @@ static bool take_rest(Download* d, const NetResponse* r) {
     case RESUME_ASK_ANEW:
         net_cancel(d->req);
         d->req = NULL;
-        if (resume_empty(d))
+        if (d->once)
+            finish(d, DL_FAILED, "the server cannot send the rest");
+        else if (resume_empty(d))
             ask(d);
         else
             finish(d, DL_FAILED, strerror(errno));
@@ -551,6 +599,7 @@ static void on_headers(void* ud, const NetResponse* r) {
         free(d->host);
         d->host = str_dupz(r->raw_url.host);
     }
+    d->repost &= !r->redirected;
     resume_note(d, &r->headers);
     quarantine_source(d->part, r->raw_url.href);
     if (len.p && !enc.n) {
@@ -609,7 +658,7 @@ static bool too_short(Download* d) {
     if (d->got > d->total) {
         resume_empty(d);
         finish(d, DL_FAILED, "the server sent only a part of it");
-    } else if (d->base > 0 && d->got - d->base >= ENOUGH && can_resume(d))
+    } else if (d->base > 0 && !d->once && d->got - d->base >= ENOUGH && can_resume(d))
         download_ask_rest(d, d->got);
     else
         finish(d, DL_FAILED, "the server sent only a part of it");
@@ -679,7 +728,7 @@ static void replace_file(const char* to) {
 static struct {
     NetRequest* r;
     Str got;
-    bool once;
+    const FormPost* sent;
 } answer;
 
 /**
@@ -710,15 +759,20 @@ NetRequest* download_fetch(const Download* d, Str url, const Headers* h, const N
     for (size_t i = 0; i < h->n; i++)
         headers_add(&all, h->p[i].name, h->p[i].value);
     dl_login_add(d, url, &all);
-    NetFetch f    = {.method     = S("GET"),
+    const bool form = d->repost && first;
+    if (form && d->ctype && *d->ctype)
+        headers_add(&all, S("content-type"), str_c(d->ctype));
+    net_set_save_rate(downloads_rate());
+    NetFetch f    = {.method     = form ? S("POST") : S("GET"),
                      .url        = url,
                      .headers    = &all,
+                     .body       = form ? buf_str(&d->post) : S(""),
                      .origin     = str_c(d->origin),
                      .top_origin = str_c(d->top),
                      .barred     = d->top != NULL,
                      .mode       = MODE_NAVIGATE,
                      .cred       = CRED_INCLUDE,
-                     .redirect   = first ? REDIR_FOLLOW : REDIR_ERROR,
+                     .redirect   = first && !form ? REDIR_FOLLOW : REDIR_ERROR,
                      .dest       = d->top ? S("iframe") : S("document"),
                      .discreet   = first && block_on(url),
                      .save       = true,
@@ -746,6 +800,33 @@ static void ask(Download* d) {
         d->req = r;
     else
         finish(d, DL_FAILED, "could not start");
+}
+
+/**
+ * Ask for a file now, or have the download wait until others are done.
+ * @param d (Download*) active, with its file open
+ * @return (void)
+ */
+static void ask_in_turn(Download* d) {
+    d->queued = !may_start(d);
+    if (!d->queued)
+        ask(d);
+}
+
+/**
+ * Begin with the downloads that wait, as far as their turn has come.
+ * @return (void)
+ */
+void downloads_turn(void) {
+    for (size_t i = 0; i < app.prof.dls.n; i++) {
+        Download* d = app.prof.dls.p[i];
+        if (d->state != DL_ACTIVE || !d->queued || !may_start(d))
+            continue;
+        d->queued = false;
+        d->t0     = now_ms();
+        ask(d);
+        download_touched(d);
+    }
 }
 
 /**
@@ -779,6 +860,8 @@ void download_ask_rest(Download* d, i64 from) {
  * @return (void)
  */
 static void resume(Download* d) {
+    if ((d->once && (!d->repost || !resume_repost(d))) || d->state != DL_STOPPED)
+        return;
     if (d->jar && !jar_used(d->jar))
         d->jar = 0;
     if (!app.b || !browser_net(jar_browser(d->jar)))
@@ -794,7 +877,7 @@ static void resume(Download* d) {
     else if (d->total > 0 && d->got == d->total)
         finish(d, DL_DONE, NULL);
     else
-        ask(d);
+        ask_in_turn(d);
     download_touched(d);
     plat_wake();
 }
@@ -838,7 +921,12 @@ void app_download_from(int jar, Str url, Str name, const char* to, Str origin, S
     d->chosen = to || app.dl_how == SAVES_NAMED;
     if (app.dl_how)
         d->guid = dev_guid();
-    d->once   = answer.r && answer.once;
+    d->once = answer.r && answer.sent;
+    if (d->once && str_eq(answer.sent->method, S("POST")) && answer.sent->body.n <= POST_MOST) {
+        d->repost = true;
+        d->ctype  = str_dupz(answer.sent->type);
+        buf_puts(&d->post, answer.sent->body);
+    }
     d->origin = str_dupz(origin);
     d->top    = top.n ? str_dupz(top) : NULL;
     Url from;
@@ -875,7 +963,10 @@ void app_download_from(int jar, Str url, Str name, const char* to, Str origin, S
     os_from_network(d->fd, d->part, APP_NAME);
     if (!str_starts(url, S("http")))
         quarantine_source(d->part, origin);
-    ask(d);
+    if (answer.r)
+        ask(d);
+    else
+        ask_in_turn(d);
     profile_save_downloads(&app.prof);
     Win* w = app_front();
     if (w) {
@@ -895,15 +986,17 @@ void app_download_from(int jar, Str url, Str name, const char* to, Str origin, S
  * @param url (Str)
  * @param origin (Str)
  * @param top (Str)
- * @param once (bool) the answer to a form, which asking for the address does not give again
+ * @param sent (const FormPost*) the form that it is the answer to, which asking for the address
+ * does not give again; or NULL
  * @return (bool)
  */
-bool app_download_answer(int jar, NetRequest* r, Str got, Str url, Str origin, Str top, bool once) {
+bool app_download_answer(int jar, NetRequest* r, Str got, Str url, Str origin, Str top,
+                         const FormPost* sent) {
     if (!app.b || !browser_net(jar_browser(jar)))
         return false;
     answer.r    = r;
     answer.got  = got;
-    answer.once = once;
+    answer.sent = sent;
     app_download_from(jar, url, S(""), NULL, origin, top);
     if (answer.r) {
         net_cancel(answer.r);
@@ -954,9 +1047,17 @@ void app_download_pause(Download* d) {
 void app_download_stop(Download* d) {
     if (d->state != DL_ACTIVE)
         return;
+    if (d->queued) {
+        os_close(d->fd);
+        d->fd     = -1;
+        d->queued = false;
+        d->state  = DL_STOPPED;
+        d->offer  = true;
+        return;
+    }
     if (d->req)
         net_cancel(d->req);
-    d->offer = can_resume(d);
+    d->offer = can_resume(d) && !d->once;
     finish(d, d->offer ? DL_FAILED : DL_CANCELED, NULL);
 }
 
@@ -1061,6 +1162,7 @@ void app_download_again(const Download* d) {
  */
 void download_free(Download* d) {
     dl_login_free(d);
+    drop_post(d);
     free(d->top);
     free(d->url);
     free(d->path);

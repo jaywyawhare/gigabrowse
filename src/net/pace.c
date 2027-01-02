@@ -15,6 +15,38 @@ struct Pace {
     VEC(Held) held;
 };
 
+static struct {
+    f64 rate, at;
+} g_saves;
+
+/**
+ * Limit what the requests that save files take together, in every Net of this process.
+ * @param bytes_per_second (i64) 0: no limit
+ * @return (void)
+ */
+void net_set_save_rate(i64 bytes_per_second) { g_saves.rate = (f64)bytes_per_second / 1000; }
+
+/**
+ * Have a request share the line of those that save files.
+ * @param r (NetRequest*) before its body has come
+ * @return (void)
+ */
+void pace_save(NetRequest* r) {
+    r->save = true;
+    if (g_saves.rate > 0)
+        r->window = (size_t)CLAMP(g_saves.rate * 1000, 64 << 10, PAUSE_HIGH);
+}
+
+/**
+ * Give the bytes of a saved file their turn behind those before them.
+ * @param from (f64) the earliest they may come
+ * @param n (size_t) how many there are
+ * @return (f64) when they are due
+ */
+static f64 saves_due(f64 from, size_t n) {
+    return g_saves.at = MAX(from, g_saves.at) + (f64)n / g_saves.rate;
+}
+
 /**
  * Find the line of a page.
  * @param n (const Net*) with a pace
@@ -42,28 +74,50 @@ static f64 last_due(const Net* n, const NetRequest* r) {
 }
 
 /**
+ * Hold an event back by the slow line of its page.
+ * @param l (Line*)
+ * @param e (const Event*)
+ * @param due (f64) the earliest it may come
+ * @return (f64) when it is due
+ */
+static f64 line_due(Line* l, const Event* e, f64 due) {
+    const NetRequest* r = e->r;
+    if (e->type == EV_SENT && l->p.up > 0 && e->a == e->b)
+        due = l->up_at = MAX(due, l->up_at) + (f64)e->b / l->p.up;
+    if ((e->type == EV_HEADERS || !r->resp))
+        due = MAX(due, MAX(r->t_start, l->up_at) + l->p.delay);
+    if (e->type == EV_DATA && l->p.down > 0)
+        due = l->down_at = MAX(due, l->down_at) + (f64)e->data.n / l->p.down;
+    return due;
+}
+
+/**
  * Hold an event back if its page has a slow line.
- * @param n (Net*) with a pace
+ * @param n (Net*) with a pace, or the request of the event saves a file
  * @param e (Event*) taken when true
  * @return (bool)
  */
 bool pace_holds(Net* n, Event* e) {
     const NetRequest* r = e->r;
-    if (e->w || !r || !r->note || r->blocking || r->cancelled)
+    if (e->w || !r || (!r->note && !r->save) || r->blocking || r->cancelled)
         return false;
     if (e->type != EV_HEADERS && e->type != EV_DATA && e->type != EV_DONE && e->type != EV_SENT)
         return false;
-    Line* l          = line_of(n, tap_from(r));
+    const bool slow = r->save && g_saves.rate > 0 && e->type == EV_DATA;
+    if (!n->pace) {
+        if (!slow)
+            return false;
+        n->pace = xcalloc(1, sizeof *n->pace);
+    }
+    Line* l          = r->note ? line_of(n, tap_from(r)) : NULL;
     const f64 before = last_due(n, r), now = now_ms();
     f64 due = MAX(now, before);
-    if (!l && before < 0)
+    if (!l && !slow && before < 0)
         return false;
-    if (l && e->type == EV_SENT && l->p.up > 0 && e->a == e->b)
-        due = l->up_at = MAX(due, l->up_at) + (f64)e->b / l->p.up;
-    if (l && (e->type == EV_HEADERS || !r->resp))
-        due = MAX(due, MAX(r->t_start, l->up_at) + l->p.delay);
-    if (l && e->type == EV_DATA && l->p.down > 0)
-        due = l->down_at = MAX(due, l->down_at) + (f64)e->data.n / l->p.down;
+    if (slow)
+        due = saves_due(due, e->data.n);
+    if (l)
+        due = line_due(l, e, due);
     if (due <= now)
         return false;
     vec_push(&n->pace->held, (Held){e, due});
@@ -135,7 +189,7 @@ void net_set_pace(Net* n, const NetPace* p) {
     } else if (l) {
         vec_remove(&n->pace->lines, (size_t)(l - n->pace->lines.p));
         for (size_t i = 0; i < n->pace->held.n; i++)
-            if (tap_from(n->pace->held.p[i].e->r) == p->from)
+            if (n->pace->held.p[i].e->r->note && tap_from(n->pace->held.p[i].e->r) == p->from)
                 n->pace->held.p[i].due = 0;
         net_nudge(n);
     }
