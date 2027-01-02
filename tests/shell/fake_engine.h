@@ -44,6 +44,8 @@ typedef struct FakePermits {
 extern FakePermits fake_permits;
 extern bool fake_with_net;
 extern int fake_refused;
+extern const CanvasSum* fake_sum;
+extern Rect fake_end;
 extern Page* fake_last_page;
 const PageHost* fake_host(Page* p);
 bool fake_hidden(Page* p);

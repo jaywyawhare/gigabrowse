@@ -39,6 +39,8 @@ struct PageState {
 };
 
 FakeLog fake;
+const CanvasSum* fake_sum;
+Rect fake_end;
 
 /**
  * Append a word to the log of calls.
@@ -399,7 +401,7 @@ void page_paint(Page* p, Surface* t) {
  * @param h (int)
  * @return (const CanvasSum*)
  */
-const CanvasSum* page_sum(Page* p, int w, int h) { return NULL; }
+const CanvasSum* page_sum(Page* p, int w, int h) { return fake_sum; }
 
 /**
  * Stand in for the engine: there is nothing to load.
@@ -436,7 +438,11 @@ void page_paint_part(Page* p, Rect part, f32 scale, Surface* t) { page_paint(p, 
  * @param shown (CanvasSum*)
  * @return (void)
  */
-void page_paint_over(Page* p, Surface* t, CanvasSum* shown) { page_paint(p, t); }
+void page_paint_over(Page* p, Surface* t, CanvasSum* shown) {
+    page_paint(p, t);
+    if (fake_sum)
+        *shown = *fake_sum;
+}
 
 /**
  * Say that no list is open.
@@ -2446,7 +2452,10 @@ void page_set_selection(Page* p, DomPoint anchor, DomPoint focus) {}
  * @param focus (Rect*)
  * @return (bool)
  */
-bool page_selection_ends(Page* p, Rect* anchor, Rect* focus) { return false; }
+bool page_selection_ends(Page* p, Rect* anchor, Rect* focus) {
+    *anchor = *focus = fake_end;
+    return !rect_empty(fake_end);
+}
 
 /**
  * Do nothing: there is no text.

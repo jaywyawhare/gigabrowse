@@ -61,7 +61,8 @@ void layer_paint(Win* w, LayerId l, Rect r, Surface* out, CanvasSum* shown) {
         app.in_page++;
         page_paint_over(win_shown(w, l)->page, out, shown);
         app.in_page--;
-        if (win_phone(w) && w->grips.on) {
+        w->grips.drawn = win_phone(w) && w->grips.on;
+        if (w->grips.drawn) {
             Canvas* c = canvas_new(out);
             canvas_set_transform(c, (Mat){layer_dpr(w, l), 0, 0, layer_dpr(w, l), 0, 0});
             phone_grips_paint(w, c);
@@ -260,6 +261,8 @@ static void refresh_page(Win* w, Layers* k, LayerId l, Rect* damage) {
     const CanvasSum* now = layer_sum(w, l, s->w, s->h);
     Rect r = k->at[l], parts[CANVAS_SUM_RECTS] = {{0, 0, (f32)s->w, (f32)s->h}};
 
+    if (w->grips.on || w->grips.drawn)
+        k->has[l].w = 0;
     const bool still = now && now->ox == k->has[l].ox && now->oy == k->has[l].oy;
     int n            = still ? canvas_sum_diff(&k->has[l], now, parts) : 1;
     if (n)

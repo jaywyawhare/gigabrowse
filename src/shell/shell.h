@@ -1155,7 +1155,7 @@ struct Win {
     u32 sel_a, sel_b;
 
     struct {
-        bool on;
+        bool on, drawn;
         int drag;
     } grips;
 

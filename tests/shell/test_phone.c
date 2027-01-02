@@ -2,6 +2,7 @@
 #include "../scratch.h"
 #include "fake_engine.c"
 #include "../../src/shell/kit.h"
+#include "../../src/shell/layers.h"
 #include "../../src/shell/window_priv.h"
 #include "../test.h"
 
@@ -117,6 +118,40 @@ static void painted(Win* w) {
 }
 
 /**
+ * Check that the handles of a selection come and go, also when the page itself looks as before.
+ * @param w (Win*)
+ * @return (void)
+ */
+static void handles(Win* w) {
+    static CanvasSum same;
+    Layers k = {0};
+    Rect damage;
+    win_dirty(w, DIRTY_UI | DIRTY_PAGES);
+    layers_draw(w, &k, &damage);
+    const Surface* s = k.s[L_PAGE];
+    CHECK(s);
+    if (!s)
+        return;
+    same     = (CanvasSum){.w = s->w, .h = s->h};
+    fake_sum = &same;
+    fake_end = (Rect){100, 100, 1, 18};
+    win_dirty(w, DIRTY(L_PAGE));
+    layers_draw(w, &k, &damage);
+    const f32 d      = layer_dpr(w, L_PAGE);
+    const size_t at  = (size_t)(128 * d) * (size_t)s->stride + (size_t)(100 * d);
+    const u32 before = k.s[L_PAGE]->px[at];
+    win_grips_show(w, true);
+    layers_draw(w, &k, &damage);
+    CHECK(k.s[L_PAGE]->px[at] != before);
+    win_grips_show(w, false);
+    layers_draw(w, &k, &damage);
+    CHECK(k.s[L_PAGE]->px[at] == before);
+    fake_sum = NULL;
+    fake_end = (Rect){0};
+    layers_free(&k);
+}
+
+/**
  * Tell whether a text that another program sends leads to an address.
  * @param text (const char*)
  * @param want (const char*) with which the address begins; "": to none
@@ -191,6 +226,7 @@ int main(void) {
     bar(w);
     drawer(w);
     painted(w);
+    handles(w);
     welcome();
     other_programs();
     w->fullscreen = true;
