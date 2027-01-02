@@ -28,15 +28,16 @@ const Credit credits[] = {
      "© Majestic-12 Ltd",
      "https://majestic.com/reports/majestic-million", "Creative Commons Attribution 3.0"},
     {"Hyphenation patterns",
-     "Where words may be divided at the end of a line, in 18 languages. From the hyph-utf8 "
+     "Where words may be divided at the end of a line, in 20 languages. From the hyph-utf8 "
      "package of TeX, without its comments and packed into one table. Taken under the MIT "
      "License, but for Portuguese (BSD 3-Clause License), and for American English, "
-     "Norwegian and Bulgarian, whose own terms are below.",
+     "Norwegian and Bulgarian, whose own terms are below, and for Hungarian (Mozilla Public "
+     "License 1.1, used under its version 2.0). Those for Turkish are our own.",
      "bg © 2000, 2004, 2017 Anton Zinoviev; da © 1994 Frank Jensen; de © 2013-2024 Deutschsprachige "
      "Trennmustermannschaft; el © 2008-2011 Dimitrios Filippou; en-GB © 1992, 1996, 2005, 2016 "
      "Dominik Wujastyk, Graham Toal; en-US © 1990, 2004, 2005 Gerard D.C. Kuiken; es © 1993, "
      "1997-2019 Javier Bezos, CervanTeX; et © 2004-2015 Enn Saar; fr © 1994-2002 Daniel Flipo, "
-     "Bernard Gaulle, 2016 Arthur Reutenauer; it © 2008-2011 Claudio Beccari; lt © 1992 Sigitas "
+     "Bernard Gaulle, 2016 Arthur Reutenauer; hu © 2003 Bence Nagy; it © 2008-2011 Claudio Beccari; lt © 1992 Sigitas "
      "Tolušis, Yannis Haralambous; nl © 1996 Piet Tutelaers; no © 2004, 2005 Rune Kleveland, Ole "
      "Michael Selberg; pl © 1987-1995 Hanna Kołodziejska, Bogusław Jackowski, Marek Ryćko; pt © "
      "1987, 1994, 1996, 2015 Pedro J. de Rezende, 1996, 2015 J. Joao Dias Almeida, 2024 Leonardo "

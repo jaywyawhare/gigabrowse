@@ -10,7 +10,8 @@ Third-party work (full credits and terms in src/shell/credits.c):
 - CLDR and ICU data: Unicode License v3
 - Public Suffix List: Mozilla Public License 2.0
 - Majestic Million: Creative Commons Attribution 3.0
-- Hyphenation patterns: Terms of the hyphenation patterns
+- Hyphenation patterns: Terms of the hyphenation patterns; those for Hungarian
+  (© 2003 Bence Nagy): Mozilla Public License 1.1, used under version 2.0
 - BIP 39 word list: MIT License
 - HTML and Encoding standards: BSD 3-Clause License
 - Descriptions of web interfaces: BSD 3-Clause License

@@ -48,6 +48,10 @@ static void words(void) {
     word_is("en", "table", "ta-ble");
     word_is("en", "project", "project");
     word_is("en", "HYPHENATION", "HY-PHEN-ATION");
+    word_is("tr", "merhaba", "mer-ha-ba");
+    word_is("tr", "İstanbul", "İs-tan-bul");
+    word_is("tr", "şiirler", "şi-ir-ler");
+    word_is("hu", "asztalok", "asz-ta-lok");
     word_is("en-GB", "hyphenation", "hy-phen-a-tion");
     word_is("de", "Silbentrennung", "Sil-ben-tren-nung");
     word_is("de-AT", "Donaudampfschifffahrt", "Do-nau-dampf-schiff-fahrt");
