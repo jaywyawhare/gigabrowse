@@ -2,7 +2,7 @@
 #define JIT_ASM_X86_H
 #include "jit_asm_base.h"
 
-typedef enum { FLAGS_NONE, FLAGS_INT, FLAGS_FLOAT, FLAGS_MIXED } FlagKind;
+typedef enum { FLAGS_NONE, FLAGS_INT, FLAGS_FLOAT, FLAGS_MIXED, FLAGS_UNSEEN } FlagKind;
 
 typedef struct Asm {
     VEC(u8) code;

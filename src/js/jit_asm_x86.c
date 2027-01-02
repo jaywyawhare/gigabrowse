@@ -214,12 +214,14 @@ static Operand src(Asm* a, u32 v) {
 }
 
 /**
- * Flags of both kinds seen on the ways to one place.
+ * What is known of the flags where two ways meet; a way that has not arrived tells nothing.
  * @param a (u8)
  * @param b (u8)
  * @return (u8)
  */
-static u8 merged(u8 a, u8 b) { return a == b || !b ? a : !a ? b : FLAGS_MIXED; }
+static u8 merged(u8 a, u8 b) {
+    return a == b || b == FLAGS_UNSEEN ? a : a == FLAGS_UNSEEN ? b : FLAGS_MIXED;
+}
 
 /**
  * Make a label that is bound later.
@@ -228,7 +230,7 @@ static u8 merged(u8 a, u8 b) { return a == b || !b ? a : !a ? b : FLAGS_MIXED; }
  */
 Label label_new(Asm* a) {
     vec_push(&a->labels, UINT32_MAX);
-    vec_push(&a->arriving, FLAGS_NONE);
+    vec_push(&a->arriving, FLAGS_UNSEEN);
     return (Label)a->labels.n - 1;
 }
 
@@ -240,7 +242,8 @@ Label label_new(Asm* a) {
  */
 void asm_bind(Asm* a, Label l) {
     a->labels.p[l] = (u32)a->code.n;
-    a->flags       = a->dead ? a->arriving.p[l] : merged(a->flags, a->arriving.p[l]);
+    const u8 in    = a->dead ? a->arriving.p[l] : merged(a->flags, a->arriving.p[l]);
+    a->flags       = in == FLAGS_UNSEEN ? FLAGS_NONE : in;
     a->dead        = false;
 }
 
