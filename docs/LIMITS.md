@@ -26,7 +26,6 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Absent: protected video (DRM), translation, periodic background sync.
 - Payment Request has no payment handler: `canMakePayment()` says no and `show()` rejects. There are no `PaymentResponse` or update events.
 - Background Sync is one-off, and forgotten when the browser ends. It runs only while a page of the site is open. A lost network is not noticed in advance: a sync that fails is tried again after 30 seconds and after 5 minutes. The DevTools offline switch holds syncs back.
-- Static service worker routes: `race-network-and-fetch-handler` asks the fetch listener only.
 - Push messages are off: no server is set.
 - Service workers do not see synchronous XMLHttpRequest. Push messages over 4 KB do not arrive.
 - WebTransport: one HTTP/3 connection for each session. Not there: `serverCertificateHashes` (it throws `NotSupportedError`), statistics, keying material, send groups and send order, application protocols, request and response headers, transferring streams. A create call waits for the server to allow a stream. Developer tools do not show sessions. Tested only against our own test server, not against other servers.

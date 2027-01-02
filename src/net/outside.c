@@ -101,6 +101,40 @@ void net_outside_send(NetRequest* r, const NetFetch* f) {
 }
 
 /**
+ * Copy the head of a response, for net_outside_head to pass on.
+ * @param r (const NetResponse*)
+ * @return (NetResponse*)
+ */
+NetResponse* net_response_copy(const NetResponse* r) {
+    NetResponse* c      = xmalloc(sizeof *c);
+    *c                  = *r;
+    c->status_text      = str_c(str_dupz(r->status_text));
+    c->raw_via          = str_c(str_dupz(r->raw_via));
+    c->raw_proxy        = r->raw_proxy ? str_dupz(str_c(r->raw_proxy)) : NULL;
+    c->headers          = (Headers){0};
+    c->raw_headers      = (Headers){0};
+    c->raw_sent         = (Headers){0};
+    const Headers* of[] = {&r->headers, &r->raw_headers, &r->raw_sent};
+    Headers* to[]       = {&c->headers, &c->raw_headers, &c->raw_sent};
+    for (size_t k = 0; k < ARRAY_LEN(of); k++)
+        for (size_t i = 0; i < of[k]->n; i++)
+            headers_add(to[k], of[k]->p[i].name, of[k]->p[i].value);
+    c->url.port = c->raw_url.port = -1;
+    if (!r->url.href.n || !url_parse(r->url.href, NULL, &c->url))
+        c->url = (Url){.port = -1};
+    if (!r->raw_url.href.n || !url_parse(r->raw_url.href, NULL, &c->raw_url))
+        c->raw_url = (Url){.port = -1};
+    return c;
+}
+
+/**
+ * Free a copied head that was not passed on.
+ * @param r (NetResponse*) may be NULL
+ * @return (void)
+ */
+void net_response_free(NetResponse* r) { response_free(r); }
+
+/**
  * Copy a request with all its strings.
  * @param a (Arena*) for the strings
  * @param f (const NetFetch*)

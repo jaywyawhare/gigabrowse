@@ -64,8 +64,11 @@ static const char routed[] =
     "'cache')]); await e.addRoutes(rule({ not: { requestMethod: 'get' } }, 'network')); await "
     "e.addRoutes(rule({ or: [{ urlPattern: { pathname: '/app/r/either' } }, { requestDestination: "
     "'style' }] }, 'network')); await e.addRoutes(rule({ urlPattern: '/app/r/running', "
-    "runningStatus: 'running' }, 'network')) })()) };\n"
-    "onfetch = e => e.respondWith(new Response('from handler'));\n"
+    "runningStatus: 'running' }, 'network')); await e.addRoutes(at('race*', "
+    "'race-network-and-fetch-handler')) })()) };\n"
+    "onfetch = e => { const n = e.request.url.split('/').pop(); const no = () => new Response("
+    "'from handler'); if (n == 'race-fall' || n == 'race-gone') return; e.respondWith(n == "
+    "'race-net' || n == 'race-404' ? new Promise(d => setTimeout(() => d(no()), 1500)) : no()) };\n"
     "onmessage = async e => e.source.postMessage(refused.join() + ' ' + await "
     "late.addRoutes(at('z', 'network')).then(() => 'added', x => x.name));\n";
 
@@ -88,6 +91,9 @@ static Route routes[] = {
     {"/app/r/elsewhere", "text/plain", "network", 0, 0, NULL, 0},
     {"/app/r/either", "text/plain", "network", 0, 0, NULL, 0},
     {"/app/r/running", "text/plain", "network", 0, 0, NULL, 0},
+    {"/app/r/race-net", "text/plain", "network", 0, 0, NULL, 0},
+    {"/app/r/race-slow", "text/plain", "network", 1500, 0, NULL, 0},
+    {"/app/r/race-fall", "text/plain", "network", 200, 0, NULL, 0},
     {"/app/o/page", "text/html", "<title>o</title>", 0, 0, NULL, 0},
     {"/app/", "text/html", "<title>home</title><p>online page", 0, 0, NULL, 0},
     {"/app/sw.js", "text/javascript", worker, 0, 0, NULL, 0},
@@ -604,6 +610,15 @@ static void static_routes(const char* dir) {
           "TypeError,TypeError,TypeError,TypeError,TypeError,RangeError InvalidStateError");
     go(p, "localhost", "/app/r/nav");
     GIVES(p, "return document.body.innerText", "from nav");
+    GIVES(p,
+          "return [" ROUTED("race-net") "," ROUTED("race-slow") "," ROUTED("race-404") "].join()",
+          "network,from handler,from handler");
+    const int hits = srv_hits;
+    GIVES(p, "return " ROUTED("race-fall"), "network");
+    CHECK(srv_hits == hits + 1);
+    GIVES(p, "return (await fetch('/app/r/race-gone')).status", "404");
+    go(p, "localhost", "/app/r/race-net");
+    GIVES(p, "return document.body.innerText", "network");
     page_free(p);
     browser_free(b);
     start(dir, false);

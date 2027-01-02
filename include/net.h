@@ -248,6 +248,8 @@ bool net_outside_head(NetRequest* r, Str dest, NetResponse* h);
 void net_outside_data(NetRequest* r, Str chunk);
 void net_outside_end(NetRequest* r, const char* error);
 void net_outside_send(NetRequest* r, const NetFetch* f);
+NetResponse* net_response_copy(const NetResponse* r);
+void net_response_free(NetResponse* r);
 NetFetch net_fetch_copy(Arena* a, const NetFetch* f, Headers* h);
 bool net_wait(Net* n, NetRequest* r, f64 timeout_ms);
 Str net_accept(ReqMode mode, Str dest);

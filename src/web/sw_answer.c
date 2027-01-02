@@ -19,6 +19,11 @@ typedef struct SwAnswer {
     int hops;
     NetResponse* head;
     Buf body;
+    NetRequest* race;
+    NetResponse* raced;
+    Buf early;
+    char* race_error;
+    bool won, fell, race_over;
 } SwAnswer;
 
 /**
@@ -55,6 +60,11 @@ static void answer_free(SwAnswer* a) {
         url_free(&a->head->raw_url);
         free(a->head);
     }
+    if (a->race)
+        net_cancel(a->race);
+    net_response_free(a->raced);
+    buf_free(&a->early);
+    free(a->race_error);
     sw_version_unref(a->v);
     headers_free(&a->h_f);
     arena_free(&a->ar);
@@ -98,7 +108,7 @@ static void left(void* ud) {
  */
 static void eased(void* ud, ptrdiff_t n) {
     SwAnswer* a = ud;
-    SwTell* t   = a->v->th ? sw_tell(SWT_CREDIT) : NULL;
+    SwTell* t   = a->v->th && !a->won ? sw_tell(SWT_CREDIT) : NULL;
     if (!t)
         return;
     t->event = a->event;
@@ -107,11 +117,90 @@ static void eased(void* ud, ptrdiff_t n) {
 }
 
 /**
+ * The network's answer to a race is the one: stop listening to the version and pass it on.
+ * @param a (SwAnswer*) gone afterwards when the answer had come whole
+ * @return (void)
+ */
+static void race_won(SwAnswer* a) {
+    say(a, SWT_LEFT, 0);
+    for (size_t i = 0; i < a->h->pending.n; i++)
+        if (a->h->pending.p[i].ans == a)
+            let_be(&a->h->pending.p[i]);
+    a->won            = true;
+    a->event          = 0;
+    NetResponse* head = a->raced;
+    a->raced          = NULL;
+    if (!net_outside_head(a->r, a->f.dest, head)) {
+        answer_free(a);
+        return;
+    }
+    net_outside_data(a->r, buf_str(&a->early));
+    a->early.n = 0;
+    if (a->race_over) {
+        net_outside_end(a->r, a->race_error);
+        answer_free(a);
+    }
+}
+
+/**
+ * NetCallbacks.headers of the request that races the version.
+ * @param ud (void*) SwAnswer*
+ * @param r (const NetResponse*)
+ * @return (void)
+ */
+static void race_headers(void* ud, const NetResponse* r) {
+    SwAnswer* a = ud;
+    a->raced    = net_response_copy(r);
+    if (a->fell || (r->raw_status >= 200 && r->raw_status < 300))
+        race_won(a);
+}
+
+/**
+ * NetCallbacks.data of the request that races the version.
+ * @param ud (void*) SwAnswer*
+ * @param chunk (Str)
+ * @return (void)
+ */
+static void race_data(void* ud, Str chunk) {
+    SwAnswer* a = ud;
+    if (a->won)
+        net_outside_data(a->r, chunk);
+    else
+        buf_puts(&a->early, chunk);
+}
+
+static void to_network(SwAnswer* a);
+
+/**
+ * NetCallbacks.done of the request that races the version.
+ * @param ud (void*) SwAnswer*
+ * @param error (const char*) or NULL
+ * @return (void)
+ */
+static void race_done(void* ud, const char* error) {
+    SwAnswer* a   = ud;
+    a->race       = NULL;
+    a->race_over  = true;
+    a->race_error = error ? str_dupz(str_c(error)) : NULL;
+    if (a->won) {
+        net_outside_end(a->r, error);
+        answer_free(a);
+    } else if (a->fell && !a->raced)
+        to_network(a);
+}
+
+/**
  * Let the network answer.
  * @param a (SwAnswer*) gone afterwards
  * @return (void)
  */
 static void to_network(SwAnswer* a) {
+    if (a->race || a->raced) {
+        a->fell = true;
+        if (a->raced)
+            race_won(a);
+        return;
+    }
     if (a->only)
         net_outside_end(a->r, web_sw_no_answer);
     else
@@ -298,7 +387,7 @@ static void* preload(const SwAnswer* a) {
  * @return (void)
  */
 static void ask(SwAnswer* a) {
-    if (a->v->state == WE_ServiceWorkerState_activating)
+    if (a->won || a->v->state == WE_ServiceWorkerState_activating)
         return;
     SwEvent* e = event_for(a);
     a->event   = e->id;
@@ -371,6 +460,14 @@ void sw_answer_up(SwHost* h, SwUp* u) {
     if (!a)
         return;
     const char* bad;
+    if (u->kind == SWU_HEAD && a->race) {
+        net_cancel(a->race);
+        a->race = NULL;
+    }
+    if (u->kind == SWU_HEAD) {
+        net_response_free(a->raced);
+        a->raced = NULL;
+    }
     switch (u->kind) {
     case SWU_FALLBACK:
         to_network(a);
@@ -485,7 +582,7 @@ static void kept_free(Kept* k) {
  * @param v (SwVersion*)
  * @param f (const NetFetch*)
  * @param k (Kept*) gets what a cache has for it
- * @return (SwRoute) SW_TO_CACHE or SW_TO_HANDLER; SW_TO_NETWORK: the version has no say
+ * @return (SwRoute) SW_TO_CACHE, SW_TO_HANDLER or SW_TO_RACE; SW_TO_NETWORK: the version has no say
  */
 static SwRoute routed(SwVersion* v, const NetFetch* f, Kept* k) {
     Arena a = {0};
@@ -494,7 +591,9 @@ static SwRoute routed(SwVersion* v, const NetFetch* f, Kept* k) {
     if (to == SW_TO_CACHE && !web_caches_route(net_profile_dir(v->reg->h->net), v->reg->key, cache,
                                                f, &k->head, &k->body))
         to = SW_TO_NETWORK;
-    else if (to == SW_UNROUTED || to == SW_TO_HANDLER)
+    else if (to == SW_TO_RACE && v->fetches && str_eq(f->method.n ? f->method : S("GET"), S("GET")))
+        to = SW_TO_RACE;
+    else if (to == SW_UNROUTED || to == SW_TO_HANDLER || to == SW_TO_RACE)
         to = v->fetches ? SW_TO_HANDLER : SW_TO_NETWORK;
     arena_free(&a);
     return to;
@@ -529,8 +628,12 @@ static NetRequest* answer_new(SwVersion* v, const NetFetch* f, const NetCallback
     NetRequest* r = a->r;
     if (to == SW_TO_CACHE)
         from_cache(a, &kept);
-    else
+    else {
+        if (to == SW_TO_RACE)
+            a->race = net_fetch(a->h->net, &a->f,
+                                &(NetCallbacks){a, race_headers, race_data, race_done, NULL});
         ask(a);
+    }
     kept_free(&kept);
     return r;
 }

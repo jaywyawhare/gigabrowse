@@ -285,6 +285,8 @@ SwRoute sw_route(const SwVersion* v, const NetFetch* f, Arena* a, Str* cache) {
             *cache = json_text(rule, "cache");
         else if (str_eq(to, S("network")))
             return SW_TO_NETWORK;
+        else if (str_eq(to, S("race-network-and-fetch-handler")))
+            return SW_TO_RACE;
         else if (!str_eq(to, S("cache")))
             return SW_TO_HANDLER;
         return SW_TO_CACHE;

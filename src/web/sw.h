@@ -366,7 +366,7 @@ f64 sw_sync_wake(const SwHost* h);
 void sw_sync_free(SwReg* r);
 WebEvent* sw_sync_event(Web* w, SwEvent* e);
 
-typedef enum { SW_UNROUTED, SW_TO_NETWORK, SW_TO_CACHE, SW_TO_HANDLER } SwRoute;
+typedef enum { SW_UNROUTED, SW_TO_NETWORK, SW_TO_CACHE, SW_TO_HANDLER, SW_TO_RACE } SwRoute;
 
 bool sw_routes_put(WCall* w, const WVal* rules, Buf* out);
 bool sw_routes_add(SwVersion* v, Str lines);
