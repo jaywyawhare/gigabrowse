@@ -2,7 +2,15 @@
 #include "far_media.h"
 #include "input.h"
 
-enum { ACTED_MS = 5000, TITLE_MAX = 4096, ICON_MAX = 1024, SAVE_MAX = 100 << 20, PAGES_MAX = 200 };
+enum {
+    ACTED_MS   = 5000,
+    TITLE_MAX  = 4096,
+    ICON_MAX   = 1024,
+    SAVE_MAX   = 100 << 20,
+    PAGES_MAX  = 200,
+    TABS_MOST  = 8,
+    SAVES_MOST = 20
+};
 
 /**
  * Tell whether the user has just done something in the page, seen by this process itself.
@@ -10,6 +18,24 @@ enum { ACTED_MS = 5000, TITLE_MAX = 4096, ICON_MAX = 1024, SAVE_MAX = 100 << 20,
  * @return (bool)
  */
 bool far_acted(const Far* f) { return f->acted && now_ms() - f->acted < ACTED_MS; }
+
+/**
+ * Count something that a page does to the user against what one thing done by him is good for.
+ * @param f (Far*)
+ * @param n (u32*) of it since then
+ * @param most (u32)
+ * @return (bool) false: it is more than that
+ */
+static bool within(Far* f, u32* n, u32 most) {
+    if (f->acted > f->counted) {
+        f->counted = f->acted;
+        f->tabs = f->saves = 0;
+    }
+    if (*n >= most)
+        return false;
+    ++*n;
+    return true;
+}
 
 /**
  * Tell whether the user has just done something in any page of a renderer: a link or form in one
@@ -139,7 +165,8 @@ static bool is_pointed_at(const Far* f) {
  */
 static void open_tab(Far* f, const FmAsk* m) {
     PageHost* h = far_host(f);
-    if (h->open && far_acted(f) && far_may_go(f, m->a) && !sandboxed(f->p, SB_POPUPS)) {
+    if (h->open && far_acted(f) && far_may_go(f, m->a) && !sandboxed(f->p, SB_POPUPS) &&
+        within(f, &f->tabs, TABS_MOST)) {
         page_lead(f->p->b, f->p);
         hand_on_sandbox(f, h->open(h->ud, m->a, S("_blank"), m->n));
         page_lead(f->p->b, NULL);
@@ -161,7 +188,7 @@ static void download(Far* f, const FmAsk* m) {
     SbIdentity who = f->pr->who;
     who.user_acted = true;
     IpcIncoming in = {.id = RM_DOWNLOAD, .body = &d};
-    if (broker_check(&who, &in) != SB_ALLOW)
+    if (broker_check(&who, &in) != SB_ALLOW || !within(f, &f->saves, SAVES_MOST))
         return;
     if (!made)
         host_download(f->p, d.url, d.name, f->p->v->site);
@@ -619,7 +646,8 @@ static bool on_opened(Far* f, const FmOpened* m) {
     FarProcess* pr = f->pr;
     if (m->number < FAR_MADE || far_of(pr, m->number))
         return false;
-    Page* q = h->open && far_acted(f) && !sandboxed(f->p, SB_POPUPS) && pr->pages.n < PAGES_MAX
+    Page* q = h->open && far_acted(f) && !sandboxed(f->p, SB_POPUPS) && pr->pages.n < PAGES_MAX &&
+                      within(f, &f->tabs, TABS_MOST)
                   ? h->open(h->ud, S(""), m->target, true)
                   : NULL;
     if (!q || q->dead || q->far) {

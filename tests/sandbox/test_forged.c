@@ -268,6 +268,10 @@ static void test_forged(void) {
     CHECK(!seen_delete);
     with("flood", false);
     CHECK(srv_poured < 40 << 20);
+    with("saves", false);
+    CHECK(saved > 0 && saved <= 20);
+    with("click", true);
+    CHECK(opened > 0 && opened <= 20);
 }
 
 /**
