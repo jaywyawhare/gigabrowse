@@ -10,7 +10,8 @@ enum {
     REASON_MOST    = 1024,
     PROTOCOL_MOST  = 512,
     PROTOCOLS_MOST = 100,
-    OPTIONS_MOST   = 8 << 10
+    OPTIONS_MOST   = 8 << 10,
+    PINS_MOST      = 16
 };
 
 enum { T_CONNECTING, T_OPEN, T_OVER };
@@ -782,6 +783,34 @@ static bool offer_protocols(WCall* w, const WVal* list, Buf* offer, Buf* options
 }
 
 /**
+ * Write the SHA-256 hashes of certificates that a server is known by; others are passed over.
+ * @param w (WCall*)
+ * @param list (const WVal*) a sequence of WebTransportHash
+ * @param options (Buf*)
+ * @return (bool) false: threw
+ */
+static bool pin_hashes(WCall* w, const WVal* list, Buf* options) {
+    for (u32 i = 0; i < list->seq.n; i++) {
+        const WVal* h = list->seq.v[i].dict;
+        u8* p;
+        size_t n;
+        JSArrayType type;
+        bool view;
+        if (!str_ieq(h[WD_WebTransportHash_algorithm].s, S("sha-256")) ||
+            !js_buffer_bytes(h[WD_WebTransportHash_value].v, &p, &n, &type, &view) || n != 32)
+            continue;
+        buf_puts(options, S("c "));
+        for (size_t k = 0; k < n; k++)
+            buf_printf(options, "%02x", p[k]);
+        buf_putc(options, '\n');
+    }
+    if (!list->seq.n || list->seq.n <= PINS_MOST)
+        return true;
+    web_fail(w, "NotSupportedError", "There are too many serverCertificateHashes.");
+    return false;
+}
+
+/**
  * Write the lines that tell the network what a session is to be asked with.
  * @param w (WCall*)
  * @param d (const WVal*) the members of WebTransportOptions
@@ -797,7 +826,8 @@ static bool session_options(WCall* w, const WVal* d, Buf* offer, Buf* options) {
     for (size_t i = 0; i < h->h.n; i++)
         buf_printf(options, "h " STR_FMT ": " STR_FMT "\n", STR_ARG(h->h.p[i].name),
                    STR_ARG(h->h.p[i].value));
-    if (!offer_protocols(w, &d[WD_WebTransportOptions_protocols], offer, options))
+    if (!offer_protocols(w, &d[WD_WebTransportOptions_protocols], offer, options) ||
+        !pin_hashes(w, &d[WD_WebTransportOptions_serverCertificateHashes], options))
         return false;
     if (options->n <= OPTIONS_MOST)
         return true;
@@ -838,22 +868,23 @@ WEB_CTOR(WebTransport) {
     Url u;
     if (!web_url_parse(me, w->a[0].s, &u))
         return web_fail(w, "SyntaxError", "The URL '" STR_FMT "' is invalid.", STR_ARG(w->a[0].s));
-    const char* why = !str_eq(u.scheme, S("https")) ? "The URL's scheme must be 'https'."
-                      : u.has_fragment              ? "The URL contains a fragment identifier."
-                                                    : NULL;
-    bool hashes     = w->a[1].dict[WD_WebTransportOptions_serverCertificateHashes].seq.n;
+    const char* why   = !str_eq(u.scheme, S("https")) ? "The URL's scheme must be 'https'."
+                        : u.has_fragment              ? "The URL contains a fragment identifier."
+                                                      : NULL;
+    const bool pooled = w->a[1].dict[WD_WebTransportOptions_allowPooling].b &&
+                        w->a[1].dict[WD_WebTransportOptions_serverCertificateHashes].seq.n;
     Buf offer = {0}, options = {0};
-    bool asked   = !why && !hashes && session_options(w, w->a[1].dict, &offer, &options);
-    Transport* t = asked ? web_obj_new_ctor(w, sizeof *t) : NULL;
+    const bool asked = !why && !pooled && session_options(w, w->a[1].dict, &offer, &options);
+    Transport* t     = asked ? web_obj_new_ctor(w, sizeof *t) : NULL;
     if (!t) {
         url_free(&u);
         buf_free(&offer);
         buf_free(&options);
         if (why)
             return web_fail(w, "SyntaxError", "%s", why);
-        return hashes
-                   ? web_fail(w, "NotSupportedError", "serverCertificateHashes is not supported.")
-                   : JS_EXCEPTION;
+        return pooled ? web_fail(w, "NotSupportedError",
+                                 "serverCertificateHashes needs a connection of its own.")
+                      : JS_EXCEPTION;
     }
     t->offered   = offer;
     JSValue v    = SELF(t);

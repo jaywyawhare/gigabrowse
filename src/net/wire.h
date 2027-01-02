@@ -85,7 +85,7 @@ typedef struct WmForget {
 typedef struct WmStart {
     u64 id, total;
     Str method, host, target, authority, partition, headers, proxy;
-    Str known;
+    Str known, pins;
     u32 proxy_kind, proxy_port;
     u32 port, priority, urgency, outside, decode;
     bool tls, cred, ws, wt, no_retry, incremental, fresh, connect;

@@ -468,7 +468,8 @@ static void start(struct Server* v, const WmStart* m) {
     static const XferOps ops = {
         .headers = on_headers, .data = on_data, .done = on_done, .sent = on_sent};
     Served* s = served_new(v, m->id, m->total);
-    buf_reserve(&s->text, m->method.n + m->host.n + m->target.n + m->authority.n + m->partition.n);
+    buf_reserve(&s->text, m->method.n + m->host.n + m->target.n + m->authority.n + m->partition.n +
+                              m->pins.n);
     s->x = (Xfer){.ops         = &ops,
                   .owner       = s,
                   .method      = keep(s, m->method),
@@ -477,6 +478,7 @@ static void start(struct Server* v, const WmStart* m) {
                   .target      = keep(s, m->target),
                   .authority   = keep(s, m->authority),
                   .partition   = keep(s, m->partition),
+                  .pins        = keep(s, m->pins),
                   .proxy       = netwire_proxy(v->n, m->proxy_kind, m->proxy, m->proxy_port),
                   .port        = (int)m->port,
                   .cred        = m->cred,

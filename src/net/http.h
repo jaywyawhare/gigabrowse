@@ -139,6 +139,7 @@ struct Xfer {
     const XferOps* ops;
     void* owner;
     Str method, scheme, host, target, authority, partition;
+    Str pins;
     int port;
     Headers h;
     Str body;
@@ -282,6 +283,7 @@ int tunnel_run(Conn* c, const char** err);
 struct Group {
     Str key;
     Str host;
+    Str pins;
     const Proxy* proxy;
     Str dns_key;
     int port;

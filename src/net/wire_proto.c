@@ -14,6 +14,7 @@ static const IpcMessage messages[WM_COUNT] = {
                     IPC_BLOB(WmStart, target, WIRE_ASK), IPC_BLOB(WmStart, authority, WIRE_ASK),
                     IPC_BLOB(WmStart, partition, WIRE_ASK), IPC_BLOB(WmStart, headers, WIRE_ASK),
                     IPC_BLOB(WmStart, known, WIRE_KNOWN * sizeof(OsAddr)),
+                    IPC_BLOB(WmStart, pins, 16 * 32),
                     IPC_STR(WmStart, proxy, 255), IPC_NUM(WmStart, proxy_kind, OS_PROXY_HTTPS),
                     IPC_NUM(WmStart, proxy_port, 65535),
                     IPC_NUM(WmStart, port, 65535), IPC_NUM(WmStart, priority, 2 * WIRE_PRIORITY),

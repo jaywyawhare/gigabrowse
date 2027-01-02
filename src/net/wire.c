@@ -774,6 +774,7 @@ static void send_start(struct Wire* w, WireEnd* e, Str known) {
             .authority   = x->authority,
             .partition   = x->partition,
             .known       = known,
+            .pins        = x->pins,
             .headers     = buf_str(&h),
             .proxy       = x->proxy ? x->proxy->host : S(""),
             .proxy_kind  = x->proxy ? x->proxy->kind : OS_PROXY_NONE,

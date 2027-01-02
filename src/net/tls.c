@@ -38,6 +38,47 @@ static Str session_key(const Conn* c, Buf* out) {
 }
 
 /**
+ * Tell whether a certificate may be pinned: an elliptic curve key, current, for two weeks at most.
+ * @param x (X509*)
+ * @return (bool)
+ */
+static bool pinnable(X509* x) {
+    char curve[64] = "";
+    size_t n       = 0;
+    int days = 0, seconds = 0;
+    EVP_PKEY* key         = X509_get0_pubkey(x);
+    const ASN1_TIME *from = X509_get0_notBefore(x), *to = X509_get0_notAfter(x);
+    return key && EVP_PKEY_is_a(key, "EC") &&
+           EVP_PKEY_get_group_name(key, curve, sizeof curve, &n) && !strcmp(curve, "prime256v1") &&
+           X509_cmp_current_time(from) < 0 && X509_cmp_current_time(to) > 0 &&
+           ASN1_TIME_diff(&days, &seconds, from, to) && (days < 14 || (days == 14 && !seconds));
+}
+
+/**
+ * The verify callback of a connection with pinned certificates: the server's own has to be one of
+ * them, and nothing else about the chain or the name counts.
+ * @param ok (int)
+ * @param vc (X509_STORE_CTX*)
+ * @return (int)
+ */
+static int on_pinned(int ok, X509_STORE_CTX* vc) {
+    if (X509_STORE_CTX_get_error_depth(vc))
+        return 1;
+    const SSL* s  = X509_STORE_CTX_get_ex_data(vc, SSL_get_ex_data_X509_STORE_CTX_idx());
+    const Conn* c = s ? conn_of(s) : NULL;
+    X509* leaf    = X509_STORE_CTX_get_current_cert(vc);
+    u8 sum[EVP_MAX_MD_SIZE];
+    unsigned n = 0;
+    bool known = false;
+    if (c && leaf && X509_digest(leaf, EVP_sha256(), sum, &n) && n == 32)
+        for (size_t i = 0; i + 32 <= c->g->pins.n; i += 32)
+            known |= !memcmp(c->g->pins.p + i, sum, 32);
+    ok = known && pinnable(leaf);
+    X509_STORE_CTX_set_error(vc, ok ? X509_V_OK : X509_V_ERR_CERT_REJECTED);
+    return ok;
+}
+
+/**
  * Keep a new session for its pool; returns 1 when it takes the reference, else 0.
  * @param ssl (SSL*)
  * @param s (SSL_SESSION*)
@@ -45,7 +86,7 @@ static Str session_key(const Conn* c, Buf* out) {
  */
 static int on_new_session(SSL* ssl, SSL_SESSION* s) {
     Conn* c = conn_of(ssl);
-    if (!c || c->dead || c->retired)
+    if (!c || c->dead || c->retired || c->g->pins.n)
         return 0;
     Net* n           = c->net;
     Buf kb           = {0};
@@ -425,8 +466,11 @@ bool conn_tls_setup(Conn* c, const char** err) {
     if ((c->net->insecure && test_host(c->g->host)) ||
         (c->net->own_certs && host_is_local(c->g->host)))
         SSL_set_verify(s, SSL_VERIFY_NONE, NULL);
+    if (c->g->pins.n)
+        SSL_set_verify(s, SSL_VERIFY_PEER, on_pinned);
     offer_connection(c);
-    resume(c);
+    if (!c->g->pins.n)
+        resume(c);
     if (c->outer) {
         BIO* through = BIO_new(BIO_f_ssl());
         if (!through) {

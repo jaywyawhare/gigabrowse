@@ -1,4 +1,5 @@
 #include "ws.h"
+#include <openssl/crypto.h>
 #include "image.h"
 #include <openssl/evp.h>
 #include <openssl/rand.h>
@@ -658,6 +659,26 @@ static void offered(Buf* list, Str name) {
 }
 
 /**
+ * Add the hash of a certificate that alone makes a server the right one.
+ * @param w (WsConn*)
+ * @param hex (Str) of SHA-256
+ * @return (void)
+ */
+static void pin(WsConn* w, Str hex) {
+    const size_t at = w->x.pins.n;
+    if (hex.n != (size_t)PIN_BYTES * 2 || at + PIN_BYTES > sizeof w->pins)
+        return;
+    for (size_t i = 0; i < PIN_BYTES; i++) {
+        const int a = OPENSSL_hexchar2int((u8)hex.p[2 * i]),
+                  b = OPENSSL_hexchar2int((u8)hex.p[2 * i + 1]);
+        if (a < 0 || b < 0)
+            return;
+        w->pins[at + i] = (u8)(a << 4 | b);
+    }
+    w->x.pins = str_n((const char*)w->pins, at + PIN_BYTES);
+}
+
+/**
  * Add the headers of the request that opens a WebTransport session; no cookies and no credentials.
  * @param w (WsConn*)
  * @return (void)
@@ -675,6 +696,8 @@ static void session_headers(WsConn* w) {
             script_header(h, rest);
         else if (str_starts(line, S("p ")))
             offered(&list, rest);
+        else if (str_starts(line, S("c ")))
+            pin(w, rest);
     }
     if (list.n)
         headers_add(h, S("WT-Available-Protocols"), buf_str(&list));

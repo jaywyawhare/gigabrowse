@@ -9,6 +9,8 @@ typedef struct Mark {
     size_t app;
 } Mark;
 
+enum { PINS_MOST = 16, PIN_BYTES = 32 };
+
 struct WsConn {
     Net* net;
     struct Served* served;
@@ -31,6 +33,7 @@ struct WsConn {
     char accept[32];
     f64 deadline;
     WsReach reach;
+    u8 pins[PINS_MOST * PIN_BYTES];
     bool at_door;
     bool sent_close, got_close, orphan, deflate, peer_no_context;
     int code;

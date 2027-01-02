@@ -10,6 +10,7 @@
 
 static WtSrv g_server;
 static Buf g_html;
+static char g_pin[200];
 
 #define SCRIPT                                                                                     \
     "const enc = s => new TextEncoder().encode(s);\n"                                              \
@@ -71,6 +72,14 @@ static Buf g_html;
     "catch (e) { return e.name; } });\n"                                                           \
     "  return [before, t.protocol, t.responseHeaders.get('x-answer'), "                            \
     "t.responseHeaders.has('set-cookie'), ...bad].join(); },\n"                                    \
+    "async pinned() {\n"                                                                           \
+    "  const t = make('/echo', {serverCertificateHashes: [{algorithm: 'SHA-256', value: "          \
+    "pin}]});\n"                                                                                   \
+    "  await t.ready; const b = await t.createBidirectionalStream(); await send(b.writable, "      \
+    "'by hash'); const got = await all(b.readable); t.close();\n"                                  \
+    "  const no = await failed(make('/echo', {serverCertificateHashes: [{algorithm: 'sha-256', "   \
+    "value: new Uint8Array(32)}]}).ready);\n"                                                      \
+    "  return [got, no].join(); },\n"                                                              \
     "async closed() {\n"                                                                           \
     "  const t = make('/close'); const i = await t.closed; return [i.closeCode, "                  \
     "i.reason].join(); "                                                                           \
@@ -87,8 +96,8 @@ static Buf g_html;
     "  const a = await failed(t.ready), b = await failed(t.closed);\n"                             \
     "  const names = ['http://localhost/', at + '/#x'].map(u => { try { new WebTransport(u); } "   \
     "catch (e) { return e.name; } });\n"                                                           \
-    "  let h; try { make('/', {serverCertificateHashes: [{algorithm: 'sha-256', value: new "       \
-    "Uint8Array(32)}]}); } catch (e) { h = e.name; }\n"                                            \
+    "  let h; try { make('/', {allowPooling: true, serverCertificateHashes: [{algorithm: "         \
+    "'sha-256', value: new Uint8Array(32)}]}); } catch (e) { h = e.name; }\n"                      \
     "  return [a, b, ...names, h].join(' '); },\n"                                                 \
     "async worker() {\n"                                                                           \
     "  const code = `onmessage = async e => { const t = new WebTransport(e.data); await t.ready; " \
@@ -179,8 +188,8 @@ static void run(bool far, bool get_only) {
     g_html.n = 0;
     buf_printf(&g_html,
                "<head><title>loaded</title></head><script>const at = "
-               "'https://localhost:%d';\n%s</script>",
-               g_server.port, SCRIPT);
+               "'https://localhost:%d';\nconst pin = new Uint8Array([%s]);\n%s</script>",
+               g_server.port, g_pin, SCRIPT);
     srv_start(&web, serve_page, NULL);
     char url[64];
     snprintf(url, sizeof url, "http://localhost:%d/", web.port);
@@ -207,6 +216,7 @@ static void run(bool far, bool get_only) {
         page_step(p, 2);
     CHECK(atomic_load(&g_server.close_code) == 3);
     says(p, "closed", "7,bye");
+    says(p, "pinned", "by hash,WebTransportError,session,");
     says(p, "asked", ",two,here,false,SyntaxError,SyntaxError,SyntaxError");
     CHECK(strstr(g_server.heads, "x-mine: yes\n") && !strstr(g_server.heads, "ookie: no") &&
           !strstr(g_server.heads, "wt-x") &&
@@ -231,6 +241,11 @@ static void run(bool far, bool get_only) {
  */
 int main(int argc, char** argv) {
     Cert c = make_cert("localhost", "DNS:localhost", NULL, -3600, 3600);
+    u8 sum[32];
+    unsigned n = 0;
+    CHECK(X509_digest(c.x, EVP_sha256(), sum, &n) && n == 32);
+    for (size_t i = 0, at = 0; i < n; i++)
+        at += (size_t)snprintf(g_pin + at, sizeof g_pin - at, "%d,", sum[i]);
     use_program(argv[0], "browser-child");
     for (int far = 0; far < 2; far++) {
         wts_start(&g_server, &c);

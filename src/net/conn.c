@@ -27,6 +27,8 @@ static Group* group_get(Net* n, const Xfer* x) {
     if (x->proxy)
         buf_printf(&k, "p%u", x->proxy->number);
     buf_printf(&k, "|%d|" STR_FMT "|" STR_FMT, x->port, STR_ARG(x->host), STR_ARG(x->partition));
+    for (size_t i = 0; i < x->pins.n; i++)
+        buf_printf(&k, "%s%02x", i ? "" : "|", (u8)x->pins.p[i]);
     Group* g = map_get(&n->groups, buf_str(&k));
     if (!g) {
         Buf d = {0};
@@ -39,6 +41,7 @@ static Group* group_get(Net* n, const Xfer* x) {
                      .host    = str_own(x->host),
                      .proxy   = x->proxy,
                      .dns_key = str_own(buf_str(&d)),
+                     .pins    = str_own(x->pins),
                      .port    = x->port,
                      .tls     = tls,
                      .ws      = x->ws,
@@ -61,6 +64,7 @@ static void group_free(Group* g) {
     str_free(&g->key);
     str_free(&g->host);
     str_free(&g->dns_key);
+    str_free(&g->pins);
     OSSL_ECHSTORE_free(g->ech);
     issuer_forget(g);
     free(g);
