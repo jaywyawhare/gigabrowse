@@ -66,28 +66,49 @@ static atomic_bool g_hurry;
 
 #ifndef __APPLE__
 /**
+ * Tell whether the list of accounts, read to its end, has this user and no other whose primary
+ * group this is. A list that cannot be read, or lacks this user, says nothing.
+ * @param gid (gid_t)
+ * @return (bool)
+ */
+static bool no_other_has(gid_t gid) {
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
+    const uid_t uid           = getuid();
+    bool seen = false, shared = false;
+    pthread_mutex_lock(&mu);
+    setpwent();
+    while (!shared) {
+        errno                  = 0;
+        const struct passwd* p = getpwent();
+        if (!p) {
+            shared = errno && errno != ENOENT;
+            break;
+        }
+        seen |= p->pw_uid == uid;
+        shared = p->pw_gid == gid && p->pw_uid != uid;
+    }
+    endpwent();
+    pthread_mutex_unlock(&mu);
+    return seen && !shared;
+}
+
+/**
  * Tell whether a group is the user's private one: primary, named after them, and nobody else's.
  * @param gid (gid_t)
  * @return (bool)
  */
 static bool private_group(gid_t gid) {
-    const struct passwd* me = getpwuid(getuid());
-    char name[256];
-    if (!me || me->pw_gid != gid || strlen(me->pw_name) >= sizeof name)
+    char account[4096], listed[4096];
+    struct passwd me, *found = NULL;
+    struct group g, *there   = NULL;
+    if (getpwuid_r(getuid(), &me, account, sizeof account, &found) || !found || me.pw_gid != gid ||
+        getgrgid_r(gid, &g, listed, sizeof listed, &there) || !there ||
+        strcmp(g.gr_name, me.pw_name))
         return false;
-    snprintf(name, sizeof name, "%s", me->pw_name);
-    const struct group* g = getgrgid(gid);
-    if (!g || strcmp(g->gr_name, name))
-        return false;
-    for (char** m = g->gr_mem; *m; m++)
-        if (strcmp(*m, name))
+    for (char** m = g.gr_mem; *m; m++)
+        if (strcmp(*m, me.pw_name))
             return false;
-    bool shared = false;
-    setpwent();
-    for (const struct passwd* p; !shared && (p = getpwent());)
-        shared = p->pw_gid == gid && p->pw_uid != getuid();
-    endpwent();
-    return !shared;
+    return no_other_has(gid);
 }
 #endif
 

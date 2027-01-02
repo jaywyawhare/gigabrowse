@@ -1,8 +1,10 @@
 #include "../../src/shell/native.h"
 #include "ext_app.h"
+#include <stdatomic.h>
 #include <fcntl.h>
 #ifdef __linux__
 #include <dlfcn.h>
+#include <errno.h>
 #include <grp.h>
 #include <pwd.h>
 #endif
@@ -205,61 +207,113 @@ typedef struct FakeUsers {
     char* member;
     gid_t primary;
     gid_t other;
+    int failing;
+    bool unlisted;
 } FakeUsers;
 
 static const FakeUsers* fake;
-static int fake_at;
+static atomic_int fake_at, fake_reading, fake_overlaps;
 
 /**
  * Stand in for the account of this user while `fake` is set.
  * @param uid (uid_t)
- * @return (struct passwd*)
+ * @param p (struct passwd*)
+ * @param room (char*)
+ * @param n (size_t)
+ * @param found (struct passwd**)
+ * @return (int)
  */
-struct passwd* getpwuid(uid_t uid) {
-    static struct passwd p;
+int getpwuid_r(uid_t uid, struct passwd* p, char* room, size_t n, struct passwd** found) {
     if (!fake)
-        return ((struct passwd * (*)(uid_t)) dlsym(RTLD_NEXT, "getpwuid"))(uid);
-    p = (struct passwd){.pw_name = "me", .pw_uid = uid, .pw_gid = fake->primary};
-    return &p;
+        return ((int (*)(uid_t, struct passwd*, char*, size_t, struct passwd**))dlsym(
+            RTLD_NEXT, "getpwuid_r"))(uid, p, room, n, found);
+    *p     = (struct passwd){.pw_name = "me", .pw_uid = uid, .pw_gid = fake->primary};
+    *found = p;
+    return 0;
 }
 
 /**
  * Stand in for the group of a file while `fake` is set.
  * @param gid (gid_t)
- * @return (struct group*)
+ * @param g (struct group*)
+ * @param room (char*)
+ * @param n (size_t)
+ * @param found (struct group**)
+ * @return (int)
  */
-struct group* getgrgid(gid_t gid) {
-    static struct group g;
+int getgrgid_r(gid_t gid, struct group* g, char* room, size_t n, struct group** found) {
     static char* members[2];
     if (!fake)
-        return ((struct group * (*)(gid_t)) dlsym(RTLD_NEXT, "getgrgid"))(gid);
+        return ((int (*)(gid_t, struct group*, char*, size_t, struct group**))dlsym(
+            RTLD_NEXT, "getgrgid_r"))(gid, g, room, n, found);
     members[0] = fake->member;
-    g          = (struct group){.gr_name = (char*)fake->group, .gr_gid = gid, .gr_mem = members};
-    return &g;
+    *g         = (struct group){.gr_name = (char*)fake->group, .gr_gid = gid, .gr_mem = members};
+    *found     = g;
+    return 0;
 }
 
 /**
- * Start the list of accounts anew.
+ * Start the list of accounts anew; a second reader at once would lose its place.
  * @return (void)
  */
-void setpwent(void) { fake_at = 0; }
+void setpwent(void) {
+    if (!fake) {
+        ((void (*)(void))dlsym(RTLD_NEXT, "setpwent"))();
+        return;
+    }
+    atomic_fetch_add(&fake_overlaps, atomic_fetch_add(&fake_reading, 1) != 0);
+    atomic_store(&fake_at, 0);
+}
 
 /**
  * Close the list of accounts.
  * @return (void)
  */
-void endpwent(void) {}
+void endpwent(void) {
+    if (!fake)
+        ((void (*)(void))dlsym(RTLD_NEXT, "endpwent"))();
+    else
+        atomic_fetch_sub(&fake_reading, 1);
+}
 
 /**
- * List one other account while `fake` is set.
+ * List this account and one other while `fake` is set; the list can fail after this account.
  * @return (struct passwd*)
  */
 struct passwd* getpwent(void) {
     static struct passwd p;
-    if (!fake || fake_at++)
+    if (!fake)
+        return ((struct passwd * (*)(void)) dlsym(RTLD_NEXT, "getpwent"))();
+    const int at = atomic_fetch_add(&fake_at, 1) + fake->unlisted;
+    os_sleep(2);
+    if (at == 0) {
+        p = (struct passwd){.pw_name = "me", .pw_uid = getuid(), .pw_gid = fake->primary};
+        return &p;
+    }
+    if (fake->failing) {
+        errno = fake->failing;
         return NULL;
+    }
+    if (at > 1) {
+        errno = ENOENT;
+        return NULL;
+    }
     p = (struct passwd){.pw_name = "you", .pw_uid = getuid() + 1, .pw_gid = fake->other};
     return &p;
+}
+
+/**
+ * Ask many times whether a file is trusted.
+ * @param arg (void*) its path
+ * @return (void*) NULL: it always was
+ */
+static void* ask_often(void* arg) {
+    Buf real   = {0};
+    bool every = true;
+    for (int i = 0; i < 20; i++)
+        every &= native_sound(arg, true, &real);
+    buf_free(&real);
+    return every ? NULL : arg;
 }
 
 /**
@@ -276,7 +330,9 @@ static void test_group(const char* file) {
     FakeUsers wrong[] = {{"users", NULL, gid, gid + 1},
                          {"me", "you", gid, gid + 1},
                          {"me", NULL, gid, gid},
-                         {"me", NULL, gid + 1, gid + 2}};
+                         {"me", NULL, gid + 1, gid + 2},
+                         {"me", NULL, gid, gid + 1, .failing = EIO},
+                         {"me", NULL, gid, gid + 1, .unlisted = true}};
     fake              = &private;
     CHECK(gid == 0 || native_sound(file, true, &real));
     private.member = "me";
@@ -285,6 +341,14 @@ static void test_group(const char* file) {
         fake = &wrong[i];
         CHECK(!native_sound(file, true, &real));
     }
+    fake = &private;
+    pthread_t two[2];
+    void* refused[2] = {0};
+    for (int i = 0; gid && i < 2; i++)
+        CHECK(!pthread_create(&two[i], NULL, ask_often, (void*)file));
+    for (int i = 0; gid && i < 2; i++)
+        CHECK(!pthread_join(two[i], &refused[i]) && !refused[i]);
+    CHECK(!atomic_load(&fake_overlaps));
     fake = NULL;
     CHECK(!chmod(file, 0700));
     buf_free(&real);
