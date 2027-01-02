@@ -7,6 +7,7 @@
 #include "../media/golomb.h"
 #include "../media/make.h"
 #include "../media/vp9_samples.h"
+#include "../scratch.h"
 #include "../test.h"
 #include "audio.h"
 #include "media.h"
@@ -483,6 +484,7 @@ static void (*g_pull)(void* ud, f32* out, int n);
 static void* g_pull_ud;
 static f32 g_peak;
 static int g_opens;
+static bool g_refused;
 
 /**
  * Pass a block to the sink and keep its loudest sample.
@@ -513,7 +515,9 @@ static void* tap_open(int rate, int channels, const char* device,
     g_pull    = pull;
     g_pull_ud = ud;
     g_opens++;
-    return g_desk->sink_open(rate, channels, device, tap_pull, ud, latency);
+    void* sink = g_desk->sink_open(rate, channels, device, tap_pull, ud, latency);
+    g_refused  = !sink;
+    return sink;
 }
 
 /**
@@ -589,13 +593,14 @@ static void test_graph(void) {
     g_tap.sink_close = tap_close;
     g_peak           = 0;
     g_opens          = 0;
+    g_refused        = false;
     media_set_platform(&g_tap);
     media_set_silent(false);
     out = media_out_new(&(MediaMixer){&h, 48000, 2, mix_render, mix_idle, mix_state, mix_over}, 20);
     CHECK(out);
     if (out) {
         media_out_run(out, true);
-        for (int i = 0; i < 100 && g_peak < 0.1f; i++)
+        for (int i = 0; i < 100 && !g_refused && g_peak < 0.1f; i++)
             os_sleep(10);
         media_out_free(out);
         for (int i = 0; i < 200 && !atomic_load(&h.over); i++)
@@ -603,7 +608,7 @@ static void test_graph(void) {
     }
     media_set_platform(g_desk);
     media_set_silent(true);
-    CHECK(g_opens > 0 && g_peak > 0.1f);
+    CHECK(g_opens > 0 && (g_refused || g_peak > 0.1f));
     audio_graph_unref(h.g);
 }
 
@@ -628,13 +633,37 @@ static void play_file(const char* path) {
 }
 
 /**
+ * Starting opens no sink: ALSA's way to PipeWire can hang forever where no PipeWire runs.
+ * @return (void)
+ */
+static void test_start_opens_no_sink(void) {
+    ScratchPath dir;
+    CHECK(scratch_new(dir, "sink"));
+    char conf[700], mark[700];
+    snprintf(conf, sizeof conf, "%s/alsa.conf", dir);
+    snprintf(mark, sizeof mark, "%s/opened", dir);
+    Buf b = {0};
+    buf_printf(&b,
+               "pcm.!default { type file slave.pcm \"null\" file \"%s\" format \"raw\" }\n"
+               "pcm.null { type null }\n",
+               mark);
+    CHECK(file_write(conf, buf_str(&b)));
+    buf_free(&b);
+    setenv("ALSA_CONFIG_PATH", conf, 1);
+    plat_media_init();
+    CHECK(!os_exists(mark));
+    unsetenv("ALSA_CONFIG_PATH");
+    scratch_free(dir);
+}
+
+/**
  * Run the tests of playback on this system.
  * @param argc (int)
  * @param argv (char**)
  * @return (int)
  */
 int main(int argc, char** argv) {
-    plat_media_init();
+    test_start_opens_no_sink();
     media_set_silent(true);
     CHECK(!media_absent);
     test_vp8();

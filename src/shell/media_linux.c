@@ -2133,10 +2133,6 @@ void plat_media_init(void) {
         desk.sound_encode         = linux_sound_encode;
         desk.sound_encoder_close  = linux_sound_encoder_close;
     }
-    if (!media_sink_works(&desk) && !can(CODEC_VP8) && !g_va.h264) {
-        media_absent = true;
-        return;
-    }
     media_absent = false;
     media_set_platform(&desk);
 }
