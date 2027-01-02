@@ -42,32 +42,34 @@ typedef struct ExtensionInfo {
     const char* name;
     u16 iface;
     u8 versions;
+    u16 lacks;
 } ExtensionInfo;
 
-#define ROW(slot, name, versions) [slot] = {#name, WI_##name, versions}
+#define ROW(slot, name, versions) [slot] = {#name, WI_##name, versions, 0}
+#define NEEDS(slot, name, versions, lacks) [slot] = {#name, WI_##name, versions, lacks}
 
 static const ExtensionInfo extensions[GLX_COUNT] = {
     ROW(GLX_INSTANCED, ANGLE_instanced_arrays, 1),
     ROW(GLX_BLEND_MINMAX, EXT_blend_minmax, 1),
-    ROW(GLX_COLOR_FLOAT, EXT_color_buffer_float, 2),
-    ROW(GLX_COLOR_HALF, EXT_color_buffer_half_float, 3),
-    ROW(GLX_FLOAT_BLEND, EXT_float_blend, 3),
+    NEEDS(GLX_COLOR_FLOAT, EXT_color_buffer_float, 2, GPU_NO_FLOAT_TARGETS),
+    NEEDS(GLX_COLOR_HALF, EXT_color_buffer_half_float, 3, GPU_NO_HALF_TARGETS),
+    NEEDS(GLX_FLOAT_BLEND, EXT_float_blend, 3, GPU_NO_FLOAT_BLEND),
     ROW(GLX_FRAG_DEPTH, EXT_frag_depth, 1),
     ROW(GLX_SRGB, EXT_sRGB, 1),
     ROW(GLX_TEXTURE_LOD, EXT_shader_texture_lod, 1),
-    ROW(GLX_ANISOTROPIC, EXT_texture_filter_anisotropic, 3),
-    ROW(GLX_BPTC, EXT_texture_compression_bptc, 3),
-    ROW(GLX_RGTC, EXT_texture_compression_rgtc, 3),
+    NEEDS(GLX_ANISOTROPIC, EXT_texture_filter_anisotropic, 3, GPU_NO_ANISOTROPY),
+    NEEDS(GLX_BPTC, EXT_texture_compression_bptc, 3, GPU_NO_BPTC),
+    NEEDS(GLX_RGTC, EXT_texture_compression_rgtc, 3, GPU_NO_RGTC),
     ROW(GLX_UINT_INDEX, OES_element_index_uint, 1),
     ROW(GLX_DERIVATIVES, OES_standard_derivatives, 1),
     ROW(GLX_TEXTURE_FLOAT, OES_texture_float, 1),
-    ROW(GLX_FLOAT_LINEAR, OES_texture_float_linear, 3),
+    NEEDS(GLX_FLOAT_LINEAR, OES_texture_float_linear, 3, GPU_NO_FLOAT_LINEAR),
     ROW(GLX_TEXTURE_HALF, OES_texture_half_float, 1),
     ROW(GLX_HALF_LINEAR, OES_texture_half_float_linear, 1),
     ROW(GLX_VERTEX_ARRAY, OES_vertex_array_object, 1),
-    ROW(GLX_COLOR_FLOAT_1, WEBGL_color_buffer_float, 1),
-    ROW(GLX_S3TC, WEBGL_compressed_texture_s3tc, 3),
-    ROW(GLX_S3TC_SRGB, WEBGL_compressed_texture_s3tc_srgb, 3),
+    NEEDS(GLX_COLOR_FLOAT_1, WEBGL_color_buffer_float, 1, GPU_NO_FLOAT_TARGETS),
+    NEEDS(GLX_S3TC, WEBGL_compressed_texture_s3tc, 3, GPU_NO_S3TC),
+    NEEDS(GLX_S3TC_SRGB, WEBGL_compressed_texture_s3tc_srgb, 3, GPU_NO_S3TC_SRGB),
     ROW(GLX_RENDERER, WEBGL_debug_renderer_info, 3),
     ROW(GLX_DEPTH_TEXTURE, WEBGL_depth_texture, 1),
     ROW(GLX_DRAW_BUFFERS, WEBGL_draw_buffers, 1),
@@ -107,16 +109,25 @@ static void bring(GL* gl, int ext) {
 }
 
 /**
+ * Tell whether a context has an extension to give: its version has it and the chip can do it.
+ * @param gl (const GL*)
+ * @param x (const ExtensionInfo*)
+ * @return (bool)
+ */
+static bool offered(const GL* gl, const ExtensionInfo* x) {
+    return x->name && x->versions & (gl->webgl2 ? 2 : 1) && !(x->lacks & gpu_lacks(gl->share->gpu));
+}
+
+/**
  * Return the object of an extension, or null.
  * @param gl (GL*)
  * @param name (Str)
  * @return (JSValue)
  */
 JSValue gl_extension(GL* gl, Str name) {
-    const u8 version = gl->webgl2 ? 2 : 1;
     for (int i = 0; i < GLX_COUNT; i++) {
         const ExtensionInfo* x = &extensions[i];
-        if (!x->name || !(x->versions & version) || !str_ieq(name, str_c(x->name)))
+        if (!offered(gl, x) || !str_ieq(name, str_c(x->name)))
             continue;
         if (gl->has[i])
             return gl->ext[i];
@@ -148,7 +159,7 @@ JSValue gl_extension_names(GL* gl) {
     JSValue all[GLX_COUNT];
     u32 n = 0;
     for (int i = 0; i < GLX_COUNT; i++)
-        if (extensions[i].name && extensions[i].versions & (gl->webgl2 ? 2 : 1))
+        if (offered(gl, &extensions[i]))
             all[n++] = web_str(gl->c.o.w, str_c(extensions[i].name));
     return js_array(gl->c.o.w->cx, all, n);
 }

@@ -855,6 +855,17 @@ static void test_pipeline(Browser* b) {
                     "gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, 64, 64);"
                     "seen.join(' ') + ' ' + gl.getError() + got"),
               S("255,0,0,255 0,0,255,255 0"));
+    CHECK_STR(ev(p, "prog(three, head3 + 'layout(location=0) out vec4 a;layout(location=1) out "
+                    "vec4 b;void main(){a=vec4(1,0,0,1);b=vec4(0,0,1,.4);}');"
+                    "const g = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, g);"
+                    "[gl.RGB8, gl.RGBA8].forEach((format, i) => { const x = texture();"
+                    "gl.texStorage2D(gl.TEXTURE_2D, 1, format, 4, 4); gl.framebufferTexture2D("
+                    "gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, x, 0) });"
+                    "gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);"
+                    "gl.viewport(0, 0, 4, 4); draw(); gl.readBuffer(gl.COLOR_ATTACHMENT1);"
+                    "const alpha = read(1, 1); gl.bindFramebuffer(gl.FRAMEBUFFER, null);"
+                    "gl.viewport(0, 0, 64, 64); alpha + ' ' + gl.getError() + got"),
+              S("0,0,255,102 0"));
     CHECK_STR(ev(p, "const many = gl.createFramebuffer(), flat = gl.createFramebuffer(), r = "
                     "gl.createRenderbuffer(), o = gl.createRenderbuffer();"
                     "gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample("

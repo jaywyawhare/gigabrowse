@@ -595,6 +595,12 @@ Chip* chip_open(void) {
 bool chip_smooth(void) { return true; }
 
 /**
+ * Tell what the chip cannot do of what WebGL offers: nothing.
+ * @return (u32)
+ */
+u32 chip_lacks(void) { return 0; }
+
+/**
  * Do a batch of commands and give them to the chip.
  * @param c (Chip*)
  * @param run (const GpuRun*)

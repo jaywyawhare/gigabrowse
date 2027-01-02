@@ -105,6 +105,19 @@ bool chip_bind_target(Chip* c) {
 }
 
 /**
+ * Write the mask of the colours of one target, or of all where the driver has only that.
+ * @param i (u32)
+ * @param m (u8)
+ * @return (void)
+ */
+static void mask_of(u32 i, u8 m) {
+    if (gl.color_maski && i < (u32)gl.most_draws)
+        gl.color_maski(i, m & 1, m >> 1 & 1, m >> 2 & 1, m >> 3 & 1);
+    else if (!gl.color_maski)
+        gl.color_mask(m & 1, m >> 1 & 1, m >> 2 & 1, m >> 3 & 1);
+}
+
+/**
  * Choose which colours of the target are written.
  * @param c (Chip*)
  * @param write (const u8*) a mask for each
@@ -120,7 +133,10 @@ static void draw_into(Chip* c, const u8* write) {
             mask = write[i];
     }
     gl.draw_buffers(GPU_TARGETS, bufs);
-    gl.color_mask(mask & 1, mask >> 1 & 1, mask >> 2 & 1, mask >> 3 & 1);
+    if (!gl.color_maski)
+        mask_of(0, mask);
+    for (u32 i = 0; gl.color_maski && i < GPU_TARGETS; i++)
+        mask_of(i, write[i]);
 }
 
 /**

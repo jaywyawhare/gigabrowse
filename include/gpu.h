@@ -27,6 +27,21 @@ void gpu_patient(Gpu* g);
 bool gpu_lost(const Gpu* g);
 bool gpu_slow(const Gpu* g);
 bool gpu_smooth(const Gpu* g);
+
+enum {
+    GPU_NO_FLOAT_TARGETS = 1,
+    GPU_NO_HALF_TARGETS  = 2,
+    GPU_NO_FLOAT_BLEND   = 4,
+    GPU_NO_FLOAT_LINEAR  = 8,
+    GPU_NO_ANISOTROPY    = 16,
+    GPU_NO_S3TC          = 32,
+    GPU_NO_S3TC_SRGB     = 64,
+    GPU_NO_RGTC          = 128,
+    GPU_NO_BPTC          = 256,
+    GPU_NO_ALL           = 511
+};
+
+u32 gpu_lacks(const Gpu* g);
 u32 gpu_new_id(Gpu* g);
 void gpu_drop_id(Gpu* g, u32 id);
 void gpu_put(Gpu* g, u32 op, void* fixed, size_t n, const void* data, size_t ndata);

@@ -1,4 +1,5 @@
 #include "gl.h"
+#include "budget.h"
 #include <dlfcn.h>
 #include <stdio.h>
 
@@ -6,6 +7,7 @@ Gl gl;
 
 static Chip* g_chip;
 static bool g_rough;
+static u32 g_lacks;
 
 /**
  * Load one name from a library; false when it is missing.
@@ -91,6 +93,19 @@ static bool load_uniforms(void* gles) {
             ok &= load_one(gles, &gl.uniform_matrix[cols - 2][rows - 2], name);
         }
     return ok;
+}
+
+/**
+ * Load the calls that mark work and wait for a mark.
+ * @param gles (void*)
+ * @return (bool)
+ */
+static bool load_marks(void* gles) {
+    static const Name calls[] = {{&gl.flush, "glFlush"},
+                                 {&gl.fence_sync, "glFenceSync"},
+                                 {&gl.client_wait_sync, "glClientWaitSync"},
+                                 {&gl.delete_sync, "glDeleteSync"}};
+    return load_all(gles, calls, ARRAY_LEN(calls));
 }
 
 /**
@@ -213,8 +228,49 @@ static bool load_gl(void) {
         return false;
     load_either(egl, &gl.get_platform_display, "eglGetPlatformDisplayEXT", "eglGetPlatformDisplay");
     load_either(gles, &gl.copy_image, "glCopyImageSubData", "glCopyImageSubDataEXT");
+    load_either(gles, &gl.color_maski, "glColorMaski", "glColorMaskiEXT");
     return load_all(egl, egl_calls, ARRAY_LEN(egl_calls)) &&
-           load_all(gles, calls, ARRAY_LEN(calls)) && load_uniforms(gles);
+           load_all(gles, calls, ARRAY_LEN(calls)) && load_uniforms(gles) && load_marks(gles);
+}
+
+/**
+ * Tell whether a list of names that spaces keep apart has one.
+ * @param list (const char*)
+ * @param name (const char*)
+ * @return (bool)
+ */
+static bool listed(const char* list, const char* name) {
+    const size_t n = strlen(name);
+    for (const char* at = list; (at = strstr(at, name)) != NULL; at += n)
+        if ((at == list || at[-1] == ' ') && (!at[n] || at[n] == ' '))
+            return true;
+    return false;
+}
+
+/**
+ * Return what a chip with these extensions cannot do of what WebGL offers.
+ * @param extensions (const char*) of OpenGL ES
+ * @return (u32) GPU_NO_ flags
+ */
+u32 gl_lacks(const char* extensions) {
+    static const struct {
+        const char* name;
+        u32 gives;
+    } all[] = {{"GL_EXT_color_buffer_float", GPU_NO_FLOAT_TARGETS | GPU_NO_HALF_TARGETS},
+               {"GL_EXT_color_buffer_half_float", GPU_NO_HALF_TARGETS},
+               {"GL_EXT_float_blend", GPU_NO_FLOAT_BLEND},
+               {"GL_OES_texture_float_linear", GPU_NO_FLOAT_LINEAR},
+               {"GL_EXT_texture_filter_anisotropic", GPU_NO_ANISOTROPY},
+               {"GL_EXT_texture_compression_s3tc", GPU_NO_S3TC},
+               {"GL_EXT_texture_compression_s3tc_srgb", GPU_NO_S3TC_SRGB},
+               {"GL_EXT_texture_compression_rgtc", GPU_NO_RGTC},
+               {"GL_EXT_texture_compression_bptc", GPU_NO_BPTC}};
+
+    u32 lacks = GPU_NO_ALL;
+    for (size_t i = 0; i < ARRAY_LEN(all); i++)
+        if (listed(extensions, all[i].name))
+            lacks &= ~all[i].gives;
+    return lacks;
 }
 
 /**
@@ -278,6 +334,9 @@ void gl_open_chip(const char* driver) {
     }
     g_rough = strstr(name, "softpipe") != NULL;
     gl.get_integer(GL_MAX_SAMPLES_, &gl.most_samples);
+    gl.get_integer(GL_MAX_DRAW_BUFFERS_, &gl.most_draws);
+    const char* extensions = (const char*)gl.get_string(GL_EXTENSIONS_);
+    g_lacks                = gl_lacks(extensions ? extensions : "");
     gl.gen_framebuffers(1, &g_chip->fbo);
     gl.gen_framebuffers(1, &g_chip->read_fbo);
     gl.gen_framebuffers(1, &g_chip->draw_fbo);
@@ -299,6 +358,81 @@ void gpu_before(void) { gl_open_chip("softpipe"); }
  * @return (bool)
  */
 bool chip_smooth(void) { return !g_rough && gl.most_samples > 1; }
+
+/**
+ * Tell what the chip cannot do of what WebGL offers.
+ * @return (u32)
+ */
+u32 chip_lacks(void) { return g_lacks; }
+
+/**
+ * Return the time for a budget.
+ * @param ud (void*)
+ * @return (f64) ms
+ */
+static f64 timed_now(void* ud) { return now_ms(); }
+
+typedef struct Mark {
+    Chip* chip;
+    void* sync;
+} Mark;
+
+/**
+ * Give the chip what was asked of it, with a mark behind it.
+ * @param ud (void*) Mark
+ * @return (void*) the mark
+ */
+static void* timed_commit(void* ud) {
+    Mark* m = ud;
+    m->sync = gl.fence_sync(GL_SYNC_COMMANDS_COMPLETE_, 0);
+    gl.flush();
+    return m->sync;
+}
+
+/**
+ * Wait a millisecond for the chip to reach a mark.
+ * @param ud (void*)
+ * @param piece (void*) the mark
+ * @return (GpuPiece)
+ */
+static GpuPiece timed_look(void* ud, void* piece) {
+    const GlEnum is = gl.client_wait_sync(piece, GL_SYNC_FLUSH_, 1000000);
+    if (is == GL_TIMEOUT_EXPIRED_)
+        return GPU_PIECE_RUNS;
+    return is == GL_WAIT_FAILED_ ? GPU_PIECE_FAILED : GPU_PIECE_DONE;
+}
+
+/**
+ * Tell the browser that this process still works; looking has already waited.
+ * @param ud (void*) Mark
+ * @return (void)
+ */
+static void timed_nap(void* ud) { chip_alive(((Mark*)ud)->chip); }
+
+/**
+ * Wait for what the chip was given, no longer than work may take; drawing on the processor gets
+ * longer. A chip cannot be made to stop: what is late ends the context.
+ * @param c (Chip*)
+ * @return (void)
+ */
+void chip_gl_wait(Chip* c) {
+    enum { ROUGH_TIMES = 7 };
+
+    if (!c->unwaited || c->lost)
+        return;
+    c->unwaited          = 0;
+    Mark mark            = {.chip = c};
+    const GpuTimed timed = {&mark, timed_now, timed_commit, timed_look, timed_nap};
+    GpuBudget b;
+    gpu_budget_start(&b, &timed, g_rough ? c->most_ms * ROUGH_TIMES : c->most_ms);
+    if (!gpu_budget_piece(&b)) {
+        chip_say(c, "the chip took too long");
+        c->lost = true;
+        c->slow = b.late;
+    }
+    if (mark.sync)
+        gl.delete_sync(mark.sync);
+}
 
 /**
  * Empty the object of a number before the number is taken again.
@@ -336,6 +470,13 @@ void chip_drop(Chip* c, u32 number) {
  * @return (void)
  */
 void chip_perform(Chip* c, const GpuHead* h, const u8* data, const u8* next, const u8* end) {
+    enum { MOST_UNWAITED = 16 };
+
+    const u32 op = h->op;
+    if (op == GPU_BUFFER_READ || op == GPU_TEXTURE_READ || op == GPU_QUERY_READ)
+        chip_gl_wait(c);
+    if (c->lost)
+        return;
     if (h->op == GPU_WORK)
         chip_run_commands(c, data, h->ndata, true);
     else if (h->op == GPU_QUERY)
@@ -344,6 +485,10 @@ void chip_perform(Chip* c, const GpuHead* h, const u8* data, const u8* next, con
         chip_query_read(c, (const void*)h);
     else
         chip_command(c, h, data);
+    if ((op == GPU_DRAW || op == GPU_CLEAR || op == GPU_TEXTURE_DRAW || op == GPU_RESOLVE ||
+         op == GPU_MIPMAPS || op == GPU_TEXTURE_COPY) &&
+        ++c->unwaited >= MOST_UNWAITED)
+        chip_gl_wait(c);
 }
 
 /**
@@ -380,6 +525,8 @@ void chip_batch(Chip* c, const GpuRun* run) {
     c->own.n       = 0;
     buf_put(&c->own, c->in.p, n);
     chip_run_commands(c, (const u8*)c->own.p, n, false);
-    gl.finish();
+    chip_gl_wait(c);
+    if (!c->lost)
+        gl.finish();
     c->spent = 0;
 }

@@ -14,6 +14,7 @@ struct Gpu {
     IpcShm in, out;
     Buf batch;
     bool lost, busy, slow, rough;
+    u32 lacks;
     bool patient;
     bool waits, idle;
     f64 sent;
@@ -32,7 +33,8 @@ const IpcProtocol gpu_protocol = {
         [GPU_MSG_ALIVE] = IPC_MESSAGE(GpuAlive, IPC_CHILD, IPC_NUM(GpuAlive, yes, 1)),
         [GPU_MSG_DONE] =
             IPC_MESSAGE(GpuDone, IPC_CHILD, IPC_NUM(GpuDone, lost, 1), IPC_NUM(GpuDone, slow, 1),
-                        IPC_NUM(GpuDone, rough, 1), IPC_STR(GpuDone, say, GPU_SAY_MAX))},
+                        IPC_NUM(GpuDone, rough, 1), IPC_NUM(GpuDone, lacks, GPU_NO_ALL),
+                        IPC_STR(GpuDone, say, GPU_SAY_MAX))},
     GPU_MSG_COUNT};
 
 static Gpu* (*g_open)(bool webgpu);
@@ -164,6 +166,13 @@ bool gpu_slow(const Gpu* g) { return g->slow; }
 bool gpu_smooth(const Gpu* g) { return !g->rough; }
 
 /**
+ * Tell what the chip cannot do, as its last answer said.
+ * @param g (const Gpu*)
+ * @return (u32) GPU_NO_ flags
+ */
+u32 gpu_lacks(const Gpu* g) { return g->lacks; }
+
+/**
  * Return the memory of the child.
  * @param g (const Gpu*)
  * @return (u64)
@@ -235,6 +244,7 @@ static void settle(Gpu* g, int ms) {
         LOGE("gpu", STR_FMT, STR_ARG(d->say));
     g->slow  = d->slow;
     g->rough = d->rough;
+    g->lacks = d->lacks;
     if (d->lost)
         lose(g, "the chip gave up");
 }

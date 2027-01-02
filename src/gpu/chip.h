@@ -26,6 +26,7 @@ const Thing* chip_read_from(Chip* c, const GpuRegion* g);
 void chip_mipmaps(Chip* c, const GpuFree* g);
 Chip* chip_open(void);
 bool chip_smooth(void);
+u32 chip_lacks(void);
 void chip_drop(Chip* c, u32 number);
 void chip_perform(Chip* c, const GpuHead* h, const u8* data, const u8* next, const u8* end);
 bool chip_take_room(Chip* c, const GpuRoom* m);

@@ -5,6 +5,8 @@
 
 #define GPU_ROOM_MAX (2ull << 30)
 
+enum { GPU_IDS_MAX = 1 << 20 };
+
 enum { DRAW_WORK_MAX = 1 << 27, SUBMIT_WORK_MAX = 1 << 29 };
 
 enum { GPU_SAY_MAX = 8192, GPU_START_MS = SANDBOX_START_MS + 5000, GPU_ANSWER_MS = 20000 };
@@ -34,6 +36,7 @@ typedef struct GpuAlive {
 
 typedef struct GpuDone {
     bool lost, slow, rough;
+    u32 lacks;
     Str say;
 } GpuDone;
 

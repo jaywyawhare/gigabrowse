@@ -90,6 +90,12 @@ enum {
     GL_RGB10_A2_                  = 0x8059,
     GL_MAX_SAMPLES_               = 0x8D57,
     GL_RENDERER_                  = 0x1F01,
+    GL_EXTENSIONS_                = 0x1F03,
+    GL_MAX_DRAW_BUFFERS_          = 0x8824,
+    GL_SYNC_COMMANDS_COMPLETE_    = 0x9117,
+    GL_SYNC_FLUSH_                = 0x0001,
+    GL_TIMEOUT_EXPIRED_           = 0x911B,
+    GL_WAIT_FAILED_               = 0x911D,
     GL_RGBA8_                     = 0x8058,
     GL_TEXTURE_3D_                = 0x806F,
     GL_TEXTURE_WRAP_R_            = 0x8072,
@@ -245,6 +251,7 @@ typedef struct Chip {
     GlUint fbo, read_fbo, draw_fbo, indices;
     GlUint samplers[2 * GLSL_SAMPLERS];
     u64 most_draw, most_submit, spent;
+    u32 unwaited;
 } Chip;
 
 #include "chip.h"
@@ -363,6 +370,11 @@ typedef struct Gl {
     void (*end_query)(GlEnum);
     void (*query_uiv)(GlUint, GlEnum, GlUint*);
     void (*finish)(void);
+    void (*flush)(void);
+    void* (*fence_sync)(GlEnum, GlBit);
+    GlEnum (*client_wait_sync)(void*, GlBit, u64);
+    void (*delete_sync)(void*);
+    void (*color_maski)(GlUint, GlBool, GlBool, GlBool, GlBool);
     void (*get_integer)(GlEnum, GlInt*);
     const u8* (*get_string)(GlEnum);
     GlEnum (*get_error)(void);
@@ -373,10 +385,12 @@ typedef struct Gl {
     void (*blend_func_separate)(GlEnum, GlEnum, GlEnum, GlEnum);
     void (*blend_equation_separate)(GlEnum, GlEnum);
     void (*blend_color)(GlFloat, GlFloat, GlFloat, GlFloat);
-    GlInt most_samples;
+    GlInt most_samples, most_draws;
 } Gl;
 
 extern Gl gl;
 
 void gl_open_chip(const char* driver);
+u32 gl_lacks(const char* extensions);
+void chip_gl_wait(Chip* c);
 #endif

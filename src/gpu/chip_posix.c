@@ -32,14 +32,14 @@ Thing* chip_thing(Chip* c, u32 number, ThingKind kind) {
 }
 
 /**
- * Make room for an object; what had the number goes.
+ * Make room for an object, or for none: what had the number goes, and an unused one stays unused.
  * @param c (Chip*)
  * @param number (u32)
  * @param kind (ThingKind)
  * @return (Thing*)
  */
 Thing* chip_new_thing(Chip* c, u32 number, ThingKind kind) {
-    if (!number || number > 1 << 24)
+    if (!number || number >= GPU_IDS_MAX || (kind == THING_NONE && number >= c->things.n))
         return NULL;
     while (c->things.n <= number)
         vec_push(&c->things, (Thing){0});
@@ -273,8 +273,11 @@ static void batch(void* ud, const GpuRun* run, GpuDone* done) {
     Chip* c = ud;
     c->told = now_ms();
     chip_batch(c, run);
-    *done = (GpuDone){
-        .lost = c->lost, .slow = c->slow, .rough = !chip_smooth(), .say = buf_str(&c->say)};
+    *done = (GpuDone){.lost  = c->lost,
+                      .slow  = c->slow,
+                      .rough = !chip_smooth(),
+                      .lacks = chip_lacks(),
+                      .say   = buf_str(&c->say)};
 }
 
 /**
