@@ -350,6 +350,7 @@ static void test_inlined_stays(void) {
     JSRuntime* rt = js_runtime_new();
     JSContext* cx = js_context_new(rt);
     jit_window    = 0;
+    jit_threshold = JIT_THRESHOLD;
 
     Str s = S("var kept=kept||[];kept.push((()=>{const f=new Function('g','o','let t=0;"
               "for(let i=0;i<9;i++)t+=g(o,i&3);return t');(()=>{const g=new Function('o','i',"
