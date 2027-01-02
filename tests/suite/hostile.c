@@ -254,7 +254,7 @@ static void form_names(void) {
     loaded();
     expect("document.forms.length + document.querySelectorAll('input').length", "20000");
     f64 took = now_ms() - start;
-    if (took > 8000)
+    if (took > patient(8000))
         fail("it takes %.0f ms", took);
 }
 

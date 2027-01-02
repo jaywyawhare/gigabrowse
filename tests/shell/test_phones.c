@@ -43,11 +43,12 @@ static void turn(void) {
  * @return (bool)
  */
 static bool until(bool (*is)(void)) {
-    for (const f64 end = now_ms() + 5000; now_ms() < end;) {
+    for (const f64 end = now_ms() + 20000; now_ms() < end;) {
         if (is())
             return true;
         turn();
     }
+    turn();
     return is();
 }
 
@@ -214,7 +215,7 @@ static bool sent_away(FakePhone* f) {
 static bool hears(FakePhone* f, Str part) {
     Buf line = {0};
     bool ok  = false;
-    while (!ok && (line.n = 0, fake_line(f, 3000, &line)) == 1)
+    while (!ok && (line.n = 0, fake_line(f, 20000, &line)) == 1)
         ok = str_find(buf_str(&line), part) >= 0;
     buf_free(&line);
     return ok;

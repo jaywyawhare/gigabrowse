@@ -38,7 +38,9 @@ static inline bool until(End e[2], bool (*now)(End* e), int ms) {
             return true;
         usleep(2000);
     }
-    return !now;
+    pump(&e[0]);
+    pump(&e[1]);
+    return !now || now(e);
 }
 
 /**

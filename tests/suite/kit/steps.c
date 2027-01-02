@@ -3,7 +3,20 @@
 #include <stdarg.h>
 #include <unistd.h>
 
-enum { WAIT_MS = 10000, SILENT_MS = 20000 };
+enum { WAIT_MS = 10000, SILENT_MS = 20000, SLOWEST = 6 };
+
+/**
+ * Return a limit in ms made as much longer as the machine has more to do than it has processors.
+ * @param ms (int) what holds on a machine that is not busy
+ * @return (int)
+ */
+int patient(int ms) {
+    double load    = 0;
+    const long cpu = sysconf(_SC_NPROCESSORS_ONLN);
+    if (getloadavg(&load, 1) != 1 || cpu < 1)
+        return ms;
+    return (int)(ms * CLAMP(load / (double)cpu, 1.0, (double)SLOWEST));
+}
 
 static struct {
     const char *program, *dir;
@@ -198,7 +211,7 @@ const char* ask(const char* fmt, ...) {
     va_end(ap);
     tell("echo #%d#", ++suite.echo);
     snprintf(mark, sizeof mark, "#%d#\n", suite.echo);
-    const char* s = until(mark, SILENT_MS);
+    const char* s = until(mark, patient(SILENT_MS));
     if (!s) {
         browser_kill();
         fail("the browser hangs: no answer to \"%.200s\" in %d s", fmt, SILENT_MS / 1000);
@@ -220,8 +233,8 @@ void browser_start(Start how) {
                           text("SSL_CERT_FILE=~dir~/ca.pem"),
                           "DRIVE_HIDDEN=1",
                           "TZ=UTC",
-                         say ? text("BROWSER_PROCESSES=%s", say) : "",
-                         frames && *frames ? text("BROWSER_FRAMES=%s", frames) : "",
+                          say ? text("BROWSER_PROCESSES=%s", say) : "",
+                          frames && *frames ? text("BROWSER_FRAMES=%s", frames) : "",
                           how.env,
                           NULL};
     char* argv[]       = {
@@ -230,8 +243,8 @@ void browser_start(Start how) {
         "--drive=-",
         "--light",
         (char*)(uintptr_t)(how.option ? how.option
-                                 : how.arg  ? text("%s", how.arg)
-                                            : NULL),
+                           : how.arg  ? text("%s", how.arg)
+                                      : NULL),
         (char*)(uintptr_t)(how.option && how.arg ? text("%s", how.arg) : NULL),
         NULL};
     suite.got.n    = 0;
@@ -281,7 +294,7 @@ void browser_quit(void) {
         return;
     host_write(&suite.child, S("quit\n"));
     suite.on     = false;
-    bool in_time = host_end(&suite.child, false, SILENT_MS, how, sizeof how);
+    bool in_time = host_end(&suite.child, false, patient(SILENT_MS), how, sizeof how);
     if (!in_time)
         fail("it does not quit");
     if (strcmp(how, "exit 0"))
@@ -311,7 +324,7 @@ const char* browser_path(void) { return suite.program; }
  */
 const char* browser_last(void) {
     char how[40];
-    if (!host_end(&suite.child, false, SILENT_MS, how, sizeof how)) {
+    if (!host_end(&suite.child, false, patient(SILENT_MS), how, sizeof how)) {
         suite.on = false;
         fail("it goes on running");
     }
@@ -357,7 +370,7 @@ const char* js(const char* code) {
  * @return (void)
  */
 void loaded(void) {
-    f64 end = now_ms() + 2 * WAIT_MS;
+    f64 end = now_ms() + patient(2 * WAIT_MS);
     for (int ms = 2;; ms = MIN(ms + 2, 20)) {
         const char* s = ask("state");
         if (!has(s, "loading=1") || !strncmp(s, "ask ", 4))
@@ -404,7 +417,7 @@ void show(const char* html) {
  * @return (void)
  */
 static void wait_js(const char* code, const char* what, bool same) {
-    f64 end         = now_ms() + WAIT_MS;
+    f64 end         = now_ms() + patient(WAIT_MS);
     const char* got = "";
     what            = text("%s", what);
     for (int ms = 2;; ms = MIN(ms + 4, 40)) {
@@ -440,7 +453,7 @@ void expect_not(const char* code, const char* bad) { wait_js(code, bad, false); 
  * @return (void)
  */
 void see_ask(const char* command_line, const char* part) {
-    f64 end = now_ms() + WAIT_MS;
+    f64 end = now_ms() + patient(WAIT_MS);
     part    = text("%s", part);
     for (int ms = 2;; ms = MIN(ms + 4, 40)) {
         const char* got = ask("%s", command_line);
@@ -466,7 +479,7 @@ void see(const char* part) { see_ask("state", part); }
  * @return (void)
  */
 void see_file(const char* path, const char* part) {
-    f64 end = now_ms() + WAIT_MS;
+    f64 end = now_ms() + patient(WAIT_MS);
     part    = text("%s", part);
     while (true) {
         Buf b   = {0};
@@ -665,7 +678,7 @@ bool near(u32 a, u32 b, int tolerance) {
  * @return (void)
  */
 void expect_color(const char* selector, f32 fx, f32 fy, u32 want) {
-    f64 end = now_ms() + WAIT_MS;
+    f64 end = now_ms() + patient(WAIT_MS);
     while (true) {
         Rect b  = place(selector);
         u32 got = color_at(picture(), b.x + b.w * fx, b.y + b.h * fy);

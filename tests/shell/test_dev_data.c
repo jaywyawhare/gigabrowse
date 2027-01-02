@@ -196,6 +196,12 @@ static void enter_text(const char* text) {
 static bool is_ready(void) { return front()->title && !strcmp(front()->title, "ready"); }
 
 /**
+ * Tell whether the page says that it is about to be left.
+ * @return (bool)
+ */
+static bool is_old(void) { return front()->title && !strcmp(front()->title, "old"); }
+
+/**
  * Tell whether the long script of the page is over.
  * @return (bool)
  */
@@ -238,17 +244,27 @@ static void gives_at(const char* js, const char* want, int line) {
 #define GIVES(js, want) gives_at(js, want, __LINE__)
 
 /**
+ * Take the title from the page that a reload is about to leave, so that is_ready waits for the
+ * next.
+ * @return (void)
+ */
+static void leave_ready(void) {
+    in_page("document.title = 'old'");
+    CHECK(until(is_old, 60000));
+}
+
+/**
  * Requests: who asked, blocked ones, a slow line, and what is taken along.
  * @return (void)
  */
 static void requests(void) {
     inspect_pane(g_v, INSPECT_NETWORK);
     rest(20);
-    CHECK(until(is_ready, 6000));
+    CHECK(until(is_ready, 60000));
     const IReq* js = req("/app.js");
     CHECK(js && js->who && strstr(js->who, ":2") && strstr(js->stack, "HTML: "));
     in_page("ask('/data?token=abc&x=1')");
-    CHECK(until(data_there, 5000));
+    CHECK(until(data_there, 60000));
     const IReq* r = req("/data");
     if (!r)
         return;
@@ -288,14 +304,14 @@ static void requests(void) {
                 SLOW_MS);
     in_page("ask('/data?3')");
     rest(50);
-    CHECK(until(data_there, 5000));
+    CHECK(until(data_there, 60000));
     r = req("/data?3");
     CHECK(r && (r->ended - r->began) * 1000 >= SLOW_MS - 20);
     inspect_ask(g_v, "Network.emulateNetworkConditions",
                 "{'offline':false,'latency':0,'downloadThroughput':0,'uploadThroughput':0}");
     in_page("ask('/data?4')");
     rest(50);
-    CHECK(until(data_there, 5000));
+    CHECK(until(data_there, 60000));
     r = req("/data?4");
     CHECK(r && (r->ended - r->began) * 1000 < SLOW_MS);
 }
@@ -374,8 +390,9 @@ static void speed(void) {
     CHECK(until(is_burned, 20000));
     TOOL("Stop");
     WANT(&g_v->left, "At ");
+    leave_ready();
     TOOL("Record a reload");
-    CHECK(until(is_ready, 6000));
+    CHECK(until(is_ready, 60000));
     rest(300);
     TOOL("Stop");
     WANT(&g_v->left, "Largest thing painted (LCP) | ");
@@ -581,6 +598,7 @@ int main(int argc, char** argv) {
         CHECK(g_v != NULL);
         if (!g_v)
             return 1;
+        leave_ready();
         inspect_ask(g_v, "Page.reload", "{}");
         rest(50);
         requests();

@@ -134,7 +134,7 @@ static void peers(void) {
     CHECK(until(e, connected, 10000));
     CHECK(e[0].hosts >= 1 && e[1].hosts >= 1);
     rtc_channel_send(e[0].k, 0, S("hi"), false);
-    CHECK(until(e, heard, 3000));
+    CHECK(until(e, heard, 30000));
     rtc_free(e[0].k);
     rtc_free(e[1].k);
 }

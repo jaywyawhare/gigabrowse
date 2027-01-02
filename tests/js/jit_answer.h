@@ -35,7 +35,7 @@ static bool run_asked(void* ud) {
         js_poll_soon(r->rt);
     if (r->collect && r->asked % r->collect == 0 && r->asked / r->collect < 200)
         js_gc(r->rt);
-    return (r->stop_after && r->asked >= r->stop_after) || (r->limit && now_ms() > r->deadline);
+    return (r->stop_after && r->asked >= r->stop_after) || (r->limit && cpu_ms() > r->deadline);
 }
 
 /**
@@ -53,7 +53,7 @@ static Str answer(Str src, Run run, Arena* out) {
         jit_threshold = run.threshold;
     jit_window   = 0;
     run.rt       = rt;
-    run.deadline = now_ms() + run.limit;
+    run.deadline = cpu_ms() + run.limit;
     js_set_interrupt(rt, run_asked, &run);
     js_set_memory_limit(rt, run.memory ? run.memory : 256u << 20);
     JSValue v    = js_eval(cx, src, S("t.js"), 1, 0);
@@ -61,7 +61,7 @@ static Str answer(Str src, Run run, Arena* out) {
     if (v == JS_EXCEPTION)
         v = js_take_exception(cx);
     js_run_jobs(rt);
-    stopped |= run.limit && now_ms() > run.deadline;
+    stopped |= run.limit && cpu_ms() > run.deadline;
     js_set_memory_limit(rt, 256u << 20);
     if (run.again) {
         js_set_interrupt(rt, NULL, NULL);

@@ -33,6 +33,7 @@ void tell(const char* fmt, ...) PRINTF_LIKE(1, 2);
 const char* ask(const char* fmt, ...) PRINTF_LIKE(1, 2);
 const char* js(const char* code);
 void go(const char* url);
+int patient(int ms);
 void leave(const char* url);
 void show(const char* html);
 void loaded(void);
