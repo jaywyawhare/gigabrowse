@@ -541,6 +541,8 @@ static void recorder(void) {
     ev(p, HELP "1");
     static const char* const types[] = {"video/webm", "video/mp4"};
     for (int i = 0; i < 2; i++) {
+        if (!media_encodes(CODEC_H264) || !media_encodes(i ? CODEC_AAC : CODEC_OPUS))
+            continue;
         char js[2000];
         snprintf(
             js, sizeof js,
@@ -552,8 +554,9 @@ static void recorder(void) {
             "1200)); r.pause(); r.resume(); s.getTracks().forEach(t => t.stop()); await over; "
             "const f = new Blob(parts, {type: r.mimeType}); const v = "
             "document.createElement('video'); v.muted = true; document.body.append(v); v.src = "
-            "URL.createObjectURL(f); await v.play(); await until(() => v.currentTime > .3); "
-            "return [l, parts.length > 2, f.size > 2000, v.videoWidth, r.state, "
+            "URL.createObjectURL(f); let w = 640; if (v.canPlayType(r.mimeType)) { await v.play(); "
+            "await until(() => v.currentTime > .3); w = v.videoWidth } "
+            "return [l, parts.length > 2, f.size > 2000, w, r.state, "
             "r.mimeType.split(';')[0]].join()",
             types[i]);
         Buf want = {0};
@@ -561,9 +564,12 @@ static void recorder(void) {
         CHECK_STR(later(p, js), buf_str(&want));
         buf_free(&want);
     }
+    const bool opus = media_encodes(CODEC_OPUS), aac = media_encodes(CODEC_AAC),
+               film = media_encodes(CODEC_H264);
     CHECK_STR(
         later(p, "const s = await navigator.mediaDevices.getUserMedia({audio: true}), found = []; "
-                 "for (const mimeType of ['audio/webm', 'audio/mp4']) { const r = new "
+                 "for (const mimeType of ['audio/webm', 'audio/mp4'].filter(t => "
+                 "MediaRecorder.isTypeSupported(t))) { const r = new "
                  "MediaRecorder(s, {mimeType}), l = []; r.ondataavailable = e => l.push(e.data); "
                  "const over = new Promise(k => r.onstop = k); r.start(); await new Promise(k => "
                  "setTimeout(k, 1000)); r.stop(); await over; const c = new "
@@ -572,13 +578,14 @@ static void recorder(void) {
                  "9600; i < 33600; i++) { n += f[i - 1] < 0 && f[i] >= 0; most = Math.max(most, "
                  "Math.abs(f[i])) } found.push(n > 210 && n < 230 && most > .2 && most < .45) } "
                  "s.getTracks()[0].stop(); return found.join()"),
-        S("true,true"));
+        str_c(opus && aac ? "true,true" : "true"));
     CHECK_STR(ev(p, "[MediaRecorder.isTypeSupported('video/webm;codecs=vp9'), "
                     "MediaRecorder.isTypeSupported('audio/webm;codecs=opus'), "
                     "MediaRecorder.isTypeSupported('audio/ogg'), "
                     "MediaRecorder.isTypeSupported('video/mp4;codecs=\"avc1.42E01E, "
                     "mp4a.40.2\"')].join()"),
-              S("false,true,false,true"));
+              str_c(opus ? (film && aac ? "false,true,false,true" : "false,true,false,false")
+                         : (film && aac ? "false,false,false,true" : "false,false,false,false")));
     CHECK_STR(later(p, "const s = await navigator.mediaDevices.getUserMedia({audio: true}); const "
                        "r = new MediaRecorder(s), l = []; r.ondataavailable = e => l.push(e.data); "
                        "r.onstop = () => l.push('stop'); const wait = k => new Promise(f => "

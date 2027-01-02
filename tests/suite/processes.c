@@ -586,18 +586,28 @@ static void relay_unknown(void) {
 }
 
 /**
- * A page records what it draws; the encoders are the browser's.
+ * A page records what it draws, where the system can encode; the encoders are the browser's.
  * @return (void)
  */
 static void records(void) {
     apart();
     show("<canvas id=c width=160 height=120></canvas><video id=v muted></video>");
+    if (!has(js("String(MediaRecorder.isTypeSupported('video/webm;codecs=h264'))"), "true")) {
+        expect("(() => { try { new MediaRecorder(c.captureStream(), {mimeType: "
+               "'video/webm;codecs=h264'}); return 'made' } catch (e) { return e.name } })()",
+               "NotSupportedError");
+        return;
+    }
     js("k = c.getContext('2d'); n = 0; setInterval(() => { k.fillStyle = n++ % 2 ? '#f00' : "
        "'#0a0'; k.fillRect(0, 0, 160, 120) }, 30); r = new MediaRecorder(c.captureStream(30)); "
-       "parts = []; r.ondataavailable = e => parts.push(e.data); r.onstop = () => { v.src = "
-       "URL.createObjectURL(new Blob(parts, {type: r.mimeType})); v.play() }; r.start(); "
+       "parts = []; size = 0; r.ondataavailable = e => { parts.push(e.data); size += e.data.size "
+       "}; "
+       "r.onstop = () => { v.src = URL.createObjectURL(new Blob(parts, {type: r.mimeType})); "
+       "v.play() }; r.start(); "
        "setTimeout(() => r.stop(), 700)");
-    expect("v.videoWidth + 'x' + v.videoHeight + (v.currentTime > 0)", "160x120true");
+    expect("r.state + (size > 500)", "inactivetrue");
+    if (!has(js("v.canPlayType('video/webm;codecs=h264') || 'no'"), "no"))
+        expect("v.videoWidth + 'x' + v.videoHeight + (v.currentTime > 0)", "160x120true");
     CHECK(process_of(0));
 }
 

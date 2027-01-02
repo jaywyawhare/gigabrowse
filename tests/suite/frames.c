@@ -577,6 +577,7 @@ static void saves(void) {
     page("/top", "<iframe sandbox='allow-scripts allow-downloads' src='~b~/file'></iframe>");
     go("~a~/top?2");
     see("dl=1");
+    see_file("home/Downloads/got.bin", "bytes");
 }
 
 /**
