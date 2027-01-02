@@ -144,6 +144,7 @@ void objstms_free(PdfFile* d);
 
 bool crypt_open(PdfFile* d);
 bool crypt_try(PdfFile* d, Str password);
+bool crypt_seal(const PdfFile* d, u32 num, bool stream, Str in, Buf* out);
 void crypt_string(const PdfFile* d, u32 num, u32 gen, Str in, Buf* out);
 void crypt_stream(PdfFile* d, const StreamObj* s, Str in, Buf* out);
 bool crypt_ready(const PdfFile* d);

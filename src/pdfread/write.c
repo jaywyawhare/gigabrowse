@@ -292,9 +292,13 @@ Obj field_look(PdfFile* d, Obj widget, u32 num) {
  * @param out (Buf*)
  * @param o (Obj)
  * @param depth (int)
- * @return (void)
+ * @param lock (const PdfFile*) whose encryption the strings get, or NULL
+ * @param num (u32) of the object that it is written in
+ * @return (bool) false when a string could not be encrypted
  */
-static void put_obj(Buf* out, Obj o, int depth) {
+static bool put_obj(Buf* out, Obj o, int depth, const PdfFile* lock, u32 num) {
+    bool ok    = true;
+    Buf sealed = {0};
     if (depth > 2 * MAX_NEST)
         o = (Obj){0};
     switch (o.kind) {
@@ -310,12 +314,18 @@ static void put_obj(Buf* out, Obj o, int depth) {
     case PO_REF:
         buf_printf(out, "%u %u R", o.n, o.gen);
         break;
-    case PO_STRING:
+    case PO_STRING: {
+        Str s = str_n(o.s, o.n);
+        if (lock) {
+            ok = crypt_seal(lock, num, false, s, &sealed);
+            s  = buf_str(&sealed);
+        }
         buf_putc(out, '<');
-        for (u32 i = 0; i < o.n; i++)
-            buf_printf(out, "%02x", (u8)o.s[i]);
+        for (size_t i = 0; i < s.n; i++)
+            buf_printf(out, "%02x", (u8)s.p[i]);
         buf_putc(out, '>');
         break;
+    }
     case PO_NAME:
         buf_putc(out, '/');
         for (u32 i = 0; i < o.n; i++)
@@ -327,7 +337,7 @@ static void put_obj(Buf* out, Obj o, int depth) {
     case PO_ARRAY:
         buf_putc(out, '[');
         for (u32 i = 0; i < o.n; i++) {
-            put_obj(out, o.v[i], depth + 1);
+            ok &= put_obj(out, o.v[i], depth + 1, lock, num);
             buf_putc(out, ' ');
         }
         buf_putc(out, ']');
@@ -335,15 +345,17 @@ static void put_obj(Buf* out, Obj o, int depth) {
     case PO_DICT:
         buf_puts(out, S("<<"));
         for (u32 i = 0; i < o.n; i++) {
-            put_obj(out, o.v[2 * i], depth + 1);
+            ok &= put_obj(out, o.v[2 * i], depth + 1, lock, num);
             buf_putc(out, ' ');
-            put_obj(out, o.v[2 * i + 1], depth + 1);
+            ok &= put_obj(out, o.v[2 * i + 1], depth + 1, lock, num);
         }
         buf_puts(out, S(">>"));
         break;
     default:
         buf_puts(out, S("null"));
     }
+    buf_free(&sealed);
+    return ok;
 }
 
 /**
@@ -377,6 +389,7 @@ typedef struct Writer {
     Buf* out;
     VEC(Added) added;
     u32 next;
+    bool failed;
 } Writer;
 
 /**
@@ -389,13 +402,23 @@ typedef struct Writer {
 static void put_object(Writer* w, u32 num, Obj o) {
     vec_push(&w->added, (Added){num, w->out->n});
     buf_printf(w->out, "%u 0 obj\n", num);
+    const PdfFile* lock = w->d->crypt ? w->d : NULL;
     if (o.kind == PO_STREAM) {
-        put_obj(w->out, *o.st->dict, 0);
+        Str raw    = o.st->raw;
+        Buf sealed = {0};
+        Obj dict   = *o.st->dict;
+        if (lock) {
+            w->failed |= !crypt_seal(lock, num, true, raw, &sealed);
+            raw  = buf_str(&sealed);
+            dict = with(w->d, dict, "Length", (Obj){.kind = PO_INT, .i = (i64)raw.n});
+        }
+        w->failed |= !put_obj(w->out, dict, 0, lock, num);
         buf_puts(w->out, S("\nstream\n"));
-        buf_puts(w->out, o.st->raw);
+        buf_puts(w->out, raw);
         buf_puts(w->out, S("\nendstream"));
+        buf_free(&sealed);
     } else
-        put_obj(w->out, o, 0);
+        w->failed |= !put_obj(w->out, o, 0, lock, num);
     buf_puts(w->out, S("\nendobj\n"));
 }
 
@@ -480,13 +503,13 @@ static void put_table(Writer* w) {
         put_be(&t, place[n] ? 0 : how ? e.gen : n ? 0 : 65535, 4);
     }
     buf_printf(w->out, "%u 0 obj\n<</Type/XRef/Size %u/W[1 6 4]/Length %zu", self, n, t.n);
-    static const char* const keys[] = {"Root", "Info", "ID"};
+    static const char* const keys[] = {"Root", "Info", "ID", "Encrypt"};
     for (size_t i = 0; i < ARRAY_LEN(keys); i++) {
         Obj o = obj_raw(d->trailer, keys[i]);
         if (o.kind == PO_NULL)
             continue;
         buf_printf(w->out, "/%s ", keys[i]);
-        put_obj(w->out, o, 0);
+        put_obj(w->out, o, 0, NULL, 0);
     }
     buf_puts(w->out, S(">>\nstream\n"));
     buf_puts(w->out, buf_str(&t));
@@ -505,7 +528,7 @@ bool pdf_save(PdfFile* d, Buf* out) {
     if (d->away)
         return d->away->save(d->there, out);
     buf_puts(out, pdf_bytes(d));
-    if (d->crypt || !d->fields.n)
+    if (!d->fields.n)
         return false;
     u32 top = d->nx;
     while (top > 1 && !d->x[top - 1].type)
@@ -515,5 +538,9 @@ bool pdf_save(PdfFile* d, Buf* out) {
     put_fields(&w);
     put_table(&w);
     vec_free(&w.added);
-    return true;
+    if (w.failed) {
+        out->n = 0;
+        buf_puts(out, pdf_bytes(d));
+    }
+    return !w.failed;
 }

@@ -46,7 +46,8 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 
 - A split view holds four pages. Undo goes back up to 20 steps with chosen tabs, only while its message is there: 5 seconds, longer with VoiceOver or full keyboard access, and any other message ends it.
 - Folders are for pinned tabs; folders of other browsers are not imported. A window holds up to 10,000.
-- PDF: no scripts or signing, no saving of filled fields in files with a password; printed pages are pictures.
+- PDF: 
+no scripts or signing, printed pages are pictures.
 - A download from a POST form resumes only until the browser ends, after a question, when the server says `Accept-Ranges: bytes`, was not redirected, and the form is at most 8 MB.
 - A download speed limit covers saved files, not pages; with it, files are not split into parts, and the first moments can come at full speed. Downloads that a page's own request is already bringing do not wait in the queue.
 - Passwords: HOTP counts one up each time a code is filled in or copied, so a code that the site never got has still used up its count; download logins take Basic and Digest; a sign-in that a script sends without a form is offered to be saved only when the request (fetch, XMLHttpRequest, beacon or WebSocket) carries the typed password as it is, form-encoded or in JSON, and has at least 4 characters, not when the page hashes or encrypts it first. Other browsers' password stores are not read.

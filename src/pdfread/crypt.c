@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <openssl/evp.h>
+#include <openssl/rand.h>
 
 typedef enum { METHOD_NONE, METHOD_RC4, METHOD_AES128, METHOD_AES256 } Method;
 
@@ -357,6 +358,69 @@ bool crypt_open(PdfFile* d) {
 bool crypt_ready(const PdfFile* d) { return d->crypt && d->crypt->ready; }
 
 /**
+ * Derive the key that the strings and streams of one object are encrypted with.
+ * @param c (const Crypt*)
+ * @param m (Method)
+ * @param nkey (int) of the file key
+ * @param num (u32)
+ * @param gen (u32)
+ * @param key (u8*) 32 bytes
+ * @return (int) its length
+ */
+static int object_key(const Crypt* c, Method m, int nkey, u32 num, u32 gen, u8* key) {
+    if (m == METHOD_AES256) {
+        memcpy(key, c->key, 32);
+        return 32;
+    }
+    u8 more[9] = {(u8)num, (u8)(num >> 8), (u8)(num >> 16), (u8)gen, (u8)(gen >> 8), 's', 'A', 'l',
+                  'T'},
+       h[16];
+    Str parts[] = {bytes(c->key, (size_t)nkey), bytes(more, m == METHOD_AES128 ? 9 : 5)};
+    digest(EVP_md5(), parts, 2, h);
+    memcpy(key, h, 16);
+    return MIN(nkey + 5, 16);
+}
+
+/**
+ * Append a string or stream of a new object of generation 0, encrypted as the file is.
+ * @param d (const PdfFile*) unlocked
+ * @param num (u32)
+ * @param stream (bool)
+ * @param in (Str)
+ * @param out (Buf*)
+ * @return (bool) false when there are no random numbers
+ */
+bool crypt_seal(const PdfFile* d, u32 num, bool stream, Str in, Buf* out) {
+    const Crypt* c = d->crypt;
+    Method m       = stream ? c->streams : c->strings;
+    if (m == METHOD_NONE) {
+        buf_puts(out, in);
+        return true;
+    }
+    u8 key[32], iv[16];
+    int nkey = object_key(c, m, c->nkey, num, 0, key);
+    if (m == METHOD_RC4) {
+        size_t at = out->n;
+        buf_puts(out, in);
+        rc4(key, nkey, (u8*)out->p + at, in.n);
+        return true;
+    }
+    if (RAND_bytes(iv, sizeof iv) != 1)
+        return false;
+    Buf full = {0};
+    buf_puts(&full, in);
+    int fill = 16 - (int)(in.n & 15);
+    for (int i = 0; i < fill; i++)
+        buf_putc(&full, (char)fill);
+    buf_put(out, iv, 16);
+    buf_reserve(out, full.n);
+    aes(key, nkey, iv, (const u8*)full.p, full.n, (u8*)out->p + out->n, true);
+    out->n += full.n;
+    buf_free(&full);
+    return true;
+}
+
+/**
  * Decrypt with the key of one object.
  * @param c (const Crypt*)
  * @param m (Method)
@@ -373,17 +437,7 @@ static void decrypt(const Crypt* c, Method m, int nkey, u32 num, u32 gen, Str in
         buf_puts(out, in);
         return;
     }
-    if (m == METHOD_AES256)
-        memcpy(key, c->key, 32);
-    else {
-        u8 more[9] =
-            {(u8)num, (u8)(num >> 8), (u8)(num >> 16), (u8)gen, (u8)(gen >> 8), 's', 'A', 'l', 'T'},
-           h[16];
-        Str parts[] = {bytes(c->key, (size_t)nkey), bytes(more, m == METHOD_AES128 ? 9 : 5)};
-        digest(EVP_md5(), parts, 2, h);
-        nkey = MIN(nkey + 5, 16);
-        memcpy(key, h, 16);
-    }
+    nkey = object_key(c, m, nkey, num, gen, key);
     if (m == METHOD_RC4) {
         size_t at = out->n;
         buf_puts(out, in);
@@ -395,7 +449,7 @@ static void decrypt(const Crypt* c, Method m, int nkey, u32 num, u32 gen, Str in
     size_t n = (in.n - 16) & ~(size_t)15;
     buf_reserve(out, n);
     u8* o = (u8*)out->p + out->n;
-    aes(key, m == METHOD_AES256 ? 32 : 16, (const u8*)in.p, (const u8*)in.p + 16, n, o, false);
+    aes(key, nkey, (const u8*)in.p, (const u8*)in.p + 16, n, o, false);
     int fill = o[n - 1];
     out->n += fill >= 1 && fill <= 16 ? n - (size_t)fill : n;
 }

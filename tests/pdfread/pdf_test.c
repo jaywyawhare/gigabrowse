@@ -630,6 +630,99 @@ static const u8 pad[] = "\x28\xBF\x4E\x5E\x4E\x75\x8A\x41\x64\x00\x4E\x56\xFF\xF
                         "\x2E\x2E\x00\xB6\xD0\x68\x3E\x80\x2F\x0C\xA9\xFE\x64\x53\x69\x7A";
 
 /**
+ * Writes a catalog anew whose form has the font that filled fields are drawn with.
+ * @param m (Maker*)
+ * @return (void)
+ */
+static void put_form(Maker* m) {
+    m->at[1] = m->b.n;
+    put_obj(m, 1, "<</Type/Catalog/Pages 2 0 R/AcroForm<</DR<</Font<</Helv 5 0 R>>>>>>>>");
+}
+
+/**
+ * Fills the one field of an unlocked file with a password, saves it and reads it back.
+ * @param d (PdfFile*)
+ * @param password (const char*)
+ * @return (void)
+ */
+static void check_saved(PdfFile* d, const char* password) {
+    PdfField f[2];
+    CHECK(pdf_fields(d, 0, f, 2) == 1);
+    pdf_set_field(d, f[0].id, S("secret words"));
+    Buf out    = {0};
+    Str before = pdf_bytes(d);
+    CHECK(pdf_save(d, &out) && out.n > before.n && !memcmp(out.p, before.p, before.n));
+    CHECK(str_find(buf_str(&out), S("secret words")) < 0);
+    CHECK(str_find(buf_str(&out), S("7365637265742077")) < 0);
+    CHECK(str_find(str_sub(buf_str(&out), before.n, out.n), S("6669656c64")) < 0);
+    PdfStatus st;
+    PdfFile* again = pdf_open(&out, &st);
+    CHECK(again && st == PDF_LOCKED && pdf_unlock(again, str_c(password)));
+    check_field(again, 0, PDF_FIELD_TEXT, "secret words");
+    Surface* page = draw_page(again, 0, 1);
+    int dark      = 0;
+    for (int y = 70; y < 90; y++)
+        for (int x = 10; x < 100; x++)
+            dark += pixel(page, x, y) < 0x808080;
+    CHECK(dark > 20);
+    surface_free(page);
+    pdf_close(again);
+}
+
+/**
+ * Encrypts one block or more with AES-256 in CBC mode and a zero start.
+ * @param key (const u8*)
+ * @param in (const u8*)
+ * @param n (int) a multiple of 16
+ * @param out (u8*)
+ * @return (void)
+ */
+static void aes256(const u8* key, const u8* in, int n, u8* out) {
+    static const u8 zero[16] = {0};
+    EVP_CIPHER_CTX* c        = EVP_CIPHER_CTX_new();
+    int got                  = 0;
+    EVP_EncryptInit_ex(c, EVP_aes_256_cbc(), NULL, key, zero);
+    EVP_CIPHER_CTX_set_padding(c, 0);
+    EVP_EncryptUpdate(c, out, &got, in, n);
+    EVP_CIPHER_CTX_free(c);
+}
+
+/**
+ * A file with AES-256 (revision 5), whose user password is "pw".
+ * @return (void)
+ */
+static void test_password_aes(void) {
+    u8 file[32], u[48], ue[32], half[32];
+    for (int i = 0; i < 32; i++)
+        file[i] = (u8)(i * 7 + 1);
+    EVP_Digest("pwsaltsalt", 10, u, NULL, EVP_sha256(), NULL);
+    memcpy(u + 32, "saltsaltkeysalt!", 16);
+    EVP_Digest("pwkeysalt!", 10, half, NULL, EVP_sha256(), NULL);
+    aes256(half, file, 32, ue);
+    Buf t = {0};
+    buf_puts(&t, S("/ID[<4944><4944>]/Encrypt<</Filter/Standard/V 5/R 5/P -4"
+                   "/CF<</StdCF<</CFM/AESV3>>>>/StmF/StdCF/StrF/StdCF/O<00>/U<"));
+    for (int i = 0; i < 48; i++)
+        buf_printf(&t, "%02x", u[i]);
+    buf_puts(&t, S(">/UE<"));
+    for (int i = 0; i < 32; i++)
+        buf_printf(&t, "%02x", ue[i]);
+    buf_puts(&t, S(">>>"));
+    buf_putc(&t, 0);
+    Maker m = {0};
+    put_page(&m, "/Annots[8 0 R]", "");
+    put_obj(&m, 8, "<</Subtype/Widget/FT/Tx/Rect[10 10 100 30]>>");
+    put_form(&m);
+    put_end(&m, t.p);
+    PdfStatus st;
+    PdfFile* d = open_made(&m, &st);
+    CHECK(d && st == PDF_LOCKED && pdf_unlock(d, S("pw")));
+    check_saved(d, "pw");
+    pdf_close(d);
+    buf_free(&t);
+}
+
+/**
  * A file with 40-bit RC4 (algorithms 2, 3 and 4 of ISO 32000), whose user password is "pw".
  * @return (void)
  */
@@ -652,12 +745,23 @@ static void test_password(void) {
     buf_put(&k, "\4\0\0\0\0", 5);
     md5(buf_str(&k), hash);
     rc4(hash, 10, str_c(hello), &data);
+    Buf named = {0};
+    k.n       = 0;
+    buf_put(&k, key, 5);
+    buf_put(&k, "\10\0\0\0\0", 5);
+    md5(buf_str(&k), hash);
+    rc4(hash, 10, S("a field"), &named);
+    char title[32] = {0};
+    for (size_t i = 0; i < named.n; i++)
+        snprintf(title + 2 * i, 3, "%02x", (u8)named.p[i]);
     Maker m = {0};
-    put_page(&m, "", "");
+    put_page(&m, "/Annots[8 0 R]", "");
     m.b.n   = m.at[4];
     m.at[6] = 0;
     put_stream(&m, 4, "", buf_str(&data));
     put_obj(&m, 5, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>");
+    put_form(&m);
+    put_obj(&m, 8, "<</Subtype/Widget/FT/Tx/T<%s>/Rect[10 10 100 30]>>", title);
     Buf t = {0};
     buf_puts(&t, S("/ID[<4944><4944>]/Encrypt<</Filter/Standard/V 1/R 2/P -4/O<"));
     for (int i = 0; i < 32; i++)
@@ -680,7 +784,9 @@ static void test_password(void) {
     Buf b = text_of(d, 0);
     CHECK_STR(str_trim(buf_str(&b)), S("Hello PDF"));
     buf_free(&b);
+    check_saved(d, "pw");
     pdf_close(d);
+    buf_free(&named);
     buf_free(&o);
     buf_free(&k);
     buf_free(&u);
@@ -808,6 +914,7 @@ int main(void) {
     test_links();
     test_fields();
     test_password();
+    test_password_aes();
     test_hostile();
     TEST_DONE();
 }
