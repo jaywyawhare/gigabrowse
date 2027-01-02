@@ -512,6 +512,7 @@ static const PageHost* host(void) {
                                  .outside         = h_outside,
                                  .pointer_lock    = far_pointer_lock,
                                  .pads            = far_pads,
+                                 .rumble          = far_rumble,
                                  .storage_access  = far_storage_access,
                                  .say             = far_say,
                                  .pip             = far_pip,

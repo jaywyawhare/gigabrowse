@@ -167,6 +167,21 @@ u32 page_pads(Page* p, PadState* out) {
 }
 
 /**
+ * Shake a game controller, or stop it.
+ * @param p (Page*)
+ * @param pad (int)
+ * @param strong (f32) 0 to 1, of the slow motor
+ * @param weak (f32) of the fast one
+ * @param ms (u32) how long
+ * @return (void)
+ */
+void page_rumble(Page* p, int pad, f32 strong, f32 weak, u32 ms) {
+    Page* top = root_of(p);
+    if (!page_pads_away(p) && page_feature(p, S("gamepad")) && top->h.rumble)
+        top->h.rumble(top->h.ud, pad, strong, weak, ms);
+}
+
+/**
  * Let the documents of a tab that wait for game controllers look for them.
  * @param p (Page*)
  * @return (void)

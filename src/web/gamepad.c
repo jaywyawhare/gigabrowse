@@ -2,12 +2,13 @@
 #include "fetch.h"
 
 #define LOOK_MS 8
+#define EFFECT_MS 5000u
 #define PAD_NAME "Xbox 360 Controller (STANDARD GAMEPAD Vendor: 045e Product: 028e)"
 
 typedef struct Pad {
     WebObj o;
     PadState s;
-    JSValue axes, buttons;
+    JSValue axes, buttons, actuator;
     f64 stamp;
     int index;
     bool connected;
@@ -28,10 +29,32 @@ typedef struct PadButton {
 static void pad_trace(JSTracer* t, void* p) {
     js_trace(t, ((Pad*)p)->axes);
     js_trace(t, ((Pad*)p)->buttons);
+    js_trace(t, ((Pad*)p)->actuator);
+}
+
+typedef struct Actuator {
+    WebObj o;
+    JSValue effects, pending;
+    int pad;
+    bool rumbles;
+    u32 turn, ms;
+    f32 strong, weak;
+} Actuator;
+
+/**
+ * Mark what a GamepadHapticActuator holds.
+ * @param t (JSTracer*)
+ * @param p (void*)
+ * @return (void)
+ */
+static void actuator_trace(JSTracer* t, void* p) {
+    js_trace(t, ((Actuator*)p)->effects);
+    js_trace(t, ((Actuator*)p)->pending);
 }
 
 WEB_CLASS(Gamepad, .trace = pad_trace);
 WEB_CLASS(GamepadButton, .trace = NULL);
+WEB_CLASS(GamepadHapticActuator, .trace = actuator_trace);
 WEB_EXPOSE(GamepadEvent)
 
 /**
@@ -220,3 +243,103 @@ WEB_GET(GamepadButton, touched) {
 }
 
 WEB_GET(GamepadButton, value) { return js_number(((PadButton*)w->self)->value); }
+
+WEB_GET(Gamepad, vibrationActuator) {
+    Pad* p = PAD;
+    if (!p->actuator) {
+        Actuator* a = web_obj_new(w->w, WI_GamepadHapticActuator, sizeof *a);
+        a->pad      = p->index;
+        a->rumbles  = p->s.rumbles;
+        p->actuator = a->o.self;
+    }
+    return p->actuator;
+}
+
+#define ACTUATOR ((Actuator*)w->self)
+
+WEB_GET(GamepadHapticActuator, effects) {
+    Actuator* a = ACTUATOR;
+    if (!a->effects) {
+        JSValue dual = web_str(w->w, S("dual-rumble"));
+        a->effects   = web_frozen(w->w, js_array(w->cx, &dual, a->rumbles));
+    }
+    return a->effects;
+}
+
+/**
+ * Settle the promise of the effect that plays.
+ * @param w (Web*)
+ * @param a (Actuator*)
+ * @param result (Str) how it ended
+ * @return (void)
+ */
+static void effect_over(Web* w, Actuator* a, Str result) {
+    const JSValue p = a->pending;
+    a->pending      = 0;
+    a->turn++;
+    if (p)
+        js_resolve(w->cx, p, web_str(w, result));
+}
+
+/**
+ * Task: the effect has run its time.
+ * @param w (Web*)
+ * @param data (JSValue) the actuator
+ * @param ud (void*) the turn of the effect
+ * @return (void)
+ */
+static void effect_done(Web* w, JSValue data, void* ud) {
+    Actuator* a = OP(data);
+    if (a->turn == (u32)(uintptr_t)ud)
+        effect_over(w, a, S("complete"));
+}
+
+/**
+ * Task: the wait before an effect is over.
+ * @param w (Web*)
+ * @param data (JSValue) the actuator
+ * @param ud (void*) the turn of the effect
+ * @return (void)
+ */
+static void effect_begin(Web* w, JSValue data, void* ud) {
+    Actuator* a = OP(data);
+    if (a->turn != (u32)(uintptr_t)ud)
+        return;
+    page_rumble(w->page, a->pad, a->strong, a->weak, a->ms);
+    web_post_task(w, effect_done, data, ud, a->ms);
+}
+
+WEB_OP(GamepadHapticActuator, playEffect) {
+    Actuator* a      = ACTUATOR;
+    const WVal* d    = w->a[1].dict;
+    const WVal *dur  = &d[WD_GamepadEffectParameters_duration],
+               *lag  = &d[WD_GamepadEffectParameters_startDelay];
+    const f64 strong = d[WD_GamepadEffectParameters_strongMagnitude].d,
+              weak   = d[WD_GamepadEffectParameters_weakMagnitude].d;
+    if (!a->rumbles || w->a[0].e != WE_GamepadHapticEffectType_dual_rumble)
+        return web_rejected(w->w, web_dom_exception(w->w, S("NotSupportedError"),
+                                                    S("This controller cannot play that.")));
+    if (dur->ul > EFFECT_MS || lag->ul > EFFECT_MS - dur->ul || strong < 0 || strong > 1 ||
+        weak < 0 || weak > 1) {
+        web_type_error(w, "The effect is out of range.");
+        return web_rejected(w->w, js_take_exception(w->cx));
+    }
+    effect_over(w->w, a, S("preempted"));
+    if (!w->w->page || page_pads_away(w->w->page))
+        return web_resolved(w->w, web_str(w->w, S("preempted")));
+    a->pending          = js_promise_new(w->cx);
+    const JSValue asked = a->pending;
+    a->strong           = (f32)strong;
+    a->weak             = (f32)weak;
+    a->ms               = (u32)dur->ul;
+    web_post_task(w->w, effect_begin, a->o.self, (void*)(uintptr_t)a->turn, (f64)lag->ul);
+    return asked;
+}
+
+WEB_OP(GamepadHapticActuator, reset) {
+    Actuator* a = ACTUATOR;
+    effect_over(w->w, a, S("preempted"));
+    if (w->w->page)
+        page_rumble(w->w->page, a->pad, 0, 0, 0);
+    return web_resolved(w->w, web_str(w->w, S("complete")));
+}

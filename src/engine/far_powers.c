@@ -40,6 +40,20 @@ u32 far_pads(void* ud, PadState* out) {
 }
 
 /**
+ * PageHost.rumble in a renderer.
+ * @param ud (void*) FarView
+ * @param pad (int)
+ * @param strong (f32)
+ * @param weak (f32)
+ * @param ms (u32)
+ * @return (void)
+ */
+void far_rumble(void* ud, int pad, f32 strong, f32 weak, u32 ms) {
+    const FarRumble r = {pad, strong, weak, ms};
+    far_child_ask(ud, (FmAsk){.what = FAR_RUMBLE, .b = str_n((const char*)&r, sizeof r)}, NULL);
+}
+
+/**
  * PageHost.storage_access in a renderer.
  * @param ud (void*) FarView
  * @param embedded (Str)
@@ -128,6 +142,24 @@ static bool lend_cookies(Far* f, Str embedded) {
 }
 
 /**
+ * Shake a controller for a page that is in front: the renderer may say anything.
+ * @param f (Far*)
+ * @param bytes (Str) a FarRumble
+ * @return (bool)
+ */
+static bool rumble_asked(Far* f, Str bytes) {
+    PageHost* h = far_host(f);
+    FarRumble r;
+    if (bytes.n != sizeof r || !h->rumble || !f->p->focused || f->p->hidden ||
+        !page_feature(f->p, S("gamepad")))
+        return false;
+    memcpy(&r, bytes.p, sizeof r);
+    if (r.pad >= 0 && r.pad < PADS && r.strong >= 0 && r.strong <= 1 && r.weak >= 0 && r.weak <= 1)
+        h->rumble(h->ud, r.pad, r.strong, r.weak, MIN(r.ms, 5000));
+    return true;
+}
+
+/**
  * Answer a page that wants one of these.
  * @param f (Far*)
  * @param m (const FmAsk*)
@@ -155,6 +187,9 @@ bool far_powers_ask(Far* f, const FmAsk* m, Buf* out, bool* ok) {
     case FAR_AUTHN:
         buf_puts(&f->pr->now, m->b);
         *ok = far_authn_asked(f, buf_str(&f->pr->now));
+        return true;
+    case FAR_RUMBLE:
+        *ok = rumble_asked(f, m->b);
         return true;
     case FAR_PADS:
         if (h->pads && f->p->focused && !f->p->hidden && page_feature(f->p, S("gamepad"))) {

@@ -1101,6 +1101,16 @@ bool plat_hold_pointer(Win* w, bool on) { return false; }
 u32 plat_pads(PadState* out) { return 0; }
 
 /**
+ * Shake a controller: there are none here.
+ * @param pad (int)
+ * @param strong (f32)
+ * @param weak (f32)
+ * @param ms (u32)
+ * @return (void)
+ */
+void plat_rumble(int pad, f32 strong, f32 weak, u32 ms) {}
+
+/**
  * Return the window in front.
  * @return (PWin*) or NULL
  */

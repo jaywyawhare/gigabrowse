@@ -413,6 +413,16 @@ bool plat_hold_pointer(Win* w, bool on) { return true; }
 u32 plat_pads(PadState* out) { return 0; }
 
 /**
+ * Shake a controller: there are none here.
+ * @param pad (int)
+ * @param strong (f32)
+ * @param weak (f32)
+ * @param ms (u32)
+ * @return (void)
+ */
+void plat_rumble(int pad, f32 strong, f32 weak, u32 ms) {}
+
+/**
  * Keep the shape of the mouse cursor, which scripts can ask for.
  * @param w (Win*)
  * @param css_cursor (int)

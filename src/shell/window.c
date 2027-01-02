@@ -1092,6 +1092,7 @@ PageHost tab_host(Tab* t) {
                       .outside         = h_outside,
                       .pointer_lock    = pointer_host,
                       .pads            = pads_host,
+                      .rumble          = pads_rumble,
                       .spell           = spell_ask,
                       .article         = article_told,
                       .of_renderer     = far_host_told,

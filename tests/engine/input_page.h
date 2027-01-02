@@ -8,6 +8,9 @@ typedef struct Host {
     int cursor, menus;
     u32 pads;
     PadState pad[PADS];
+    int rumbles;
+    f32 strong, weak;
+    u32 rumble_ms;
     int locks;
     bool locked;
     ContextInfo menu;
@@ -157,6 +160,24 @@ static u32 h_pads(void* ud, PadState* out) {
 }
 
 /**
+ * Note what a controller is told to do (PageHost.rumble).
+ * @param ud (void*)
+ * @param pad (int)
+ * @param strong (f32)
+ * @param weak (f32)
+ * @param ms (u32)
+ * @return (void)
+ */
+static void h_rumble(void* ud, int pad, f32 strong, f32 weak, u32 ms) {
+    UNUSED(ud);
+    UNUSED(pad);
+    H.rumbles++;
+    H.strong    = strong;
+    H.weak      = weak;
+    H.rumble_ms = ms;
+}
+
+/**
  * Give the pointer to the page or take it back (PageHost.pointer_lock).
  * @param ud (void*)
  * @param on (bool)
@@ -236,6 +257,7 @@ static void load_at(const char* html, Str url) {
                                      .context_menu = h_menu,
                                      .pointer_lock = h_lock,
                                      .pads         = h_pads,
+                                     .rumble       = h_rumble,
                                      .spell        = HOST_SPELL,
                                      .console      = h_console},
                          800, 600, 1);

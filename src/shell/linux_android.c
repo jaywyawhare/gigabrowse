@@ -324,7 +324,9 @@ static int on_input(int fd, int events, void* ud) {
         if (AInputQueue_preDispatchEvent(q, e))
             continue;
         bool taken = AInputEvent_getType(e) == AINPUT_EVENT_TYPE_MOTION;
-        if (taken)
+        if (android_pad_event(e))
+            taken = true;
+        else if (taken)
             note_motion(e);
         else if (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_KEY)
             taken = note_key(e);
@@ -1459,6 +1461,8 @@ static int is_dark(void) {
 }
 
 const Screen screen_android = {.name      = "android",
+                               .pads      = android_pads,
+                               .rumble    = android_rumble,
                                .start     = start,
                                .stop      = stop,
                                .fd        = descriptor,

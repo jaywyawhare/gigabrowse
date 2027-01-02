@@ -92,6 +92,7 @@ typedef struct PadState {
     f32 button[PAD_BUTTONS];
     u32 pressed;
     f32 axis[PAD_AXES];
+    bool rumbles;
 } PadState;
 
 #define TIP_BYTES 1000
@@ -165,6 +166,7 @@ typedef struct PageHost {
     void (*outside)(void* ud, Str by, Str url);
     bool (*pointer_lock)(void* ud, bool on);
     u32 (*pads)(void* ud, struct PadState* out);
+    void (*rumble)(void* ud, int pad, f32 strong, f32 weak, u32 ms);
     void (*article)(void* ud, bool is);
     void (*of_renderer)(void* ud, Page* from, HostTopic what, Str bytes, Buf* out);
 } PageHost;
@@ -813,6 +815,7 @@ void page_unlock_pointer(Page* p);
 Element* page_pointer_locked(Page* p);
 bool page_lock_known(Page* p);
 u32 page_pads(Page* p, PadState* out);
+void page_rumble(Page* p, int pad, f32 strong, f32 weak, u32 ms);
 bool page_pads_away(Page* p);
 
 #define LOGIN_ORIGIN 300

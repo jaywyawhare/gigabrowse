@@ -313,8 +313,15 @@ typedef enum {
     FAR_SW_NOTIFY,
     FAR_DEVICES,
     FAR_RECORD,
+    FAR_RUMBLE,
     FAR_ASKS
 } FarAsk;
+
+typedef struct FarRumble {
+    i32 pad;
+    f32 strong, weak;
+    u32 ms;
+} FarRumble;
 
 typedef enum {
     FAR_SET_COOKIE = FAR_ASKS,
@@ -892,6 +899,7 @@ void far_plays_tell(void* ud);
 void far_pip(void* ud, Element* e, struct MediaFrame* f);
 bool far_pointer_lock(void* ud, bool on);
 u32 far_pads(void* ud, PadState* out);
+void far_rumble(void* ud, int pad, f32 strong, f32 weak, u32 ms);
 bool far_storage_access(void* ud, Str embedded, Str top);
 void far_say(void* ud, Str text);
 int far_devices(void* ud, CaptureDevice* out, int max);

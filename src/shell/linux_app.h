@@ -68,7 +68,16 @@ typedef struct Screen {
     void (*downloads)(void);
     bool (*lend)(PWin* p, Str text, bool uris);
     bool (*hold)(PWin* p, bool on);
+    u32 (*pads)(struct PadState* out);
+    void (*rumble)(int pad, f32 strong, f32 weak, u32 ms);
 } Screen;
+
+int linux_pads_fd(void);
+void linux_pads_pump(void);
+struct AInputEvent;
+bool android_pad_event(const struct AInputEvent* e);
+u32 android_pads(PadState* out);
+void android_rumble(int pad, f32 strong, f32 weak, u32 ms);
 
 #define SECRET_MARK "x-kde-passwordManagerHint"
 

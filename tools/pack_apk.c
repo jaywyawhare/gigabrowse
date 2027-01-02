@@ -162,6 +162,7 @@ static const XmlTag manifest[] = {
                      TEXT(A_PACKAGE, APP_ID)}, 3},
     {1, "uses-sdk", {NUM(A_MIN_SDK, 30), NUM(A_TARGET_SDK, 34)}, 2},
     {1, "uses-permission", {TEXT(A_NAME, "android.permission.INTERNET")}, 1},
+    {1, "uses-permission", {TEXT(A_NAME, "android.permission.VIBRATE")}, 1},
     {1, "uses-permission", {TEXT(A_NAME, "android.permission.ACCESS_NETWORK_STATE")}, 1},
     {1, "uses-permission", {TEXT(A_NAME, "android.permission.CAMERA")}, 1},
     {1, "uses-permission", {TEXT(A_NAME, "android.permission.RECORD_AUDIO")}, 1},
@@ -776,7 +777,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     printf("%s\n", path);
-    Buf* const all[] = {&zip,     &list,    &xml,     &art,    &icon_xml, &table,
+    Buf* const all[] = {&zip,     &list,    &xml,     &art,     &icon_xml, &table,
                         &file[0], &file[1], &file[2], &file[3], &file[4]};
     for (size_t i = 0; i < ARRAY_LEN(all); i++)
         buf_free(all[i]);

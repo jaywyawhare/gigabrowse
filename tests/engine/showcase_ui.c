@@ -346,7 +346,7 @@ static void t_timelines(void) {
  */
 static void pad(int i, u32 pressed, f32 x) {
     H.pads |= 1u << i;
-    H.pad[i] = (PadState){.pressed = pressed, .axis = {x}};
+    H.pad[i] = (PadState){.pressed = pressed, .axis = {x}, .rumbles = i == 0};
     for (int k = 0; k < PAD_BUTTONS; k++)
         H.pad[i].button[k] = pressed >> k & 1 ? 1 : 0;
     page_pads_look(P);
@@ -394,6 +394,23 @@ static void t_gamepad(void) {
     settle();
     LOGGED("gamepaddisconnected 1 false");
     JS(all, "0,,,");
+    js("var a = navigator.getGamepads()[0].vibrationActuator;"
+       "log(a === navigator.getGamepads()[0].vibrationActuator, a.effects.join());"
+       "a.playEffect('dual-rumble', {duration: 40, strongMagnitude: .5, weakMagnitude: 1})"
+       ".then(r => log(r))");
+    settle();
+    LOGGED("true dual-rumble complete");
+    CHECK(H.rumbles == 1 && H.strong == .5f && H.weak == 1 && H.rumble_ms == 40);
+    js("a.playEffect('dual-rumble', {duration: 4000, weakMagnitude: 1}).then(r => log(r));"
+       "setTimeout(() => a.reset().then(r => log(r)), 20)");
+    settle();
+    LOGGED("preempted complete");
+    CHECK(H.rumbles == 3 && H.weak == 0 && H.rumble_ms == 0);
+    js("for (const p of [{duration: 6000}, {strongMagnitude: 2}])"
+       " a.playEffect('dual-rumble', p).catch(e => log(e.name));"
+       "a.playEffect('trigger-rumble').catch(e => log(e.name))");
+    settle();
+    LOGGED("TypeError TypeError NotSupportedError");
     load("<iframe id=f src='data:text/html,x'></iframe>");
     pad(0, 1, 0);
     JS("try { frames[0].navigator.getGamepads() } catch (e) { e.name }", "SecurityError");

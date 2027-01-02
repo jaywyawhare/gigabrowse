@@ -261,7 +261,7 @@ static f64 draw_all(f64 next) {
  * @return (void)
  */
 static void rest_until(f64 until) {
-    enum { SCREEN, PORTAL, OPEN, AX, PLACE, PLAYING, NETS, BELLS = 32, ALL = NETS + BELLS };
+    enum { SCREEN, PORTAL, OPEN, AX, PLACE, PLAYING, PADFD, NETS, BELLS = 32, ALL = NETS + BELLS };
 
     int bells[BELLS];
 
@@ -270,7 +270,8 @@ static void rest_until(f64 until) {
                             [OPEN]    = {open_fd(), POLLIN, 0},
                             [AX]      = {ax_fd(), POLLIN, 0},
                             [PLACE]   = {services_fd(), POLLIN, 0},
-                            [PLAYING] = {playing_fd(), POLLIN, 0}};
+                            [PLAYING] = {playing_fd(), POLLIN, 0},
+                            [PADFD]   = {linux_pads_fd(), POLLIN, 0}};
     const int n          = NETS + apps_bells(bells, BELLS);
     for (int i = NETS; i < n; i++)
         f[i] = (struct pollfd){bells[i - NETS], POLLIN, 0};
@@ -289,6 +290,8 @@ static void rest_until(f64 until) {
         services_pump();
     if (f[PLAYING].revents)
         playing_pump();
+    if (f[PADFD].revents)
+        linux_pads_pump();
 }
 
 /**
@@ -747,13 +750,6 @@ bool plat_hold_pointer(Win* w, bool on) {
         return !on;
     return g_screen->hold(w && w->plat ? w->plat : NULL, on);
 }
-
-/**
- * Read the game controllers: there are none here.
- * @param out (PadState*)
- * @return (u32) 0
- */
-u32 plat_pads(PadState* out) { return 0; }
 
 /**
  * Let the display server move the window with the pointer.
