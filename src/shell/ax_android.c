@@ -112,9 +112,7 @@ static void add_chrome(Win* w, HitId h, int parent) {
 }
 
 /**
- * Build the snapshot of the window that shows. The lock is taken only to put it in place:
- * collecting a page asks its renderer, and what the renderer asks for meanwhile may need the thread
- * that reads.
+ * Build the snapshot of the window that shows, taking the lock only to put it in place.
  * @return (void)
  */
 static void snap(void) {
