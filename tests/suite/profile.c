@@ -251,6 +251,7 @@ static void settings(void) {
     ask("size 1000 900");
     for (size_t i = 0; i < ARRAY_LEN(choices); i++) {
         go("about:settings");
+        js(text("document.querySelector(`a[href$='%s']`).scrollIntoView()", choices[i][0]));
         click(text("a[href$='%s']", choices[i][0]));
         see_file("profile/settings", choices[i][1]);
     }
