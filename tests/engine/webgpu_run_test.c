@@ -1,4 +1,4 @@
-#include "webgpu_lab.h"
+#include "webgpu_chips.h"
 #include "sandbox.h"
 #include "../sandbox/children.h"
 #include "../media/make.h"
@@ -179,7 +179,12 @@ int main(int argc, char** argv) {
     fake_native = &fake_native;
     web_use_webgpu(true);
     Browser* b = browser_new(&(BrowserConfig){.insecure_test_mode = true});
-    Page* p    = open_lab(b, "localhost");
+    if (!has_chip(b)) {
+        browser_free(b);
+        buf_free(&video);
+        TEST_DONE();
+    }
+    Page* p = open_lab(b, "localhost");
     test_sums(p);
     test_drawings(p);
     test_frames(p);

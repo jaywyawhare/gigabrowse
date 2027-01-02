@@ -1,9 +1,7 @@
-#include "webgpu_lab.h"
+#include "webgpu_chips.h"
 #include "image.h"
 #include "sandbox.h"
 #include "../sandbox/children.h"
-#include <libproc.h>
-#include <signal.h>
 
 #define LAB                                                                                        \
     "<body style='margin:0'><canvas id=c width=64 height=64></canvas><script>"                     \
@@ -42,46 +40,6 @@
     "</script>"
 
 static const Route routes[] = {{"/", "text/html", LAB, 0, 0, NULL, 0}, {0}};
-
-/**
- * Count the processes for the chip that this one has started.
- * @param kill_them (bool)
- * @return (int)
- */
-static int chips(bool kill_them) {
-    pid_t all[64];
-    int found   = 0;
-    const int n = proc_listchildpids(getpid(), all, sizeof all);
-    for (int i = 0; i < n; i++) {
-        char path[PROC_PIDPATHINFO_MAXSIZE] = "";
-        proc_pidpath(all[i], path, sizeof path);
-        if (!strstr(path, "browser-child-gpu"))
-            continue;
-        found++;
-        if (kill_them)
-            kill(all[i], SIGKILL);
-    }
-    return found;
-}
-
-/**
- * Return how much memory the processes for the chip have.
- * @return (u64)
- */
-static u64 footprint(void) {
-    pid_t all[64];
-    u64 sum     = 0;
-    const int n = proc_listchildpids(getpid(), all, sizeof all);
-    for (int i = 0; i < n; i++) {
-        struct rusage_info_v2 r             = {0};
-        char path[PROC_PIDPATHINFO_MAXSIZE] = "";
-        proc_pidpath(all[i], path, sizeof path);
-        if (strstr(path, "browser-child-gpu") &&
-            !proc_pid_rusage(all[i], RUSAGE_INFO_V2, (rusage_info_t*)&r))
-            sum += r.ri_phys_footprint;
-    }
-    return sum;
-}
 
 /**
  * Nothing of it is there unless it was asked for, and never on pages that are not safe.
@@ -171,7 +129,7 @@ static void test_picture(Browser* b) {
 }
 
 /**
- * Every Mac says the same: these texts are the whole of what a page learns.
+ * Every machine of a system says the same: these texts are the whole of what a page learns.
  * @param b (Browser*)
  * @return (void)
  */
@@ -182,7 +140,7 @@ static void test_same_for_all(Browser* b) {
                        "a.info.architecture, a.info.device, a.info.description, "
                        "a.limits.maxBufferSize, a.limits.maxTextureDimension2D, "
                        "a.limits.maxComputeInvocationsPerWorkgroup, a.features.size].join('|'))"),
-              S("apple|metal-3|||1073741824|16384|1024|13"));
+              S(SAID));
     page_free(p);
 }
 
@@ -454,6 +412,10 @@ int main(int argc, char** argv) {
     srv_start(routes);
     Browser* b = browser_new(&(BrowserConfig){.insecure_test_mode = true});
     test_off(b);
+    if (!has_chip(b)) {
+        browser_free(b);
+        TEST_DONE();
+    }
     test_compute(b);
     test_picture(b);
     test_same_for_all(b);
