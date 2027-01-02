@@ -1,6 +1,8 @@
 #include "engine.h"
 #include "media.h"
 #include "server.h"
+#include <unistd.h>
+#include "../scratch.h"
 #include "../sandbox/children.h"
 #include "../test.h"
 
@@ -501,6 +503,50 @@ static void test_apart(const Page* p) {
 }
 
 /**
+ * Write a file of the profile of a test.
+ * @param dir (const char*)
+ * @param name (const char*)
+ * @param text (const char*)
+ * @return (void)
+ */
+static void put_page(const char* dir, const char* name, const char* text) {
+    char path[300];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE* f = fopen(path, "w");
+    CHECK(f && fputs(text, f) >= 0 && !fclose(f));
+}
+
+/**
+ * Pages of data: and file: addresses that were typed are in a renderer too, and one file still
+ * links to the next.
+ * @param b (Browser*)
+ * @return (void)
+ */
+static void test_local(Browser* b) {
+    ScratchPath dir;
+    char url[320];
+    CHECK(scratch_new(dir, "local"));
+    put_page(dir, "one.html", "<title>one</title><a href=two.html>on</a>");
+    put_page(dir, "two.html", "<title>two</title>");
+    Page* p = page_new(b, &host, 400, 300, 1);
+    page_navigate(p, S("data:text/html,<title>typed</title><p>x"));
+    CHECK(gives(p, "document.title + self.origin", "typednull"));
+    CHECK(page_is_far(p) && page_process(p) != (i64)getpid());
+    CHECK(gives(p,
+                "window.got = window.got || (fetch('file:///etc/hosts').then(() => got = 'read', "
+                "() => got = 'refused'), 'asked')",
+                "refused"));
+    snprintf(url, sizeof url, "file://%s/one.html", dir);
+    page_navigate(p, str_c(url));
+    CHECK(gives(p, "document.title", "one"));
+    CHECK(page_is_far(p));
+    CHECK(gives(p, "document.querySelector('a')?.click(), document.title", "two"));
+    CHECK(page_is_far(p));
+    page_free(p);
+    CHECK(scratch_free(dir));
+}
+
+/**
  * Run all of it.
  * @param argc (int)
  * @param argv (char**)
@@ -543,6 +589,7 @@ int main(int argc, char** argv) {
     test_pace(b);
     page_free(p);
     test_long(b);
+    test_local(b);
     browser_free(b);
     test_grant();
     sandbox_cool();

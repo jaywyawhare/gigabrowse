@@ -204,6 +204,9 @@ static void test_navigate(void) {
 
     for (size_t i = 0; i < ARRAY_LEN(rows); i++)
         CHECK(ask(&shop, RM_NAVIGATE, &(RmUrl){str_c(rows[i].url)}) == rows[i].want);
+    const SbIdentity file = {.site = S("file://"), .top_site = S("file://")};
+    CHECK(ask(&file, RM_NAVIGATE, &(RmUrl){S("file:///tmp/b.html")}) == SB_ALLOW);
+    CHECK(ask(&file, RM_NAVIGATE, &(RmUrl){S("data:text/html,x")}) == SB_REFUSE);
 }
 
 /**

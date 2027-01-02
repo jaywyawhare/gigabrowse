@@ -23,7 +23,9 @@ enum {
 bool far_wants(const Page* p, const Url* url, int kind) {
     return p->b->processes && !p->parent && !p->opener &&
            (kind == DOC_HTML || kind == DOC_XML || kind == DOC_TEXT || kind == DOC_IMAGE) &&
-           str_starts(url->scheme, S("http")) && url->href.n < URL_MOST;
+           (str_starts(url->scheme, S("http")) || str_eq(url->scheme, S("file")) ||
+            str_eq(url->scheme, S("data"))) &&
+           url->href.n < URL_MOST;
 }
 
 /**
@@ -307,6 +309,8 @@ static Far* settle(Page* p, Str url, bool held) {
         far_guest(pr, url, true);
     else if (sandbox_site(url, &site))
         pr = far_process(p->b, buf_str(&site));
+    else if (str_starts(url, S("data:")))
+        pr = far_process(p->b, S("data:"));
     buf_free(&site);
     if (p->far && p->far->pr != pr) {
         Far* old = p->far;

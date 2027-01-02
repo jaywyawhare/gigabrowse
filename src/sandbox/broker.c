@@ -209,7 +209,7 @@ SbVerdict broker_check(const SbIdentity* who, const IpcIncoming* asked) {
         return owns(who, ((const RmStore*)m)->origin) ? SB_ALLOW : SB_END;
     case RM_NAVIGATE:
 
-        return is_at(who, ((const RmUrl*)m)->url, AT_WEB | AT_BLOB | AT_BLANK | AT_MAIL)
+        return is_at(who, ((const RmUrl*)m)->url, AT_WEB | AT_FILE | AT_BLOB | AT_BLANK | AT_MAIL)
                    ? SB_ALLOW
                    : SB_REFUSE;
     case RM_DOWNLOAD:

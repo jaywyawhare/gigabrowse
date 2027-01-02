@@ -12,7 +12,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - A space lock that shares sign-ins with an unlocked space only hides. The lock does not protect against a program acting as this one. Downloads, bookmarks, favorites and earlier history stay visible.
 - A locked space pauses what its tabs play and ends what they record; a page has to start them again after it is opened.
 - After a yes to `document.requestStorageAccess()`, shared and service workers, and the WebSockets they open, still go without the cookies. A file that a frame saves is asked for without them too, even when the frame may ask.
-- Typed `data:` and `file:` pages are drawn in the browser process, as are all pages on Windows: a crash in one closes the browser.
+- On Windows all pages are drawn in the browser process: a crash in one closes the browser.
 - "Connect a Phone" with the KDE Connect app can be attacked by somebody in the same network while pairing. Pair only where you trust everybody. It was never tried with real phones.
 - The question before a page reaches your local network does not cover opening such an address in a tab (a link, a form, a redirect), nor the addresses a call is given: connection checks go to them without asking.
 - The lists of dangerous sites are not signed by their makers: without a list server of your own they are trusted as they come over HTTPS. A list that is too short, more than a tenth nonsense, or under a third or over three times the size of a recent one is not taken.

@@ -53,7 +53,7 @@ A child starts without environment, arguments or open files beside its channel. 
 
 The browser process keeps windows, tabs, history, network caches, cookies, stored data, databases, permissions, passwords, downloads and clipboard. A renderer has documents, scripts, workers, layout and painting.
 
-- The browser picks the process from the address of the answer. Tabs of one site share it. No header or policy a site sends brings its documents into the browser process (`tests/suite/processes.c`). Internal pages, typed `data:` and `file:` addresses and frames around PDF and video files are drawn in the browser process.
+- The browser picks the process from the address of the answer. Tabs of one site share it. No header or policy a site sends brings its documents into the browser process (`tests/suite/processes.c`). Internal pages and frames around PDF and video files are drawn in the browser process. Typed `data:` and `file:` addresses have renderers too: those of `data:` share one, which owns no cookies or storage.
 - A window opened by script stays in its opener's process while one holds the other, also across sites. Where frames of other sites are separate, it moves to the process of each site it visits; messages, `close` and `location` go through the browser (`far_ties.c`).
 - "The user just did something" is noted by the browser, never told by the renderer.
 - Painting goes through shared memory; the browser checks a copy of the description (`far_scene.c`, `tests/engine/scene_test.c`).
