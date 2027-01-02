@@ -88,6 +88,13 @@ static void rule_free(Rule* r) {
 }
 
 /**
+ * Take back the last child of a rule and free what it owns.
+ * @param parent (Rule*)
+ * @return (void)
+ */
+static void drop_last(Rule* parent) { rule_free(parent->kids.p[--parent->kids.n]); }
+
+/**
  * Return the namespaces of a sheet for the selector parser, borrowed.
  * @param s (const Sheet*)
  * @return (SelNamespaces)
@@ -337,11 +344,11 @@ static bool parse_import(Rule* r, Str prelude) {
         for (bool more = true; more && i < t.n;) {
             const Tok* k = &t.p[i];
             size_t m     = MIN((size_t)k->match, t.n - 1);
-            Str in       = k->type == TK_FUNC
-                               ? str_trim(str_sub(prelude, k->end,
+            Str in = k->type == TK_FUNC
+                         ? str_trim(str_sub(prelude, k->end,
                                             t.p[m].type == TK_RPAREN ? t.p[m].start : prelude.n))
-                               : (Str){0};
-            more         = false;
+                         : (Str){0};
+            more   = false;
             if (!r->has_layer && k->type == TK_IDENT && k->kw == KW_layer) {
                 more = r->has_layer = true;
                 i++;
@@ -442,7 +449,7 @@ static bool page_selector(Str text, Arena* a, Str* out) {
         }
         while (ok && i < t.n && t.p[i].type == TK_COLON && !(any && t.p[i].flags & TF_WS_BEFORE)) {
             const Tok* u = i + 1 < t.n ? &t.p[i + 1] : NULL;
-            ok           = u && u->type == TK_IDENT && !(u->flags & TF_WS_BEFORE) &&
+            ok = u && u->type == TK_IDENT && !(u->flags & TF_WS_BEFORE) &&
                  (u->kw == KW_left || u->kw == KW_right || u->kw == KW_first || u->kw == KW_blank);
             if (ok) {
                 buf_putc(&b, ':');
@@ -654,7 +661,7 @@ static bool parse_containers(Rule* r, Str pre) {
                 t.p[i].type == TK_LBRACE)
                 i = MIN(t.p[i].match, t.n - 1);
         struct ContAlt c = {0};
-        ok               = i > from && (c.cond = cond_parse_container(
+        ok = i > from && (c.cond = cond_parse_container(
                               str_sub(pre, t.p[from].start, t.p[i - 1].end), &s->a, &c.name));
         if (ok) {
             c.needs = cond_container_needs(c.cond);
@@ -985,7 +992,10 @@ static Rule* parse_at(Rule* parent, Syn* y, int depth, Order* ord) {
         return r;
     case RULE_PROPERTY:
         parse_decl_block(r, y);
-        return initial_ok(r) ? r : NULL;
+        if (initial_ok(r))
+            return r;
+        rule_free(r);
+        return NULL;
     case RULE_FONT_FACE:
     case RULE_PAGE:
     case RULE_COUNTER_STYLE:
@@ -1056,7 +1066,7 @@ static void parse_children(Rule* parent, Syn* y, int depth, Order* ord) {
         if (cur) {
             decls_finish(cur);
             if (cur->rule != parent && !cur->d.n)
-                parent->kids.n--;
+                drop_last(parent);
             cur = NULL;
         }
         Rule* r = it == SYN_AT ? parse_at(parent, y, depth, ord)
@@ -1073,7 +1083,7 @@ static void parse_children(Rule* parent, Syn* y, int depth, Order* ord) {
     if (cur) {
         decls_finish(cur);
         if (cur->rule != parent && !cur->d.n)
-            parent->kids.n--;
+            drop_last(parent);
     }
 }
 

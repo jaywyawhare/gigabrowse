@@ -455,6 +455,19 @@ static void rule_edits(void) {
 }
 
 /**
+ * Drop blocks and rules that come to nothing; the leak check of a debug build on Linux sees one
+ * that is not freed.
+ * @return (void)
+ */
+static void dropped(void) {
+    Sheet* s = sheet_parse(S("a { b {} d: } @media print { a { e { } f: ; } } @property --x { "
+                             "syntax: '<length>'; inherits: false; initial-value: red }"),
+                           S("http://x/"), ORIGIN_AUTHOR);
+    CHECK(sheet_nrules(s) == 2 && rule_nchildren(sheet_rule(s, 0)) == 1);
+    sheet_unref(s);
+}
+
+/**
  * Check the serialization of media query lists.
  * @return (void)
  */
@@ -657,6 +670,7 @@ int main(void) {
     shorthands();
     rules();
     rule_edits();
+    dropped();
     media();
     computed();
     arena_free(&A);
