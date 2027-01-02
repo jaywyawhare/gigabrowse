@@ -43,7 +43,8 @@ typedef struct Early {
 static VEC(Early) early;
 
 /**
- * Take over memory to paint into, which has just come with a message and not after it.
+ * Open memory to paint into, which has just come with a message and not after it, and keep it until
+ * that message has its turn.
  * @param number (u32) of the page
  * @param m (const FmSurface*)
  * @return (void)
@@ -52,22 +53,33 @@ static void take_surface(u32 number, const FmSurface* m) {
     Early e = {.number = number, .w = m->w, .h = m->h};
     if (!ipc_shm_open(&e.shared, &m->pixels, true) || e.shared.n < scene_map(m->w, m->h).all)
         return;
-    FarView* v = far_view_of(number);
-    if (v)
-        far_painter_into(v, e.w, e.h, e.shared);
-    else
-        vec_push(&early, e);
+    vec_push(&early, e);
+}
+
+/**
+ * Give a view the oldest memory that waits for it: what was said before it was sent is done then.
+ * @param v (FarView*)
+ * @return (void)
+ */
+static void use_surface(FarView* v) {
+    for (size_t i = 0; i < early.n; i++)
+        if (early.p[i].number == v->number) {
+            far_painter_into(v, early.p[i].w, early.p[i].h, early.p[i].shared);
+            vec_remove(&early, i);
+            return;
+        }
 }
 
 /**
  * Take over what comes with a handle, which is there with the message only, and what the answers of
  * the network behind it need.
  * @param in (const IpcIncoming*)
- * @return (bool) false: it is another message
+ * @return (bool) false: it is another message, or one that keeps its place among the others
  */
 bool far_child_memory(const IpcIncoming* in) {
     if (in->id == FM_SURFACE) {
         take_surface(in->serial, in->body);
+        return false;
     } else if (in->id == FM_MEDIA) {
         const IpcHandle h = ipc_claim(far_child.c);
         if (h != IPC_NO_HANDLE)
@@ -1017,11 +1029,6 @@ static void look(u32 number, const FmView* m) {
         vec_push(&far_child.views, v);
         away_view_made(v);
     }
-    for (size_t i = 0; i < early.n; i++)
-        if (early.p[i].number == number) {
-            far_painter_into(v, early.p[i].w, early.p[i].h, early.p[i].shared);
-            vec_remove(&early, i--);
-        }
     Page* p = v->p;
     page_resize(p, (int)m->w, (int)m->h, dpr);
     page_set_zoom(p, far_real(m->zoom));
@@ -1121,6 +1128,9 @@ static void handle(const IpcIncoming* in, Str parts) {
     if (!v || (!v->p && in->id != FM_CLOSE))
         return;
     switch ((FarMessage)in->id) {
+    case FM_SURFACE:
+        use_surface(v);
+        break;
     case FM_CLOSE:
         forget(v);
         break;
