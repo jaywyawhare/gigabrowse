@@ -37,6 +37,8 @@ enum {
     VA_FOURCC_P010_      = 0x30313050,
     VA_INVALID           = 0xffffffff,
     VA_UNSUPPORTED       = 0x80000000,
+    VA_H264_TOP          = 0x2,
+    VA_H264_BOTTOM       = 0x4,
     VA_H264_SHORT        = 0x8,
     VA_H264_LONG         = 0x10,
     PA_FLOAT32LE         = 5,
@@ -448,6 +450,7 @@ typedef struct SoftVideo {
     VaId config, context, surfaces[SURFACES];
     int nsurf, w, h, used, ctx_w, ctx_h;
     int crop_x, crop_y, out_w, out_h;
+    f64 field_pts;
     bool va, deep;
     Hevc* hevc;
     H264Sps seq;
@@ -500,7 +503,8 @@ static void video_close(void* dec);
 static void audio_close(void* dec);
 
 /**
- * Turn the visible window of an NV12 or P010 picture into BGRA; of 10 bits the top 8 are shown.
+ * Turn the visible window of an NV12 or P010 picture into BGRA; of 10 bits the top 8 are shown,
+ * but HDR is tone mapped.
  * @param v (const SoftVideo*)
  * @param im (const VaImage*)
  * @param map (const void*)
@@ -517,8 +521,12 @@ static Surface* va_surface(const SoftVideo* v, const VaImage* im, const void* ma
         uv = (const u8*)map + im->offsets[1] + v->crop_y / 2 * cs + (v->crop_x & ~1) * step + step -
              1;
     }
-    return media_yuv_surface(y, uv, known ? uv + step : NULL, v->out_w ? v->out_w : v->w,
-                             v->out_h ? v->out_h : v->h, ys, cs, cs, step, 2 * step, 2 * step);
+    const int w = v->out_w ? v->out_w : v->w, h = v->out_h ? v->out_h : v->h;
+    const int transfer = v->fmt->transfer;
+    if (known && step == 2 && (transfer == MEDIA_PQ || transfer == MEDIA_HLG))
+        return media_hdr_surface(y - 1, uv - 1, w, h, ys, cs, transfer, v->fmt->full);
+    return media_yuv_surface(y, uv, known ? uv + step : NULL, w, h, ys, cs, cs, step, 2 * step,
+                             2 * step);
 }
 
 /**
@@ -707,12 +715,14 @@ static bool h264_sets(SoftVideo* v) {
 /**
  * Describe a reference to VA-API.
  * @param r (const H264Ref*)
+ * @param fields (u8) the fields of it that are meant
  * @return (VaPicH264)
  */
-static VaPicH264 va_ref(const H264Ref* r) {
+static VaPicH264 va_ref(const H264Ref* r, u8 fields) {
+    const u32 part = fields == H264_TOP ? VA_H264_TOP : fields == H264_BOTTOM ? VA_H264_BOTTOM : 0;
     return (VaPicH264){.picture_id = r->surface,
                        .frame_idx  = r->longterm ? (u32)r->long_idx : r->frame_num,
-                       .flags      = r->longterm ? VA_H264_LONG : VA_H264_SHORT,
+                       .flags      = (r->longterm ? VA_H264_LONG : VA_H264_SHORT) | part,
                        .top_poc    = r->top,
                        .bot_poc    = r->bottom};
 }
@@ -720,16 +730,20 @@ static VaPicH264 va_ref(const H264Ref* r) {
 /**
  * Fill VA entries from the references, unused ones marked so.
  * @param v (const SoftVideo*)
- * @param list (const int*) indexes into the references, NULL: all of them in turn
+ * @param list (const int*) of a slice, NULL: all references in turn
  * @param n (int)
  * @param out (VaPicH264*)
  * @return (void)
  */
 static void va_refs(const SoftVideo* v, const int* list, int n, VaPicH264* out) {
+    const bool fields = list && v->slice.field;
     for (int i = 0; i < n; i++) {
-        const int at = list ? list[i] : i;
-        out[i]       = at >= 0 && at < v->dpb.n ? va_ref(&v->dpb.ref[at])
-                                                : (VaPicH264){.picture_id = VA_INVALID, .flags = 1};
+        const int e  = list ? list[i] : i;
+        const int at = fields && e >= 0 ? e / 2 : e;
+        const u8 one = fields && e >= 0 ? (u8)(e % 2 ? H264_BOTTOM : H264_TOP) : 0;
+        out[i]       = at >= 0 && at < v->dpb.n
+                           ? va_ref(&v->dpb.ref[at], one ? one : v->dpb.ref[at].fields)
+                           : (VaPicH264){.picture_id = VA_INVALID, .flags = 1};
     }
 }
 
@@ -895,36 +909,52 @@ static void h264_gather(SoftVideo* v, const MediaPacket* p, Slices* slices) {
     const int w = v->w, h = v->h;
     if (changed && h264_sets(v) && v->va && (v->w != w || v->h != h)) {
         va_end(v);
-        v->dpb.n = 0;
+        v->dpb.n    = 0;
+        v->dpb.half = 0;
         va_begin(v, VA_PROFILE_H264_HIGH);
     }
 }
 
 /**
+ * Tell the driver which picture begins: a frame or one field of one.
+ * @param v (SoftVideo*) with the header of its first slice
+ * @param current (const H264Ref*)
+ * @return (void)
+ */
+static void h264_current(SoftVideo* v, const H264Ref* current) {
+    const H264Slice* s  = &v->head;
+    v->hp.CurrPic       = va_ref(current, (u8)s->field);
+    v->hp.CurrPic.flags = s->ref ? VA_H264_SHORT : 0;
+    v->hp.CurrPic.flags |= s->field == H264_TOP      ? VA_H264_TOP
+                           : s->field == H264_BOTTOM ? VA_H264_BOTTOM
+                                                     : 0;
+    v->hp.frame_num                                    = (u16)s->frame_num;
+    v->hp.pic_fields.bits.reference_pic_flag           = s->ref != 0;
+    v->hp.pic_fields.bits.field_pic_flag               = s->field != 0;
+    v->hp.seq_fields.bits.mb_adaptive_frame_field_flag = v->seq.mbaff && !s->field;
+    va_refs(v, NULL, H264_REFS, v->hp.ReferenceFrames);
+}
+
+/**
  * Make the VA buffers of a picture and of its slices.
- * @param v (SoftVideo*)
- * @param slices (const Slices*)
+ * @param v (SoftVideo*) with the header of the first slice
+ * @param slices (const Str*)
+ * @param n (size_t)
  * @param current (H264Ref*) with its surface
  * @param bufs (VaBufs*)
  * @return (bool)
  */
-static bool h264_buffers(SoftVideo* v, const Slices* slices, H264Ref* current, VaBufs* bufs) {
-    for (size_t i = 0; i < slices->n; i++) {
-        const Str nal = slices->p[i];
+static bool h264_buffers(SoftVideo* v, const Str* slices, size_t n, H264Ref* current,
+                         VaBufs* bufs) {
+    h264_order(&v->dpb, &v->seq, &v->head, current);
+    h264_current(v, current);
+    if (!va_add(v, VA_PIC_PARAM, &v->hp, sizeof v->hp, bufs) ||
+        !va_add(v, VA_IQ_MATRIX, &v->hiq, sizeof v->hiq, bufs))
+        return false;
+    for (size_t i = 0; i < n; i++) {
+        const Str nal = slices[i];
         if (!h264_slice(nal, &v->seq, &v->pic, &v->slice))
             return false;
-        if (!i) {
-            v->head = v->slice;
-            h264_order(&v->dpb, &v->seq, &v->head, current);
-            v->hp.CurrPic                            = va_ref(current);
-            v->hp.CurrPic.flags                      = v->head.ref ? VA_H264_SHORT : 0;
-            v->hp.frame_num                          = (u16)v->head.frame_num;
-            v->hp.pic_fields.bits.reference_pic_flag = v->head.ref != 0;
-            va_refs(v, NULL, H264_REFS, v->hp.ReferenceFrames);
-            if (!va_add(v, VA_PIC_PARAM, &v->hp, sizeof v->hp, bufs) ||
-                !va_add(v, VA_IQ_MATRIX, &v->hiq, sizeof v->hiq, bufs))
-                return false;
-        }
         VaSliceH264 sl;
         va_slice(v, current, (u32)nal.n, &sl);
         if (!va_add(v, VA_SLICE_PARAM, &sl, sizeof sl, bufs) ||
@@ -935,7 +965,55 @@ static bool h264_buffers(SoftVideo* v, const Slices* slices, H264Ref* current, V
 }
 
 /**
- * Decode an H.264 packet, one picture of any number of slices.
+ * Return how many slices from the first one belong to its picture: a packet may hold two fields.
+ * @param v (SoftVideo*) gets the header of the first
+ * @param slices (const Str*)
+ * @param n (size_t)
+ * @return (size_t) 0: the first cannot be read
+ */
+static size_t h264_picture(SoftVideo* v, const Str* slices, size_t n) {
+    if (!h264_slice(slices[0], &v->seq, &v->pic, &v->head))
+        return 0;
+    size_t i = 1;
+    while (i < n && h264_slice(slices[i], &v->seq, &v->pic, &v->slice) &&
+           v->slice.field == v->head.field)
+        i++;
+    return i;
+}
+
+/**
+ * Decode one frame or field. A frame that comes as fields is shown when both are there.
+ * @param v (SoftVideo*) with the header of the first slice
+ * @param slices (const Str*)
+ * @param n (size_t)
+ * @param p (const MediaPacket*)
+ * @param show (bool)
+ * @return (bool)
+ */
+static bool h264_one(SoftVideo* v, const Str* slices, size_t n, const MediaPacket* p, bool show) {
+    const bool second = h264_second(&v->dpb, &v->head);
+    const bool first  = v->head.field && !second;
+    const int si      = second ? -1 : take_surface(v);
+    if (!second && si < 0)
+        return false;
+    H264Ref current  = {.surface = second ? v->dpb.held.surface : v->surfaces[si]};
+    MediaPacket when = *p;
+    if (first)
+        v->field_pts = p->pts;
+    else if (second)
+        when.pts = v->field_pts;
+    VaBufs bufs     = {0};
+    const bool made = h264_buffers(v, slices, n, &current, &bufs);
+    const bool ok   = va_finish(v, current.surface, made, &bufs, show && !first, &when);
+    if (ok)
+        h264_mark(&v->dpb, &v->seq, &v->head, &current);
+    if (si >= 0)
+        v->used &= ~(1 << si);
+    return ok;
+}
+
+/**
+ * Decode an H.264 packet: a frame, a field or two fields, of any number of slices.
  * @param v (SoftVideo*)
  * @param p (const MediaPacket*)
  * @param show (bool)
@@ -943,17 +1021,12 @@ static bool h264_buffers(SoftVideo* v, const Slices* slices, H264Ref* current, V
  */
 static bool h264_decode(SoftVideo* v, const MediaPacket* p, bool show) {
     Slices slices = {0};
-    VaBufs bufs   = {0};
     h264_gather(v, p, &slices);
-    const int si = slices.n && v->va ? take_surface(v) : -1;
-    bool ok      = si >= 0;
-    if (ok) {
-        H264Ref current = {.surface = v->surfaces[si]};
-        const bool made = h264_buffers(v, &slices, &current, &bufs);
-        ok              = va_finish(v, v->surfaces[si], made, &bufs, show, p);
-        if (ok)
-            h264_mark(&v->dpb, &v->seq, &v->head, &current);
-        v->used &= ~(1 << si);
+    bool ok = slices.n && v->va;
+    for (size_t at = 0; ok && at < slices.n;) {
+        const size_t n = h264_picture(v, slices.p + at, slices.n - at);
+        ok             = n && h264_one(v, slices.p + at, n, p, show);
+        at += n;
     }
     vec_free(&slices);
     return ok;
@@ -1556,6 +1629,7 @@ static void video_size(void* dec, int w, int h) {
  */
 static void video_wait(void* dec) {
     SoftVideo* v = dec;
+    v->dpb.half  = 0;
     if (v->hevc)
         v->hevc->dpb.running = false;
 }

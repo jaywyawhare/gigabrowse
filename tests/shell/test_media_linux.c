@@ -4,6 +4,7 @@
 #include "../image/vp8_samples.h"
 #include "../media/h264_samples.h"
 #include "../media/hevc_samples.h"
+#include "../media/golomb.h"
 #include "../media/make.h"
 #include "../media/vp9_samples.h"
 #include "../test.h"
@@ -260,6 +261,188 @@ static void test_vp9_resize(void) {
 }
 
 /**
+ * Append a NAL unit behind its length, with the bytes that keep it free of start codes.
+ * @param out (Buf*)
+ * @param o (Out*) emptied
+ * @return (void)
+ */
+static void field_nal(Buf* out, Out* o) {
+    const Str raw = done(o);
+    Buf safe      = {0};
+    for (size_t i = 0, zeros = 0; i < raw.n; i++) {
+        if (zeros >= 2 && (u8)raw.p[i] <= 3) {
+            buf_putc(&safe, 3);
+            zeros = 0;
+        }
+        zeros = raw.p[i] ? 0 : zeros + 1;
+        buf_putc(&safe, raw.p[i]);
+    }
+    mk_be(out, safe.n, 4);
+    buf_put(out, safe.p, safe.n);
+    buf_free(&safe);
+    buf_free(&o->b);
+    *o = (Out){0};
+}
+
+/**
+ * Append the parameter sets of a 64x64 stream whose pictures are coded as fields.
+ * @param out (Buf*)
+ * @return (void)
+ */
+static void field_sets(Buf* out) {
+    Out o = {0};
+    put(&o, 0x674D401E, 32);
+    ue(&o, 0);
+    ue(&o, 0);
+    ue(&o, 0);
+    ue(&o, 0);
+    ue(&o, 4);
+    put(&o, 0, 1);
+    ue(&o, 3);
+    ue(&o, 1);
+    put(&o, 0, 1);
+    put(&o, 0, 1);
+    put(&o, 1, 1);
+    put(&o, 0, 1);
+    put(&o, 0, 1);
+    field_nal(out, &o);
+    put(&o, 0x68, 8);
+    ue(&o, 0);
+    ue(&o, 0);
+    put(&o, 0, 2);
+    ue(&o, 0);
+    ue(&o, 0);
+    ue(&o, 0);
+    put(&o, 0, 3);
+    ue(&o, 0);
+    ue(&o, 0);
+    ue(&o, 0);
+    put(&o, 4, 3);
+    field_nal(out, &o);
+}
+
+/**
+ * Append one field of 4x2 macroblocks: of plain samples, or all skipped.
+ * @param out (Buf*)
+ * @param head (u32) NAL header byte
+ * @param bottom (bool)
+ * @param frame (u32) frame_num
+ * @param order (u32) pic_order_cnt_lsb
+ * @param luma (int) of every sample; -1: every macroblock is skipped
+ * @return (void)
+ */
+static void field_slice(Buf* out, u32 head, bool bottom, u32 frame, u32 order, int luma) {
+    const bool idr = (head & 31) == 5;
+    Out o          = {0};
+    put(&o, head, 8);
+    ue(&o, 0);
+    ue(&o, luma < 0 ? 5 : 7);
+    ue(&o, 0);
+    put(&o, frame, 4);
+    put(&o, 1, 1);
+    put(&o, bottom, 1);
+    if (idr)
+        ue(&o, 0);
+    put(&o, order, 4);
+    if (luma < 0)
+        put(&o, 0, 2);
+    put(&o, 0, idr ? 2 : head >> 5 & 3 ? 1 : 0);
+    ue(&o, 0);
+    ue(&o, 1);
+    if (luma < 0)
+        ue(&o, 8);
+    for (int mb = 0; luma >= 0 && mb < 8; mb++) {
+        ue(&o, 25);
+        while (o.n % 8)
+            put(&o, 0, 1);
+        for (int i = 0; i < 384; i++)
+            put(&o, i < 256 ? (u32)luma : 128, 8);
+    }
+    field_nal(out, &o);
+}
+
+typedef struct Woven {
+    int got, wrong;
+    f64 pts[2];
+} Woven;
+
+/**
+ * Check that the rows of a picture come from its two fields in turn.
+ * @param ud (void*) Woven
+ * @param f (MediaFrame*)
+ * @return (void)
+ */
+static void woven(void* ud, MediaFrame* f) {
+    Woven* w = ud;
+    if (w->got < 2 && f) {
+        w->pts[w->got] = f->pts;
+        for (int y = 0; y < f->s->h; y++) {
+            const int grey = (int)(f->s->px[y * f->s->stride + 5] & 255);
+            w->wrong += abs(grey - (y % 2 ? 214 : 51)) > 1;
+        }
+    }
+    w->got++;
+    media_frame_unref(f);
+}
+
+/**
+ * H.264 coded as fields decodes: two packets or one for a frame, each field predicted from the
+ * field of its own kind.
+ * @return (void)
+ */
+static void test_fields(void) {
+    if (!media_can(CODEC_H264))
+        return;
+    const MediaPlatform* m = media_platform();
+    MediaFormat* fmt       = media_format_new(MEDIA_VIDEO, CODEC_H264);
+    fmt->w = fmt->h = 64;
+    Woven w         = {0};
+    void* dec       = m->video_open(fmt, woven, &w);
+    CHECK(dec);
+    Buf packets[3] = {0};
+    field_sets(&packets[0]);
+    field_slice(&packets[0], 0x65, false, 0, 0, 60);
+    field_slice(&packets[1], 0x21, true, 0, 1, 200);
+    field_slice(&packets[2], 0x21, false, 1, 2, -1);
+    field_slice(&packets[2], 0x01, true, 1, 3, -1);
+    for (int i = 0; dec && i < 3; i++) {
+        const MediaPacket p = {
+            .pts = i, .dur = 1, .key = !i, .data = packets[i].p, .n = packets[i].n};
+        CHECK(m->video_decode(dec, &p, true));
+        CHECK(w.got == i);
+    }
+    CHECK(w.got == 2 && !w.wrong && w.pts[0] == 0 && w.pts[1] == 2);
+    for (int i = 0; i < 3; i++)
+        buf_free(&packets[i]);
+    if (dec)
+        m->video_close(dec);
+    media_format_unref(fmt);
+}
+
+/**
+ * HDR is shown as a screen can: black stays black, paper white stays below the brightest, which
+ * is white, and greys stay grey.
+ * @return (void)
+ */
+static void test_hdr(void) {
+    static const struct {
+        u32 code;
+        int grey;
+    } pq[] = {{64, 0}, {509, 186}, {573, 240}, {723, 255}, {940, 255}};
+
+    u16 uv[2] = {512 << 6, 512 << 6};
+    for (size_t i = 0; i < ARRAY_LEN(pq); i++) {
+        const u16 y[4] = {(u16)(pq[i].code << 6), (u16)(pq[i].code << 6), (u16)(pq[i].code << 6),
+                          (u16)(pq[i].code << 6)};
+        Surface* s = media_hdr_surface((const u8*)y, (const u8*)uv, 2, 2, 4, 4, MEDIA_PQ, false);
+        CHECK(s);
+        const int r = s->px[0] >> 16 & 255, g = s->px[0] >> 8 & 255, b = s->px[0] & 255;
+        CHECK(abs(r - pq[i].grey) <= 3 && abs(g - r) <= 1 && abs(b - r) <= 1);
+        surface_free(s);
+    }
+}
+
+/**
  * A NAL of 256 to 511 bytes has a length that looks like a start code, and is read as a length.
  * @return (void)
  */
@@ -470,6 +653,8 @@ int main(int argc, char** argv) {
                   ARRAY_LEN(vp9_deep_sums), 98, 66);
     test_vp9_sizes();
     test_vp9_resize();
+    test_fields();
+    test_hdr();
     test_sink();
     test_graph();
     for (int i = 1; i < argc; i++)

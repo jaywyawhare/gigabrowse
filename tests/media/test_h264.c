@@ -180,6 +180,43 @@ static void order(void) {
 }
 
 /**
+ * Fields are listed with the kinds in turn, the own kind first, and a second field shares the
+ * surface of its first.
+ * @return (void)
+ */
+static void fields(void) {
+    const H264Sps sps = {.chroma = 1, .poc_type = 0, .refs = 4, .mb_w = 2, .mb_h = 4};
+    H264Dpb d         = {0};
+    H264Slice s       = {.field = H264_TOP, .ref = 1, .idr = 1, .type = 2};
+    H264Ref now       = {.surface = 7};
+    h264_order(&d, &sps, &s, &now);
+    h264_mark(&d, &sps, &s, &now);
+    CHECK(d.n == 1 && d.ref[0].fields == H264_TOP);
+    s = (H264Slice){.field = H264_BOTTOM, .ref = 1, .poc_lsb = 1};
+    CHECK(h264_second(&d, &s));
+    now = (H264Ref){.surface = 99};
+    h264_order(&d, &sps, &s, &now);
+    CHECK(now.surface == 7 && now.top == 0 && now.bottom == 1);
+    h264_mark(&d, &sps, &s, &now);
+    CHECK(d.n == 1 && d.ref[0].fields == (H264_TOP | H264_BOTTOM) && d.ref[0].bottom == 1);
+    s   = (H264Slice){.field = H264_TOP, .ref = 1, .frame_num = 1, .poc_lsb = 2};
+    now = (H264Ref){.surface = 8};
+    CHECK(!h264_second(&d, &s));
+    h264_order(&d, &sps, &s, &now);
+    h264_mark(&d, &sps, &s, &now);
+    s   = (H264Slice){.field = H264_BOTTOM, .ref = 1, .frame_num = 1, .poc_lsb = 3, .active = {2}};
+    now = (H264Ref){0};
+    h264_order(&d, &sps, &s, &now);
+    int list[2][H264_LIST];
+    h264_ref_lists(&d, &sps, &s, &now, list);
+    CHECK(d.n == 2 && list[0][0] == 1 && list[0][1] == 2 && list[0][2] == 0 && list[0][3] == -1);
+    s.nmarks   = 1;
+    s.marks[0] = (H264Op){1, 0, 0};
+    h264_mark(&d, &sps, &s, &now);
+    CHECK(d.n == 2 && d.ref[1].fields == H264_BOTTOM && d.ref[0].fields == 3);
+}
+
+/**
  * Marking steps and order counts as large as a damaged stream can make them.
  * @return (void)
  */
@@ -207,5 +244,6 @@ int main(void) {
     references();
     order();
     extremes();
+    fields();
     TEST_DONE();
 }

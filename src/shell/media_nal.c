@@ -1,4 +1,6 @@
 #include "media_nal.h"
+#include "../image/imgutil.h"
+#include <math.h>
 #include "image.h"
 
 /**
@@ -293,6 +295,111 @@ Surface* media_yuv_surface(const u8* y, const u8* u, const u8* v, int w, int h, 
             s->px[row * s->stride + col] = 0xff000000u | (u32)CLAMP(r, 0, 255) << 16 |
                                            (u32)CLAMP(g, 0, 255) << 8 | (u32)CLAMP(b, 0, 255);
         }
+    return s;
+}
+
+enum { HDR_CODES = 1024, HDR_OUT = 4096 };
+
+typedef struct Hdr {
+    f32 light[HDR_CODES];
+    u8 shown[HDR_OUT];
+} Hdr;
+
+/**
+ * Return the light that a coded value of an HDR picture stands for, 1 being the white of paper.
+ * @param transfer (int) MEDIA_PQ or MEDIA_HLG
+ * @param e (f32) 0..1
+ * @return (f32)
+ */
+static f32 hdr_light(int transfer, f32 e) {
+    const f32 white = 203;
+    if (transfer == MEDIA_HLG) {
+        const f32 scene =
+            e <= 0.5f ? e * e / 3 : (expf((e - 0.55991073f) / 0.17883277f) + 0.28466892f) / 12;
+        return 1000 * powf(scene, 1.2f) / white;
+    }
+    const f32 root = powf(e, 1 / 78.84375f);
+    const f32 top  = MAX(root - 0.8359375f, 0);
+    return 10000 * powf(top / (18.8515625f - 18.6875f * root), 1 / 0.1593017578125f) / white;
+}
+
+/**
+ * Fill the tables of a way of coding.
+ * @param t (Hdr*)
+ * @param transfer (int)
+ * @return (void)
+ */
+static void hdr_tables(Hdr* t, int transfer) {
+    for (int i = 0; i < HDR_CODES; i++)
+        t->light[i] = hdr_light(transfer, (f32)i / (HDR_CODES - 1));
+    for (int i = 0; i < HDR_OUT; i++) {
+        const f32 x = (f32)i / (HDR_OUT - 1);
+        const f32 e = x <= 0.0031308f ? 12.92f * x : 1.055f * powf(x, 1 / 2.4f) - 0.055f;
+        t->shown[i] = (u8)(e * 255 + 0.5f);
+    }
+}
+
+/**
+ * Bring one pixel of linear BT.2020 light to what a screen of BT.709 shows: highlights are
+ * pressed below white, colors that it has not are cut.
+ * @param t (const Hdr*)
+ * @param in (const f32*) red, green, blue
+ * @return (u32) BGRA
+ */
+static u32 hdr_pixel(const Hdr* t, const f32* in) {
+    const f32 knee = 0.75f, peak = (1000.0f / 203 - 0.75f) / 0.25f;
+    f32 c[3]       = {1.6605f * in[0] - 0.5876f * in[1] - 0.0728f * in[2],
+                      -0.1246f * in[0] + 1.1329f * in[1] - 0.0083f * in[2],
+                      -0.0182f * in[0] - 0.1006f * in[1] + 1.1187f * in[2]};
+    const f32 most = MAX(c[0], MAX(c[1], c[2]));
+    f32 scale      = 1;
+    if (most > knee) {
+        const f32 x = (most - knee) / (1 - knee);
+        scale       = (knee + (1 - knee) * MIN(x * (1 + x / (peak * peak)) / (1 + x), 1)) / most;
+    }
+    u32 out = 0xff000000u;
+    for (int i = 0; i < 3; i++) {
+        const f32 x = CLAMP(c[i] * scale, 0, 1);
+        out |= (u32)t->shown[(int)(x * (HDR_OUT - 1) + 0.5f)] << (16 - 8 * i);
+    }
+    return out;
+}
+
+/**
+ * Convert an HDR picture of 10 bits, 4:2:0 in the top bits of 16 as P010 has them, with the
+ * colors of BT.2020, to what an ordinary screen shows.
+ * @param y (const u8*)
+ * @param uv (const u8*) the two chroma samples in turn
+ * @param w (int)
+ * @param h (int)
+ * @param ys (int) bytes of a row
+ * @param cs (int)
+ * @param transfer (int) MEDIA_PQ or MEDIA_HLG
+ * @param full (bool) the samples use all of their range
+ * @return (Surface*)
+ */
+Surface* media_hdr_surface(const u8* y, const u8* uv, int w, int h, int ys, int cs, int transfer,
+                           bool full) {
+    Surface* s = surface_new(w, h);
+    if (!s || !y || !uv)
+        return s;
+    Hdr* t = xmalloc(sizeof *t);
+    hdr_tables(t, transfer);
+    const f32 zero = full ? 0 : 64, span = full ? 1023 : 876, wide = full ? 1023 : 896;
+    for (int row = 0; row < h; row++)
+        for (int col = 0; col < w; col++) {
+            const u8* luma   = y + (ptrdiff_t)row * ys + col * 2;
+            const u8* chroma = uv + (ptrdiff_t)(row / 2) * cs + (col / 2) * 4;
+            const f32 l      = ((f32)(rd16le(luma) >> 6) - zero) / span;
+            const f32 u      = ((f32)(rd16le(chroma) >> 6) - 512) / wide;
+            const f32 v      = ((f32)(rd16le(chroma + 2) >> 6) - 512) / wide;
+            const f32 rgb[3] = {l + 1.4746f * v, l - 0.16455f * u - 0.57135f * v, l + 1.8814f * u};
+            f32 light[3];
+            for (int i = 0; i < 3; i++)
+                light[i] = t->light[(int)(CLAMP(rgb[i], 0, 1) * (HDR_CODES - 1) + 0.5f)];
+            s->px[row * s->stride + col] = hdr_pixel(t, light);
+        }
+    free(t);
     return s;
 }
 

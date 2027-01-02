@@ -286,22 +286,22 @@ bool h264_pps(Str nal, const H264Sps* sps, H264Pps* p) {
  * @param sps (const H264Sps*)
  * @param pps (const H264Pps*)
  * @param s (H264Slice*)
- * @return (bool) false: a field picture, which is not decoded
+ * @return (bool)
  */
 static bool slice_order(Bits* b, const H264Sps* sps, const H264Pps* pps, H264Slice* s) {
     s->frame_num = bits_get(b, sps->log2_frame_num + 4);
     if (!sps->frame_only && bits_get(b, 1))
-        return false;
+        s->field = bits_get(b, 1) ? H264_BOTTOM : H264_TOP;
     if (s->idr)
         bits_ue(b);
     if (sps->poc_type == 0) {
         s->poc_lsb = bits_get(b, sps->log2_poc + 4);
-        if (pps->pic_order)
+        if (pps->pic_order && !s->field)
             s->delta_bottom = bits_se(b);
     }
     if (sps->poc_type == 1 && !sps->delta_zero) {
         s->delta[0] = bits_se(b);
-        if (pps->pic_order)
+        if (pps->pic_order && !s->field)
             s->delta[1] = bits_se(b);
     }
     if (pps->redundant)
@@ -527,14 +527,14 @@ static void order_cycle(const H264Sps* sps, const H264Slice* s, u32 count, H264R
 }
 
 /**
- * Start a picture: give it its frame number and order count.
- * @param d (H264Dpb*) emptied by an IDR picture
+ * Work out the order counts of a picture from its header.
+ * @param d (H264Dpb*)
  * @param sps (const H264Sps*)
- * @param s (const H264Slice*) the first of the picture
+ * @param s (const H264Slice*)
  * @param current (H264Ref*)
  * @return (void)
  */
-void h264_order(H264Dpb* d, const H264Sps* sps, const H264Slice* s, H264Ref* current) {
+static void count_order(H264Dpb* d, const H264Sps* sps, const H264Slice* s, H264Ref* current) {
     if (s->idr) {
         d->n       = 0;
         d->poc_msb = d->poc_lsb = 0;
@@ -561,6 +561,41 @@ void h264_order(H264Dpb* d, const H264Sps* sps, const H264Slice* s, H264Ref* cur
         d->poc_msb = msb;
         d->poc_lsb = lsb;
     }
+}
+
+/**
+ * Tell whether a picture is the second field of the frame whose first field was the last one.
+ * @param d (const H264Dpb*)
+ * @param s (const H264Slice*)
+ * @return (bool)
+ */
+bool h264_second(const H264Dpb* d, const H264Slice* s) {
+    return d->half && s->field && s->field != d->half && !s->idr &&
+           s->frame_num == d->held.frame_num;
+}
+
+/**
+ * Start a picture: give it its frame number and order count. The second field of a frame gets
+ * the surface of the first, and adds its own order count.
+ * @param d (H264Dpb*) emptied by an IDR picture
+ * @param sps (const H264Sps*)
+ * @param s (const H264Slice*) the first of the picture
+ * @param current (H264Ref*) with a surface for a new frame
+ * @return (void)
+ */
+void h264_order(H264Dpb* d, const H264Sps* sps, const H264Slice* s, H264Ref* current) {
+    const bool second = h264_second(d, s);
+    count_order(d, sps, s, current);
+    current->fields = s->field ? (u8)s->field : H264_TOP | H264_BOTTOM;
+    if (!second)
+        return;
+    H264Ref whole = d->held;
+    if (s->field == H264_TOP)
+        whole.top = current->top;
+    else
+        whole.bottom = current->bottom;
+    whole.fields = (u8)s->field;
+    *current     = whole;
 }
 
 /**
@@ -623,6 +658,144 @@ static void first_list(const H264Dpb* d, const H264Sps* sps, const H264Slice* s,
 }
 
 /**
+ * The key that sorts a frame of references before a list of fields is made of it.
+ * @param r (const H264Ref*)
+ * @param sps (const H264Sps*)
+ * @param s (const H264Slice*)
+ * @param current (const H264Ref*)
+ * @param l (int)
+ * @return (i64)
+ */
+static i64 frame_place(const H264Ref* r, const H264Sps* sps, const H264Slice* s,
+                       const H264Ref* current, int l) {
+    const i64 last = (i64)1 << 40;
+    if (r->longterm)
+        return r->long_idx;
+    if (s->type != 1)
+        return -(i64)pic_num(r, sps, current->frame_num);
+    const int poc    = r->fields == H264_TOP      ? r->top
+                       : r->fields == H264_BOTTOM ? r->bottom
+                                                  : MIN(r->top, r->bottom);
+    const int now    = s->field == H264_TOP ? current->top : current->bottom;
+    const bool later = poc > now;
+    return (later != (l == 1) ? last : 0) + (later ? (i64)poc : -(i64)poc);
+}
+
+/**
+ * Return the next frame of a sorted list that has a field of one kind, and step over it.
+ * @param d (const H264Dpb*)
+ * @param frames (const int*)
+ * @param n (int)
+ * @param at (int*)
+ * @param field (int) H264_TOP or H264_BOTTOM
+ * @return (int) the field as a list has it, or -1
+ */
+static int next_field(const H264Dpb* d, const int* frames, int n, int* at, int field) {
+    while (*at < n) {
+        const int i = frames[(*at)++];
+        if (d->ref[i].fields & field)
+            return i * 2 + (field == H264_BOTTOM);
+    }
+    return -1;
+}
+
+/**
+ * Append the fields of short or long frames to a list, the kinds in turn, the own kind first.
+ * @param d (const H264Dpb*)
+ * @param sps (const H264Sps*)
+ * @param s (const H264Slice*)
+ * @param current (const H264Ref*)
+ * @param l (int)
+ * @param longterm (bool)
+ * @param list (int*)
+ * @param used (int) entries that are there
+ * @return (int) entries that are there then
+ */
+static int add_fields(const H264Dpb* d, const H264Sps* sps, const H264Slice* s,
+                      const H264Ref* current, int l, bool longterm, int* list, int used) {
+    int frames[H264_REFS], n = 0;
+    i64 keys[H264_REFS];
+    for (int i = 0; i < d->n; i++) {
+        if (d->ref[i].longterm != longterm)
+            continue;
+        const i64 key = frame_place(&d->ref[i], sps, s, current, l);
+        int at        = n++;
+        for (; at > 0 && keys[at - 1] > key; at--) {
+            keys[at]   = keys[at - 1];
+            frames[at] = frames[at - 1];
+        }
+        keys[at]   = key;
+        frames[at] = i;
+    }
+    int field = s->field, same = 0, other = 0;
+    while (used < H264_LIST) {
+        int* at = field == s->field ? &same : &other;
+        int f   = next_field(d, frames, n, at, field);
+        if (f < 0) {
+            field ^= H264_TOP | H264_BOTTOM;
+            f = next_field(d, frames, n, field == s->field ? &same : &other, field);
+            if (f < 0)
+                break;
+        }
+        list[used++] = f;
+        field ^= H264_TOP | H264_BOTTOM;
+    }
+    return used;
+}
+
+/**
+ * Sort all reference fields into the order a list starts in.
+ * @param d (const H264Dpb*)
+ * @param sps (const H264Sps*)
+ * @param s (const H264Slice*)
+ * @param current (const H264Ref*)
+ * @param l (int)
+ * @param list (int*) twice the index into the references, and 1 for a bottom field; -1: none
+ * @return (void)
+ */
+static void first_fields(const H264Dpb* d, const H264Sps* sps, const H264Slice* s,
+                         const H264Ref* current, int l, int* list) {
+    for (int i = 0; i < H264_LIST; i++)
+        list[i] = -1;
+    const int used = add_fields(d, sps, s, current, l, false, list, 0);
+    add_fields(d, sps, s, current, l, true, list, used);
+}
+
+/**
+ * Return the number that a field reference has as seen from the current field.
+ * @param d (const H264Dpb*)
+ * @param sps (const H264Sps*)
+ * @param s (const H264Slice*)
+ * @param i (int) index of its frame
+ * @param field (int) H264_TOP or H264_BOTTOM
+ * @return (int)
+ */
+static int field_num(const H264Dpb* d, const H264Sps* sps, const H264Slice* s, int i, int field) {
+    const H264Ref* r = &d->ref[i];
+    const int frame  = r->longterm ? r->long_idx : pic_num(r, sps, s->frame_num);
+    return 2 * frame + (field == s->field);
+}
+
+/**
+ * Find the field that a number names.
+ * @param d (const H264Dpb*)
+ * @param sps (const H264Sps*)
+ * @param s (const H264Slice*)
+ * @param longterm (bool)
+ * @param num (int)
+ * @return (int) as a list has it, or -1
+ */
+static int find_field(const H264Dpb* d, const H264Sps* sps, const H264Slice* s, bool longterm,
+                      int num) {
+    for (int i = 0; i < d->n; i++)
+        for (int field = H264_TOP; field <= H264_BOTTOM; field++)
+            if (d->ref[i].longterm == longterm && d->ref[i].fields & field &&
+                field_num(d, sps, s, i, field) == num)
+                return i * 2 + (field == H264_BOTTOM);
+    return -1;
+}
+
+/**
  * Find the reference that a reordering step names.
  * @param d (const H264Dpb*)
  * @param sps (const H264Sps*)
@@ -649,15 +822,16 @@ static int find_ref(const H264Dpb* d, const H264Sps* sps, u32 now, bool longterm
  * @return (void)
  */
 static void reorder(const H264Dpb* d, const H264Sps* sps, const H264Slice* s, int l, int* list) {
-    const u32 max = 1u << (sps->log2_frame_num + 4);
-    u32 predicted = s->frame_num;
+    const u32 max = (1u << (sps->log2_frame_num + 4)) << (s->field != 0);
+    const u32 now = s->field ? 2 * s->frame_num + 1 : s->frame_num;
+    u32 predicted = now;
     for (int i = 0; i < s->nmods[l] && i <= s->active[l]; i++) {
         const H264Op m = s->mods[l][i];
         if (m.op < 2)
             predicted = (m.op ? predicted + m.a + 1 : predicted - m.a - 1) & (max - 1);
-        const int num =
-            m.op == 2 ? (int)m.a : (int)predicted - (predicted > s->frame_num ? (int)max : 0);
-        const int found = find_ref(d, sps, s->frame_num, m.op == 2, num);
+        const int num   = m.op == 2 ? (int)m.a : (int)predicted - (predicted > now ? (int)max : 0);
+        const int found = s->field ? find_field(d, sps, s, m.op == 2, num)
+                                   : find_ref(d, sps, s->frame_num, m.op == 2, num);
         int at          = i;
         while (at < H264_LIST - 1 && list[at] != found)
             at++;
@@ -672,15 +846,16 @@ static void reorder(const H264Dpb* d, const H264Sps* sps, const H264Slice* s, in
  * @param sps (const H264Sps*)
  * @param s (const H264Slice*)
  * @param current (const H264Ref*)
- * @param list (int[2][H264_LIST]) indexes into the references, -1 where there is none
+ * @param list (int[2][H264_LIST]) indexes into the references, for a field picture twice that and
+ * 1 for a bottom field, -1 where there is none
  * @return (void)
  */
 void h264_ref_lists(const H264Dpb* d, const H264Sps* sps, const H264Slice* s,
                     const H264Ref* current, int list[2][H264_LIST]) {
     const int lists = s->type == 1 ? 2 : s->type == 0 || s->type == 3;
     for (int l = 0; l < 2; l++)
-        first_list(d, sps, s, current, l, list[l]);
-    if (lists == 2 && d->n > 1 && !memcmp(list[0], list[1], sizeof list[0])) {
+        (s->field ? first_fields : first_list)(d, sps, s, current, l, list[l]);
+    if (lists == 2 && list[1][1] >= 0 && !memcmp(list[0], list[1], sizeof list[0])) {
         const int first = list[1][0];
         list[1][0]      = list[1][1];
         list[1][1]      = first;
@@ -724,6 +899,51 @@ static void slide(H264Dpb* d, const H264Sps* sps, u32 now) {
                 oldest = i;
         drop(d, MAX(oldest, 0));
     }
+}
+
+/**
+ * Take one field out of the references.
+ * @param d (H264Dpb*)
+ * @param f (int) as a list has it, -1: none
+ * @return (void)
+ */
+static void drop_field(H264Dpb* d, int f) {
+    if (f < 0)
+        return;
+    d->ref[f / 2].fields &= (u8) ~(f % 2 ? H264_BOTTOM : H264_TOP);
+    if (!d->ref[f / 2].fields)
+        drop(d, f / 2);
+}
+
+/**
+ * Carry out one marking step of a field picture.
+ * @param d (H264Dpb*)
+ * @param sps (const H264Sps*)
+ * @param s (const H264Slice*)
+ * @param m (H264Op)
+ * @param current (H264Ref*)
+ * @return (bool) false: it is one that frames do the same way
+ */
+static bool mark_field(H264Dpb* d, const H264Sps* sps, const H264Slice* s, H264Op m,
+                       H264Ref* current) {
+    const int num = (int)(2 * s->frame_num + 1 - m.a - 1);
+    if (m.op == 1) {
+        drop_field(d, find_field(d, sps, s, false, num));
+    } else if (m.op == 2) {
+        drop_field(d, find_field(d, sps, s, true, (int)m.a));
+    } else if (m.op == 3) {
+        const int f = find_field(d, sps, s, false, num);
+        for (int i = d->n - 1; f >= 0 && i >= 0; i--)
+            if (i != f / 2 && d->ref[i].longterm && d->ref[i].long_idx == (int)m.b)
+                drop(d, i);
+        const int at = find_field(d, sps, s, false, num);
+        if (at >= 0) {
+            d->ref[at / 2].longterm = true;
+            d->ref[at / 2].long_idx = (int)m.b;
+        }
+    } else
+        return false;
+    return true;
 }
 
 /**
@@ -775,7 +995,50 @@ static void mark_one(H264Dpb* d, const H264Sps* sps, H264Op m, H264Ref* current)
 }
 
 /**
- * Keep a decoded reference picture and let go of those it replaces.
+ * Carry out the marking steps of a picture.
+ * @param d (H264Dpb*)
+ * @param sps (const H264Sps*)
+ * @param s (const H264Slice*)
+ * @param current (H264Ref*)
+ * @return (void)
+ */
+static void mark_all(H264Dpb* d, const H264Sps* sps, const H264Slice* s, H264Ref* current) {
+    for (int i = 0; i < s->nmarks; i++)
+        if (!s->field || !mark_field(d, sps, s, s->marks[i], current))
+            mark_one(d, sps, s->marks[i], current);
+}
+
+/**
+ * Add a second field to its frame among the references.
+ * @param d (H264Dpb*)
+ * @param sps (const H264Sps*)
+ * @param s (const H264Slice*)
+ * @param current (const H264Ref*)
+ * @return (bool) false: its first field is not one
+ */
+static bool mark_second(H264Dpb* d, const H264Sps* sps, const H264Slice* s,
+                        const H264Ref* current) {
+    H264Ref kept = *current;
+    mark_all(d, sps, s, &kept);
+    for (int i = 0; i < d->n; i++) {
+        H264Ref* r = &d->ref[i];
+        if (r->surface != current->surface)
+            continue;
+        r->top    = current->top;
+        r->bottom = current->bottom;
+        r->fields |= (u8)s->field;
+        if (kept.longterm) {
+            r->longterm = true;
+            r->long_idx = kept.long_idx;
+        }
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Keep a decoded reference picture and let go of those it replaces; a first field is remembered
+ * for the second one.
  * @param d (H264Dpb*)
  * @param sps (const H264Sps*)
  * @param s (const H264Slice*) the first of the picture
@@ -783,13 +1046,15 @@ static void mark_one(H264Dpb* d, const H264Sps* sps, H264Op m, H264Ref* current)
  * @return (void)
  */
 void h264_mark(H264Dpb* d, const H264Sps* sps, const H264Slice* s, const H264Ref* current) {
-    H264Ref kept = *current;
-    if (!s->ref)
+    H264Ref kept      = *current;
+    const bool second = h264_second(d, s);
+    d->half           = second ? 0 : s->field;
+    d->held           = *current;
+    if (!s->ref || (second && mark_second(d, sps, s, current)))
         return;
     kept.longterm = s->idr && s->keep_long;
     kept.long_idx = 0;
-    for (int i = 0; i < s->nmarks; i++)
-        mark_one(d, sps, s->marks[i], &kept);
+    mark_all(d, sps, s, &kept);
     slide(d, sps, kept.frame_num);
     d->ref[d->n++] = kept;
 }
