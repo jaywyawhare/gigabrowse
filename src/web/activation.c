@@ -233,8 +233,7 @@ static void click_labeled(Web* me, Element* e, WebEvent* ev) {
     if (!c || !hit || web_el_disabled(c) || node_contains(&c->n, hit))
         return;
     for (Node* n = hit; n && n != &e->n; n = n->parent)
-        if (is_el(n) && (web_activation_target((Element*)n) || interactive(n) ||
-                         el_has((Element*)n, A_tabindex)))
+        if (is_el(n) && (web_activation_target((Element*)n) || interactive(n)))
             return;
     web_click(me, c, ev->trusted);
 }

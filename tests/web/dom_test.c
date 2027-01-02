@@ -18,6 +18,17 @@ static void same_style(void) {
 }
 
 /**
+ * Check clicks on a label's focusable filler.
+ * @return (void)
+ */
+static void labels(void) {
+    wt_run("labels",
+           "<body><label><input type=checkbox id=c><span tabindex=0 id=s>x</span></label><script>"
+           "s.click(); eq(c.checked, true, 'focusable filler toggles'); "
+           "done();</script>");
+}
+
+/**
  * Test the DOM from script where ranges, observers, shadow trees and elements meet.
  * @return (int)
  */
@@ -43,6 +54,7 @@ int main(void) {
         "document.addEventListener('selectionchange', () => done()); getSelection().collapse(a, "
         "0);</script>");
     same_style();
+    labels();
     wt_run("observers", "<body><ul id=u></ul><script>\n"
                         "const seen = []; const o = new MutationObserver((l, me) => { for (const m "
                         "of l) seen.push(m.type + ':' + (m.attributeName || m.addedNodes.length + "
