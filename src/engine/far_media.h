@@ -59,6 +59,7 @@ typedef struct MmSlot {
 
 typedef struct MmSink {
     u32 rate, channels, latency;
+    Str device;
 } MmSink;
 
 typedef struct MmReady {
@@ -174,6 +175,7 @@ FarMedia* far_media_serve(IpcHandle h, struct NetGate* gate);
 void far_media_leave(FarMedia* m);
 void far_media_calls(FarMedia* m);
 u32 far_media_codecs(void);
+void far_media_output_named(const char* name, const char* id);
 struct LiveListener;
 bool far_lent_take(u64 token, const struct LiveListener* l, bool* sound);
 void far_lent_end(u64 token);

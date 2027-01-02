@@ -2378,6 +2378,7 @@ bool plat_compose(Win* w, Surface* out);
 void plat_tick(void);
 void plat_turn(void);
 void plat_media_init(void);
+int mac_outputs(CaptureDevice* out, int max);
 
 typedef enum { SK_PRESS, SK_NEXT, SK_STOP } StuckKey;
 

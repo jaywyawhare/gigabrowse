@@ -6,7 +6,7 @@
 #include <sys/wait.h>
 
 static struct {
-    _Atomic int opened, closed, sinks, heard, wrong;
+    _Atomic int opened, closed, sinks, heard, wrong, named;
 }* both;
 
 typedef struct Fake {
@@ -153,7 +153,7 @@ static int f_samples(void* dec, Str s, f32* out, int cap) {
  */
 static void* f_play(void* ud) {
     Fake* k  = ud;
-    f32 last = 0, some[2 * 256];
+    f32 last = 0, some[8 * 256];
     while (!atomic_load(&k->stop)) {
         k->pull(k->ud, some, 256);
         for (int i = 0; i < 256 * k->channels; i += k->channels) {
@@ -176,19 +176,21 @@ static void* f_play(void* ud) {
  * MediaPlatform.sink_open.
  * @param rate (int)
  * @param channels (int)
+ * @param device (const char*) empty: the system's own choice
  * @param pull (void (*)(void* ud, f32* out, int n))
  * @param ud (void*)
  * @param latency (f64*)
  * @return (void*)
  */
-static void* f_sink(int rate, int channels, void (*pull)(void* ud, f32* out, int n), void* ud,
-                    f64* latency) {
+static void* f_sink(int rate, int channels, const char* device,
+                    void (*pull)(void* ud, f32* out, int n), void* ud, f64* latency) {
     UNUSED(rate);
     Fake* k     = xcalloc(1, sizeof *k);
     k->pull     = pull;
     k->ud       = ud;
     k->channels = channels;
     *latency    = 30;
+    atomic_fetch_add(&both->named, !strcmp(device, "the card"));
     pthread_create(&k->th, NULL, f_play, k);
     atomic_fetch_add(&both->sinks, 1);
     return k;
@@ -260,7 +262,7 @@ static bool pictures(void) {
             const MediaFrame* m = got.f[i];
             const int w = turn < 10 ? 40 : 20, h = turn < 10 ? 30 : 10;
             const u32 px = i == 8 ? (u32)sizeof big : (u32)(turn + i);
-            ok           = m->s->w == w && m->s->h == h && m->w == 2 * w && m->s->px[0] == px &&
+            ok = m->s->w == w && m->s->h == h && m->w == 2 * w && m->s->px[0] == px &&
                  m->s->px[w * h - 1] == px && fabs(m->pts - turn - (i == 8 ? 9 : i) / 10.0) < 1e-9;
         }
         for (int i = 0; i < got.n - (turn == 19); i++)
@@ -360,12 +362,12 @@ static int player(IpcHandle h) {
         return 2;
     f32 at      = 0;
     f64 latency = 0;
-    void* sink  = media_platform()->sink_open(48000, 2, ramp, &at, &latency);
+    void* sink  = media_platform()->sink_open(48000, 2, "a name", ramp, &at, &latency);
     if (!sink || latency < 30)
         return 3;
     usleep(400000);
     media_platform()->sink_close(sink);
-    void* left = media_platform()->sink_open(48000, 2, ramp, &at, &latency);
+    void* left = media_platform()->sink_open(48000, 2, "", ramp, &at, &latency);
     return left ? 0 : 4;
 }
 
@@ -451,6 +453,7 @@ int main(void) {
     liar_protocol = &far_media_protocol;
     liar_block    = likely;
     media_set_platform(&fake);
+    far_media_output_named("a name", "the card");
     CHECK(far_media_codecs() == (1u << CODEC_H264 | 1u << CODEC_AAC));
     const int fault = with(player);
     if (fault)
@@ -460,6 +463,7 @@ int main(void) {
         usleep(10000);
     CHECK(atomic_load(&both->sinks) == 0);
     CHECK(atomic_load(&both->wrong) == 0);
+    CHECK(atomic_load(&both->named) == 1);
     CHECK(atomic_load(&both->heard) > 5000);
     CHECK(atomic_load(&both->opened) == atomic_load(&both->closed));
     const f64 end = now_ms() + 5000;

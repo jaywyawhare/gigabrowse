@@ -155,7 +155,7 @@ static void steer(LivePlayer* p) {
     if (want) {
         f64 late = 0;
         void* sink =
-            !media_silent() && m->sink_open ? m->sink_open(LIVE_RATE, 2, pull, p, &late) : NULL;
+            !media_silent() && m->sink_open ? m->sink_open(LIVE_RATE, 2, "", pull, p, &late) : NULL;
         p->null_sink = !sink;
         if (!sink)
             sink = null_sink_open(LIVE_RATE, 2, pull, p);

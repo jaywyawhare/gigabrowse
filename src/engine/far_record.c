@@ -179,6 +179,8 @@ void far_devices_give(Far* f, Buf* out) {
         CaptureDevice d = all[i];
         memset(d.label, 0, sizeof d.label);
         name_for(f, all[i].id, d.id);
+        if (d.output)
+            far_media_output_named(d.id, all[i].id);
         if (h->permission &&
             far_permission(f, d.camera ? PERM_CAMERA : PERM_MICROPHONE) == PERM_ALLOW)
             memcpy(d.label, all[i].label, sizeof d.label);
@@ -199,7 +201,8 @@ static void true_name(Far* f, CaptureWish* w) {
     const int n = h->devices ? h->devices(h->ud, all, DEVICES_MOST) : 0;
     for (int i = 0; i < n && i < DEVICES_MOST; i++) {
         name_for(f, all[i].id, name);
-        if (all[i].camera == (w->what == PERM_CAMERA) && !strcmp(name, w->device)) {
+        if (!all[i].output && all[i].camera == (w->what == PERM_CAMERA) &&
+            !strcmp(name, w->device)) {
             memcpy(w->device, all[i].id, sizeof w->device);
             return;
         }

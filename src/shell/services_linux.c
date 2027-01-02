@@ -104,6 +104,8 @@ static struct {
     void (*ctx_disconnect)(void*);
     void (*ctx_unref)(void*);
     void* (*src_list)(void*, void (*)(void*, const void*, int, void*), void*);
+    void* (*sink_list)(void*, void (*)(void*, const void*, int, void*), void*);
+    void* (*sink_named)(void*, const char*, void (*)(void*, const void*, int, void*), void*);
     void (*op_unref)(void*);
     int (*op_state)(void*);
 } pulse;
@@ -794,6 +796,8 @@ static bool pulse_load(void) {
                                          "pa_context_disconnect",
                                          "pa_context_unref",
                                          "pa_context_get_source_info_list",
+                                         "pa_context_get_sink_info_list",
+                                         "pa_context_get_sink_info_by_name",
                                          "pa_operation_unref",
                                          "pa_operation_get_state",
                                          NULL};
@@ -899,6 +903,38 @@ static void pulse_source(void* ctx, const void* info, int eol, void* ud) {
     list->n++;
 }
 
+typedef struct PulseSink {
+    const char* name;
+    u32 index;
+    const char* desc;
+    int format;
+    u32 rate;
+    u8 channels;
+} PulseSink;
+
+/**
+ * Take one Pulse sink, unless it is in the list.
+ * @param ctx (void*)
+ * @param info (const void*)
+ * @param eol (int)
+ * @param ud (void*) PulseList
+ * @return (void)
+ */
+static void pulse_sink(void* ctx, const void* info, int eol, void* ud) {
+    PulseList* list    = ud;
+    const PulseSink* s = info;
+    UNUSED(ctx);
+    if (eol || !s || !s->name || list->n >= list->max)
+        return;
+    for (int i = 0; i < list->n; i++)
+        if (!strcmp(list->out[i].id, s->name))
+            return;
+    CaptureDevice* d = &list->out[list->n++];
+    *d               = (CaptureDevice){.output = true, .channels = s->channels};
+    snprintf(d->id, sizeof d->id, "%s", s->name);
+    snprintf(d->label, sizeof d->label, "%s", s->desc ? s->desc : s->name);
+}
+
 /**
  * Wait until a Pulse context is ready or has failed.
  * @param loop (void*)
@@ -918,15 +954,28 @@ static bool pulse_ready(void* loop, void* ctx) {
 }
 
 /**
- * List Pulse sources that can record.
+ * Run one of the lists of a Pulse context to its end.
+ * @param loop (void*)
+ * @param op (void*) may be NULL
+ * @return (void)
+ */
+static void pulse_finish(void* loop, void* op) {
+    for (int i = 0; op && pulse.op_state(op) == 0 && i < 200; i++)
+        pulse.loop_iterate(loop, 1, NULL);
+    if (op)
+        pulse.op_unref(op);
+}
+
+/**
+ * List the Pulse sources that can record, or the sinks, the default one first.
  * @param out (CaptureDevice*)
  * @param max (int)
+ * @param sinks (bool)
  * @return (int)
  */
-static int pulse_mics(CaptureDevice* out, int max) {
+static int pulse_devices(CaptureDevice* out, int max, bool sinks) {
     PulseList list = {.out = out, .max = max};
-    void *ctx, *op;
-    int n = 0;
+    void* ctx;
     if (!pulse_load() || !pulse.loop_new || max < 1)
         return 0;
     list.loop = pulse.loop_new();
@@ -938,16 +987,15 @@ static int pulse_mics(CaptureDevice* out, int max) {
             pulse.loop_free(list.loop);
         return 0;
     }
-    op = pulse.src_list(ctx, pulse_source, &list);
-    for (int i = 0; op && pulse.op_state(op) == 0 && i < 200; i++)
-        pulse.loop_iterate(list.loop, 1, NULL);
-    if (op)
-        pulse.op_unref(op);
-    n = list.n;
+    if (sinks) {
+        pulse_finish(list.loop, pulse.sink_named(ctx, "@DEFAULT_SINK@", pulse_sink, &list));
+        pulse_finish(list.loop, pulse.sink_list(ctx, pulse_sink, &list));
+    } else
+        pulse_finish(list.loop, pulse.src_list(ctx, pulse_source, &list));
     pulse.ctx_disconnect(ctx);
     pulse.ctx_unref(ctx);
     pulse.loop_free(list.loop);
-    return n;
+    return list.n;
 }
 
 /**
@@ -1041,14 +1089,14 @@ static int cam_list(CaptureDevice* out, int max) {
 static int devices(CaptureDevice* out, int max) {
     int n = cam_list(out, max);
     if (n < max) {
-        int m = pulse_mics(out + n, max - n);
+        int m = pulse_devices(out + n, max - n, false);
         if (!m)
             m = alsa_mics(out + n, max - n);
         if (!m)
             m = pw_mics(out + n, max - n);
         n += m;
     }
-    return n;
+    return n + pulse_devices(out + n, max - n, true);
 }
 
 /**
@@ -1063,7 +1111,7 @@ static PermState access_to(Permission what, bool ask) {
     if (what == PERM_CAMERA)
         return cam_list(&one, 1) ? PERM_ALLOW : PERM_BLOCK;
     if (what == PERM_MICROPHONE) {
-        if (pulse_mics(&one, 1) || alsa_mics(&one, 1) || pw_mics(&one, 1))
+        if (pulse_devices(&one, 1, false) || alsa_mics(&one, 1) || pw_mics(&one, 1))
             return PERM_ALLOW;
         return PERM_BLOCK;
     }
@@ -1570,7 +1618,8 @@ void services_linux(void) {
     geo_start();
     if (g_svc.place)
         services.locate = locate;
-    if (cam_list(&one, 1) || pulse_mics(&one, 1) || alsa_mics(&one, 1) || pw_mics(&one, 1)) {
+    if (cam_list(&one, 1) || pulse_devices(&one, 1, false) || alsa_mics(&one, 1) ||
+        pw_mics(&one, 1) || pulse_devices(&one, 1, true)) {
         services.devices = devices;
         services.access  = access_to;
         services.record  = record;

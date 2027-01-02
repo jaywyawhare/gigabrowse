@@ -354,6 +354,24 @@ typedef struct PaSpec {
     u8 channels;
 } PaSpec;
 
+typedef struct PaMap {
+    u8 channels;
+    int at[32];
+} PaMap;
+
+/**
+ * Say where the speakers of Web Audio's layouts are, which PulseAudio would order otherwise.
+ * @param channels (int)
+ * @return (PaMap) of no channels: leave it to the system
+ */
+static PaMap web_order(int channels) {
+    if (channels == 4)
+        return (PaMap){4, {1, 2, 5, 6}};
+    if (channels == 6)
+        return (PaMap){6, {1, 2, 3, 7, 5, 6}};
+    return (PaMap){0};
+}
+
 static struct {
     void* lib;
     VaDisplay (*get_drm)(int);
@@ -1911,13 +1929,14 @@ static void sink_close(void* sink) {
  * MediaPlatform.sink_open.
  * @param rate (int)
  * @param channels (int)
+ * @param device (const char*) empty: the system's own choice
  * @param pull (void (*)(void* ud, f32* out, int n))
  * @param ud (void*)
  * @param latency (f64*)
  * @return (void*)
  */
-static void* sink_open(int rate, int channels, void (*pull)(void* ud, f32* out, int n), void* ud,
-                       f64* latency) {
+static void* sink_open(int rate, int channels, const char* device,
+                       void (*pull)(void* ud, f32* out, int n), void* ud, f64* latency) {
     if (rate < 1 || channels < 1)
         return NULL;
     Sink* s     = xcalloc(1, sizeof *s);
@@ -1927,10 +1946,11 @@ static void* sink_open(int rate, int channels, void (*pull)(void* ud, f32* out, 
     s->pull     = pull;
     s->ud       = ud;
     pthread_mutex_init(&s->lock, NULL);
-    PaSpec spec = {PA_FLOAT32LE, (u32)rate, (u8)channels};
+    PaSpec spec     = {PA_FLOAT32LE, (u32)rate, (u8)channels};
+    const PaMap map = web_order(channels);
     if (g_pa.simple_new)
-        s->pa = g_pa.simple_new(NULL, "gigabrowse", PA_STREAM_PLAY, NULL, "playback", &spec, NULL,
-                                NULL, NULL);
+        s->pa = g_pa.simple_new(NULL, "gigabrowse", PA_STREAM_PLAY, *device ? device : NULL,
+                                "playback", &spec, map.channels ? &map : NULL, NULL, NULL);
     s->pulse = s->pa != NULL;
     if (!s->pulse && g_alsa.open) {
         if (g_alsa.open(&s->alsa, "default", ALSA_PLAY, 0) ||

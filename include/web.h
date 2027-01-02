@@ -368,7 +368,8 @@ typedef enum { FACING_UNKNOWN, FACING_USER, FACING_ENVIRONMENT } CaptureFacing;
 
 typedef struct CaptureDevice {
     char id[80], label[80];
-    bool camera;
+    bool camera, output;
+    u8 channels;
     u8 facing;
     int n_modes;
     LiveFit modes[CAPTURE_MODES];

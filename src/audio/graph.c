@@ -106,11 +106,11 @@ AudioNode* audio_node_new(AudioGraph* g, const AudioSpec* s) {
     n->from      = INFINITY;
     n->until     = INFINITY;
     n->source    = s->kind == AUDIO_CONSTANT || s->kind == AUDIO_OSCILLATOR ||
-                s->kind == AUDIO_BUFFER || (s->kind == AUDIO_HOOK && s->hook.source);
-    n->in       = xcalloc((size_t)n->ninputs + 1, sizeof *n->in);
-    n->out      = xcalloc((size_t)n->noutputs + 1, sizeof *n->out);
-    n->out_room = xcalloc((size_t)n->noutputs + 1, sizeof *n->out_room);
-    n->p        = xcalloc((size_t)n->nparams + 1, sizeof *n->p);
+                   s->kind == AUDIO_BUFFER || (s->kind == AUDIO_HOOK && s->hook.source);
+    n->in        = xcalloc((size_t)n->ninputs + 1, sizeof *n->in);
+    n->out       = xcalloc((size_t)n->noutputs + 1, sizeof *n->out);
+    n->out_room  = xcalloc((size_t)n->noutputs + 1, sizeof *n->out_room);
+    n->p         = xcalloc((size_t)n->nparams + 1, sizeof *n->p);
     if (n->ops->size)
         n->my = xcalloc(1, n->ops->size);
     for (int i = 0; i < n->nparams; i++)
@@ -576,6 +576,18 @@ static void run_node(AudioGraph* g, AudioNode* n, u64 frame) {
     for (int i = 0; i < n->ninputs && !n->looped; i++)
         in[i] = gather(n, i);
     n->ops->run(n, in);
+}
+
+/**
+ * Render another number of channels from the next block on.
+ * @param g (AudioGraph*)
+ * @param channels (int) 1 to AUDIO_CHANNELS
+ * @return (void)
+ */
+void audio_graph_set_channels(AudioGraph* g, int channels) {
+    pthread_mutex_lock(&g->rendering);
+    g->channels = channels;
+    pthread_mutex_unlock(&g->rendering);
 }
 
 /**

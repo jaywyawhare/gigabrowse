@@ -215,8 +215,8 @@ typedef struct MediaPlatform {
     void* (*audio_open)(const MediaFormat* f);
     int (*audio_decode)(void* dec, Str packet, f32* out, int cap);
     void (*audio_close)(void* dec);
-    void* (*sink_open)(int rate, int channels, void (*pull)(void* ud, f32* out, int n), void* ud,
-                       f64* latency_ms);
+    void* (*sink_open)(int rate, int channels, const char* device,
+                       void (*pull)(void* ud, f32* out, int n), void* ud, f64* latency_ms);
     void (*sink_close)(void* sink);
     void* (*picture_encoder)(const MediaEncode* e, void (*out)(void* ud, const MediaPacket* p),
                              void* ud);
@@ -280,11 +280,13 @@ typedef struct MediaMixer {
     bool (*idle)(void* ud);
     void (*state)(void* ud, bool running);
     void (*over)(void* ud);
+    void (*opens)(void* ud, int channels);
 } MediaMixer;
 
 typedef struct MediaOut MediaOut;
 MediaOut* media_out_new(const MediaMixer* m, f64 wish_ms);
 void media_out_run(MediaOut* o, bool on);
+void media_out_move(MediaOut* o, const char* device, int channels, bool nowhere);
 void media_out_free(MediaOut* o);
 
 typedef struct MediaTap MediaTap;

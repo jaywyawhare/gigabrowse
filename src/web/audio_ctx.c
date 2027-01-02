@@ -136,7 +136,9 @@ void audio_obj_busy(AudioObj* o, bool on) {
  * @param type (void*)
  * @return (void)
  */
-static void fire(Web* w, JSValue ctx, void* type) { web_fire(w, ctx, str_c(type), (EventInit){0}); }
+void audio_ctx_fire(Web* w, JSValue ctx, void* type) {
+    web_fire(w, ctx, str_c(type), (EventInit){0});
+}
 
 /**
  * Note a state and have the page told of it.
@@ -148,7 +150,7 @@ static void enter_state(AudioCtx* c, u8 state) {
     if (c->state == state)
         return;
     c->state = state;
-    web_post_task(c->t.o.w, fire, SELF(c), "statechange", 0);
+    web_post_task(c->t.o.w, audio_ctx_fire, SELF(c), "statechange", 0);
     if (c->t.o.w->page && !c->offline)
         page_media_changed(c->t.o.w->page);
 }
@@ -251,7 +253,7 @@ static void now_loud(AudioCtx* c, u64 on, void* data) {
  */
 static void listen(AudioLink* l, const f32* v) {
     f32 most = 0;
-    for (int i = 0; i < 2 * AUDIO_BLOCK; i++)
+    for (int i = 0; i < AUDIO_SINK_MOST * AUDIO_BLOCK; i++)
         most = MAX(most, fabsf(v[i]));
     l->quiet        = most > 1e-4f ? 0 : l->quiet + AUDIO_BLOCK;
     const bool loud = l->quiet < (u64)(3 * audio_graph_rate(l->g)) && (l->loud || !l->quiet);
@@ -268,23 +270,55 @@ static void listen(AudioLink* l, const f32* v) {
  * @return (void)
  */
 static void out_render(void* ud, f32* out, int n) {
-    AudioLink* l         = ud;
-    f32* const planar[2] = {l->rest[0], l->rest[1]};
+    AudioLink* l = ud;
+    f32* planar[AUDIO_SINK_MOST];
+    for (int c = 0; c < AUDIO_SINK_MOST; c++)
+        planar[c] = l->rest[c];
     atomic_store(&l->heard, now_ms());
     for (int i = 0; i < n;) {
         if (!l->left) {
+            memset(l->rest, 0, sizeof l->rest);
             audio_graph_render(l->g, planar);
             listen(l, l->rest[0]);
             l->left = AUDIO_BLOCK;
         }
         const int part = MIN(n - i, l->left), from = AUDIO_BLOCK - l->left;
-        for (int k = 0; k < 2 * part; k++) {
-            const f32 v    = l->rest[k & 1][from + k / 2];
-            out[2 * i + k] = v == v ? CLAMP(v, -1, 1) : 0;
+        for (int k = 0; k < l->channels * part; k++) {
+            const f32 v              = l->rest[k % l->channels][from + k / l->channels];
+            out[l->channels * i + k] = v == v ? CLAMP(v, -1, 1) : 0;
         }
         l->left -= part;
         i += part;
     }
+}
+
+/**
+ * MediaMixer.opens.
+ * @param ud (void*) AudioLink
+ * @param channels (int)
+ * @return (void)
+ */
+static void out_opens(void* ud, int channels) { ((AudioLink*)ud)->channels = channels; }
+
+/**
+ * Return how many channels the output of a context is to have.
+ * @param c (const AudioCtx*)
+ * @return (int)
+ */
+static int heard_channels(const AudioCtx* c) {
+    return MAX(2, ((const AudioObj*)js_opaque_any(c->dest, NULL))->channels);
+}
+
+/**
+ * Bring the output of a context to its device and channels.
+ * @param c (AudioCtx*)
+ * @return (void)
+ */
+void audio_ctx_move(AudioCtx* c) {
+    const int n = heard_channels(c);
+    audio_graph_set_channels(c->g, n);
+    if (c->out)
+        media_out_move(c->out, c->sink, n, c->nowhere);
 }
 
 /**
@@ -320,13 +354,22 @@ void audio_ctx_nudge(AudioCtx* c) {
     if (c->offline || c->closing || c->held || !c->wish || c->sent || !web_may_sound(c->t.o.w))
         return;
     if (!c->out) {
-        const MediaMixer m = {
-            audio_link_ref(c->link), (int)c->rate, 2, out_render, out_idle, out_state, out_over};
-        c->out = media_out_new(&m, c->wish_ms);
+        c->link->channels  = heard_channels(c);
+        const MediaMixer m = {audio_link_ref(c->link),
+                              (int)c->rate,
+                              c->link->channels,
+                              out_render,
+                              out_idle,
+                              out_state,
+                              out_over,
+                              out_opens};
+        c->out             = media_out_new(&m, c->wish_ms);
         if (!c->out) {
             audio_link_unref(c->link);
             return;
         }
+        if (*c->sink || c->nowhere)
+            media_out_move(c->out, c->sink, c->link->channels, c->nowhere);
     }
     c->sent = true;
     media_out_run(c->out, true);
@@ -425,6 +468,7 @@ static void ctx_trace(JSTracer* t, void* p) {
     AudioCtx* c = p;
     js_trace(t, c->dest);
     js_trace(t, c->listener);
+    js_trace(t, c->sink_info);
     js_trace(t, c->worklet);
     js_trace(t, c->promise);
     for (size_t i = 0; i < c->busy.n; i++)
@@ -574,7 +618,10 @@ WEB_CTOR(AudioContext) {
         return JS_EXCEPTION;
     JSValue self = SELF(c);
     ctx_init(w->w, c, (f32)hz, 2);
-    c->wish    = true;
+    c->wish = true;
+    if (opt[WD_AudioContextOptions_sinkId].has &&
+        !audio_ctx_sink(w, c, &opt[WD_AudioContextOptions_sinkId]))
+        return JS_EXCEPTION;
     c->wish_ms = hint->kind == WT_DOUBLE ? CLAMP(hint->d * 1000 / 3, 5, 40)
                  : hint->e == WE_AudioContextLatencyCategory_playback ? 40
                  : hint->e == WE_AudioContextLatencyCategory_balanced ? 20

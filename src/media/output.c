@@ -1,6 +1,8 @@
 #include "play.h"
 #include "audio.h"
 #include <pthread.h>
+#include <stdio.h>
+#include <string.h>
 
 enum { NOTHING, NOBODY, SPEAKERS };
 
@@ -15,6 +17,10 @@ struct MediaOut {
     u32 asked;
     bool doze;
     size_t quiet;
+    char device[80];
+    int channels;
+    bool nowhere;
+    u32 moved;
 };
 
 /**
@@ -66,18 +72,25 @@ static void* out_run(void* ud) {
     const MediaPlatform* p = media_platform();
     void* sink             = NULL;
     int have               = NOTHING;
-    u32 told               = 0;
-    bool refused           = media_silent() || !p->sink_open;
+    u32 told = 0, moved = 0;
+    const bool never = media_silent() || !p->sink_open;
+    bool refused     = never;
+    char device[80]  = "";
     pthread_mutex_lock(&o->lock);
     while (!o->dead) {
-        const int want  = !o->run ? NOTHING : o->doze || refused ? NOBODY : SPEAKERS;
+        const bool move = moved != o->moved;
+        refused         = move ? never : refused;
+        const int want  = !o->run ? NOTHING : o->doze || o->nowhere || refused ? NOBODY : SPEAKERS;
         const u32 asked = o->asked;
-        if (want == have && told == asked) {
+        if (want == have && told == asked && !move) {
             pthread_cond_wait(&o->wake, &o->lock);
             continue;
         }
+        const int channels = o->channels;
+        moved              = o->moved;
+        memcpy(device, o->device, sizeof device);
         pthread_mutex_unlock(&o->lock);
-        if (want == have) {
+        if (want == have && !move) {
             told = asked;
             o->m.state(o->m.ud, have != NOTHING);
             pthread_mutex_lock(&o->lock);
@@ -85,7 +98,11 @@ static void* out_run(void* ud) {
         }
         f64 latency = o->wish;
         close_kind(have, sink);
-        sink = want == SPEAKERS ? p->sink_open(o->m.rate, o->m.channels, out_pull, o, &latency)
+        o->m.channels = channels;
+        if (o->m.opens)
+            o->m.opens(o->m.ud, channels);
+        sink = want == SPEAKERS
+                   ? p->sink_open(o->m.rate, o->m.channels, device, out_pull, o, &latency)
                : want == NOBODY ? null_sink_open(o->m.rate, o->m.channels, out_pull, o)
                                 : NULL;
         refused |= want == SPEAKERS && !sink;
@@ -110,8 +127,9 @@ static void* out_run(void* ud) {
 MediaOut* media_out_new(const MediaMixer* m, f64 wish) {
     MediaOut* o = xcalloc(1, sizeof *o);
     pthread_t th;
-    o->m    = *m;
-    o->wish = wish;
+    o->m        = *m;
+    o->channels = m->channels;
+    o->wish     = wish;
     pthread_mutex_init(&o->lock, NULL);
     pthread_cond_init(&o->wake, NULL);
     if (pthread_create(&th, NULL, out_run, o)) {
@@ -136,6 +154,24 @@ void media_out_run(MediaOut* o, bool on) {
     o->asked++;
     o->doze  = false;
     o->quiet = 0;
+    pthread_cond_signal(&o->wake);
+    pthread_mutex_unlock(&o->lock);
+}
+
+/**
+ * Play on another device or in another number of channels, or nowhere.
+ * @param o (MediaOut*)
+ * @param device (const char*) empty: the system's own choice
+ * @param channels (int)
+ * @param nowhere (bool) time goes on and nothing is heard
+ * @return (void)
+ */
+void media_out_move(MediaOut* o, const char* device, int channels, bool nowhere) {
+    pthread_mutex_lock(&o->lock);
+    snprintf(o->device, sizeof o->device, "%s", device);
+    o->channels = channels;
+    o->nowhere  = nowhere;
+    o->moved++;
     pthread_cond_signal(&o->wake);
     pthread_mutex_unlock(&o->lock);
 }

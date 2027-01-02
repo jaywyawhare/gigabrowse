@@ -4,6 +4,9 @@
 #include "web.h"
 #include "../scratch.h"
 #include "../test.h"
+#include <string.h>
+#include <stdio.h>
+#include <stdatomic.h>
 
 static const char gain_js[] =
     "class G extends AudioWorkletProcessor {"
@@ -335,6 +338,146 @@ static void make_tone(Buf* b) {
         buf_put(b, &(i16){i / 400 % 2 ? -16384 : 16384}, 2);
 }
 
+typedef struct Played {
+    atomic_int opens, channels;
+    char device[80];
+    void (*pull)(void* ud, f32* out, int n);
+    void* ud;
+} Played;
+
+static Played played;
+
+/**
+ * MediaPlatform.sink_open: note what is asked for; the test pulls the sound itself.
+ * @param rate (int)
+ * @param channels (int)
+ * @param device (const char*)
+ * @param pull (void (*)(void* ud, f32* out, int n))
+ * @param ud (void*)
+ * @param latency (f64*)
+ * @return (void*)
+ */
+static void* noted_open(int rate, int channels, const char* device,
+                        void (*pull)(void* ud, f32* out, int n), void* ud, f64* latency) {
+    UNUSED(rate);
+    UNUSED(latency);
+    snprintf(played.device, sizeof played.device, "%s", device);
+    played.pull = pull;
+    played.ud   = ud;
+    atomic_store(&played.channels, channels);
+    atomic_fetch_add(&played.opens, 1);
+    return &played;
+}
+
+/**
+ * MediaPlatform.sink_close.
+ * @param sink (void*)
+ * @return (void)
+ */
+static void noted_close(void* sink) { UNUSED(sink); }
+
+/**
+ * PageHost.devices: a microphone, speakers of two channels and a card of six.
+ * @param ud (void*)
+ * @param out (CaptureDevice*)
+ * @param max (int)
+ * @return (int)
+ */
+static int three(void* ud, CaptureDevice* out, int max) {
+    static const CaptureDevice all[] = {
+        {.id = "mic", .label = "Mic"},
+        {.id = "speakers", .label = "Speakers", .output = true, .channels = 2},
+        {.id = "card", .label = "Card", .output = true, .channels = 6}};
+    UNUSED(ud);
+    const int n = MIN(max, (int)ARRAY_LEN(all));
+    memcpy(out, all, (size_t)n * sizeof *out);
+    return n;
+}
+
+/**
+ * PageHost.permission: all is allowed.
+ * @param ud (void*)
+ * @param origin (Str)
+ * @param what (Permission)
+ * @return (PermState)
+ */
+static PermState allowed(void* ud, Str origin, Permission what) {
+    UNUSED(ud);
+    UNUSED(origin);
+    UNUSED(what);
+    return PERM_ALLOW;
+}
+
+/**
+ * Wait until the speakers have been opened a number of times.
+ * @param p (Page*)
+ * @param times (int)
+ * @return (void)
+ */
+static void opened(Page* p, int times) {
+    for (const f64 end = now_ms() + 5000; atomic_load(&played.opens) < times && now_ms() < end;)
+        page_step(p, 10);
+    CHECK(atomic_load(&played.opens) == times);
+}
+
+/**
+ * A page chooses the device it is heard on, and plays on more than two of its channels.
+ * @return (void)
+ */
+static void t_sinks(void) {
+    static const MediaPlatform noted = {.sink_open = noted_open, .sink_close = noted_close};
+    static const PageHost h          = {.devices = three, .permission = allowed};
+    media_set_platform(&noted);
+    media_set_silent(false);
+    web_sound_unasked(true);
+    Page* p = page_new(B, &h, 400, 300, 1);
+    Buf u   = {0};
+    buf_printf(&u, "http://localhost:%d/", srv_port);
+    page_navigate(p, buf_str(&u));
+    spend(p, 300);
+    buf_free(&u);
+    CHECK_STR(wait_for(p, "async () => { window.out = (await navigator.mediaDevices"
+                          ".enumerateDevices()).filter(d => d.kind === 'audiooutput');"
+                          "return out.map(d => d.label) }"),
+              S("Speakers,Card"));
+    CHECK_STR(wait_for(p, "async () => { window.c = new AudioContext(); await c.resume();"
+                          "return [c.sinkId === '', c.destination.maxChannelCount] }"),
+              S("true,2"));
+    opened(p, 1);
+    CHECK(!*played.device && atomic_load(&played.channels) == 2);
+    CHECK_STR(
+        wait_for(p, "async () => { const heard = new Promise(r => c.onsinkchange = r);"
+                    "await c.setSinkId(out[1].deviceId); await heard;"
+                    "const d = c.destination; d.channelCount = 6;"
+                    "d.channelInterpretation = 'discrete';"
+                    "const s = new ConstantSourceNode(c, {offset: .5}),"
+                    "m = new ChannelMergerNode(c, {numberOfInputs: 6});"
+                    "s.connect(m, 0, 5); m.connect(d); s.start();"
+                    "return [c.sinkId === out[1].deviceId, d.maxChannelCount, d.channelCount] }"),
+        S("true,6,6"));
+    for (const f64 end = now_ms() + 5000; atomic_load(&played.channels) != 6 && now_ms() < end;)
+        page_step(p, 10);
+    CHECK_STR(str_c(played.device), S("card"));
+    CHECK(atomic_load(&played.channels) == 6);
+    static f32 sound[6 * 4096];
+    f32 sixth = 0, first = 0;
+    for (const f64 end = now_ms() + 5000; sixth == 0 && now_ms() < end;) {
+        page_step(p, 10);
+        played.pull(played.ud, sound, 4096);
+        sixth = sound[6 * 4095 + 5];
+        first = sound[6 * 4095];
+    }
+    CHECK(sixth == .5f && first == 0);
+    CHECK_STR(wait_for(p, "async () => { await c.setSinkId({type: 'none'});"
+                          "const a = c.sinkId.type; let b = '';"
+                          "try { await c.setSinkId('nothing') } catch (e) { b = e.name }"
+                          "return [a, b, c.destination.channelCount] }"),
+              S("none,NotFoundError,2"));
+    page_free(p);
+    web_sound_unasked(false);
+    media_set_silent(true);
+}
+
 /**
  * Run all tests.
  * @return (int)
@@ -366,6 +509,7 @@ int main(void) {
     page_free(p);
     t_rest();
     t_leaving();
+    t_sinks();
     browser_free(B);
     setenv("JS_GC_STRESS", "700", 1);
     B = browser_new(&(BrowserConfig){.insecure_test_mode = true});

@@ -447,7 +447,7 @@ static void open_sink(MediaPlayer* p) {
     if (tap)
         s = tap;
     else if (!media_silent() && m->sink_open)
-        s = m->sink_open(p->hz, p->channels, pull, p, &latency);
+        s = m->sink_open(p->hz, p->channels, "", pull, p, &latency);
     const bool none = !s;
     if (none)
         s = null_sink_open(p->hz, p->channels, pull, p);

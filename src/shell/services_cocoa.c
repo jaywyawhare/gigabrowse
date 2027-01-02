@@ -376,7 +376,7 @@ static int devices(CaptureDevice* out, int max) {
             n++;
         }
     }
-    return n;
+    return n + mac_outputs(out + n, max - n);
 }
 
 /**

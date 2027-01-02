@@ -479,7 +479,7 @@ static void hush(void* ud, f32* out, int n) {
  */
 bool media_sink_works(const MediaPlatform* p) {
     f64 latency = 20;
-    void* sink  = p->sink_open(48000, 2, hush, NULL, &latency);
+    void* sink  = p->sink_open(48000, 2, "", hush, NULL, &latency);
     if (sink)
         p->sink_close(sink);
     return sink != NULL;

@@ -6,6 +6,8 @@
 #include "rtc.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include <string.h>
+#include <stdio.h>
 
 enum { LIVE_SLOTS = 4, ENC_SIDE = 8192, OBJECTS_MOST = 64, SIDE_MOST = 16384, FLUSH_MS = 2000 };
 
@@ -20,17 +22,18 @@ static const IpcMessage messages[] = {
         IPC_NUM(MmOpen, transfer, 255), IPC_NUM(MmOpen, matrix, 255), IPC_NUM(MmOpen, full, 1),
         IPC_NUM(MmOpen, rate, 768000), IPC_NUM(MmOpen, channels, 8),
         IPC_NUM(MmOpen, frames, SAMPLES_MOST), IPC_BLOB(MmOpen, config, 64 << 10)),
-    [MM_PACKET]     = IPC_MESSAGE(MmPacket, IPC_CHILD, TIME(MmPacket, pts), TIME(MmPacket, dts),
-                                  TIME(MmPacket, dur), IPC_NUM(MmPacket, cap, SAMPLES_MOST),
-                                  IPC_NUM(MmPacket, key, 1), IPC_NUM(MmPacket, show, 1),
-                                  IPC_BLOB(MmPacket, data, PACKET_PART)),
-    [MM_SIZE]       = IPC_MESSAGE(MmSize, IPC_CHILD, IPC_NUM(MmSize, w, SIDE_MOST),
-                                  IPC_NUM(MmSize, h, SIDE_MOST)),
-    [MM_WAIT]       = IPC_MESSAGE(MmSlot, IPC_CHILD, IPC_NUM(MmSlot, slot, 0)),
-    [MM_CLOSE]      = IPC_MESSAGE(MmSlot, IPC_CHILD, IPC_NUM(MmSlot, slot, 0)),
-    [MM_FREE]       = IPC_MESSAGE(MmSlot, IPC_CHILD, IPC_NUM(MmSlot, slot, MEDIA_SLOTS - 1)),
-    [MM_SINK]       = IPC_MESSAGE(MmSink, IPC_CHILD, IPC_NUM(MmSink, rate, 768000),
-                                  IPC_NUM(MmSink, channels, 2), IPC_NUM(MmSink, latency, 1000)),
+    [MM_PACKET] = IPC_MESSAGE(MmPacket, IPC_CHILD, TIME(MmPacket, pts), TIME(MmPacket, dts),
+                              TIME(MmPacket, dur), IPC_NUM(MmPacket, cap, SAMPLES_MOST),
+                              IPC_NUM(MmPacket, key, 1), IPC_NUM(MmPacket, show, 1),
+                              IPC_BLOB(MmPacket, data, PACKET_PART)),
+    [MM_SIZE]   = IPC_MESSAGE(MmSize, IPC_CHILD, IPC_NUM(MmSize, w, SIDE_MOST),
+                              IPC_NUM(MmSize, h, SIDE_MOST)),
+    [MM_WAIT]   = IPC_MESSAGE(MmSlot, IPC_CHILD, IPC_NUM(MmSlot, slot, 0)),
+    [MM_CLOSE]  = IPC_MESSAGE(MmSlot, IPC_CHILD, IPC_NUM(MmSlot, slot, 0)),
+    [MM_FREE]   = IPC_MESSAGE(MmSlot, IPC_CHILD, IPC_NUM(MmSlot, slot, MEDIA_SLOTS - 1)),
+    [MM_SINK] =
+        IPC_MESSAGE(MmSink, IPC_CHILD, IPC_NUM(MmSink, rate, 768000), IPC_NUM(MmSink, channels, 8),
+                    IPC_NUM(MmSink, latency, 1000), IPC_STR(MmSink, device, 80)),
     [MM_PART]       = IPC_MESSAGE(MmSamples, IPC_CHILD | IPC_BROKER, IPC_NUM(MmSamples, n, 0),
                                   IPC_BLOB(MmSamples, data, PACKET_PART)),
     [MM_GPU]        = IPC_MESSAGE(MmSlot, IPC_CHILD, IPC_NUM(MmSlot, slot, 1)),
@@ -302,6 +305,48 @@ static void hear(void* ud, f32* out, int n) {
     atomic_store_explicit(&r->taken, at + take, memory_order_release);
 }
 
+enum { OUTPUTS_NAMED = 32 };
+
+static struct {
+    char name[80], id[80];
+} g_outputs[OUTPUTS_NAMED];
+
+static pthread_mutex_t g_outputs_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/**
+ * Note the name by which renderers were told of a device that plays.
+ * @param name (const char*)
+ * @param id (const char*) by which the system knows it
+ * @return (void)
+ */
+void far_media_output_named(const char* name, const char* id) {
+    static size_t next;
+    pthread_mutex_lock(&g_outputs_lock);
+    size_t i = 0;
+    while (i < OUTPUTS_NAMED && strcmp(g_outputs[i].name, name) != 0)
+        i++;
+    if (i == OUTPUTS_NAMED)
+        i = next++ % OUTPUTS_NAMED;
+    snprintf(g_outputs[i].name, sizeof g_outputs[i].name, "%s", name);
+    snprintf(g_outputs[i].id, sizeof g_outputs[i].id, "%s", id);
+    pthread_mutex_unlock(&g_outputs_lock);
+}
+
+/**
+ * Find the device that a renderer names; one it was never told of is the system's choice.
+ * @param name (Str)
+ * @param out (char[80])
+ * @return (void)
+ */
+static void output_named(Str name, char out[80]) {
+    out[0] = 0;
+    pthread_mutex_lock(&g_outputs_lock);
+    for (size_t i = 0; name.n && i < OUTPUTS_NAMED; i++)
+        if (str_eq(name, str_c(g_outputs[i].name)))
+            memcpy(out, g_outputs[i].id, sizeof g_outputs[i].id);
+    pthread_mutex_unlock(&g_outputs_lock);
+}
+
 /**
  * Open the speakers for a renderer.
  * @param o (Object*)
@@ -314,8 +359,11 @@ static void open_sink(Object* o, const MmSink* m) {
     f64 latency            = m->latency;
     o->channels            = (int)m->channels;
     if (m->channels && m->rate >= 3000 && !media_silent() && p->sink_open &&
-        ipc_shm_new(&o->ring, bytes, true))
-        o->dec = p->sink_open((int)m->rate, o->channels, hear, o, &latency);
+        ipc_shm_new(&o->ring, bytes, true)) {
+        char device[80];
+        output_named(m->device, device);
+        o->dec = p->sink_open((int)m->rate, o->channels, device, hear, o, &latency);
+    }
     MmRing a = {.latency = (u32)CLAMP(latency, 0, 10000), .ring.h = IPC_NO_HANDLE};
     if (o->dec)
         a.ring = ipc_shm_share(&o->ring);

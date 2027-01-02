@@ -339,14 +339,15 @@ static void* feed(void* ud) {
  * MediaPlatform.sink_open.
  * @param rate (int)
  * @param channels (int)
+ * @param device (const char*) as enumerateDevices was given it; empty: the system's choice
  * @param pull (void (*)(void* ud, f32* out, int n))
  * @param ud (void*)
  * @param latency (f64*)
  * @return (void*)
  */
-static void* sink_open(int rate, int channels, void (*pull)(void* ud, f32* out, int n), void* ud,
-                       f64* latency) {
-    if (rate < 3000 || rate > 768000 || channels < 1 || channels > 2)
+static void* sink_open(int rate, int channels, const char* device,
+                       void (*pull)(void* ud, f32* out, int n), void* ud, f64* latency) {
+    if (rate < 3000 || rate > 768000 || channels < 1 || channels > 8)
         return NULL;
     pthread_mutex_lock(&far.lock);
     Remote* r   = remote_new();
@@ -354,7 +355,8 @@ static void* sink_open(int rate, int channels, void (*pull)(void* ud, f32* out, 
     r->channels = channels;
     r->pull     = pull;
     r->ud       = ud;
-    say(r, MM_SINK, &(MmSink){(u32)rate, (u32)channels, (u32)CLAMP(ceil(*latency), 0, 1000)});
+    say(r, MM_SINK,
+        &(MmSink){(u32)rate, (u32)channels, (u32)CLAMP(ceil(*latency), 0, 1000), str_c(device)});
     if (!wait_answer(r) || pthread_create(&r->feeder, NULL, feed, r)) {
         remote_close(r);
         r = NULL;

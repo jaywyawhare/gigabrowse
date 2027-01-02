@@ -2,6 +2,7 @@
 #define Rect MacRect
 #define FontVariation MacFontVariation
 #include <AudioToolbox/AudioToolbox.h>
+#include <CoreAudio/CoreAudio.h>
 #include <VideoToolbox/VideoToolbox.h>
 #undef Point
 #undef Rect
@@ -767,16 +768,119 @@ static void sink_close(void* sink) {
 }
 
 /**
+ * Say where the speakers of Web Audio's four and six channels are.
+ * @param q (AudioQueueRef)
+ * @param channels (int)
+ * @return (void)
+ */
+static void place_speakers(AudioQueueRef q, int channels) {
+    const AudioChannelLayout layout = {.mChannelLayoutTag =
+                                           channels == 4   ? kAudioChannelLayoutTag_Quadraphonic
+                                           : channels == 6 ? kAudioChannelLayoutTag_MPEG_5_1_A
+                                                           : 0};
+    if (layout.mChannelLayoutTag)
+        AudioQueueSetProperty(q, kAudioQueueProperty_ChannelLayout, &layout, sizeof layout);
+}
+
+/**
+ * Have a queue play on a device of its own choosing.
+ * @param q (AudioQueueRef)
+ * @param device (const char*) its unique name
+ * @return (bool) false: it is not there
+ */
+static bool play_on(AudioQueueRef q, const char* device) {
+    CFStringRef uid = CFStringCreateWithCString(NULL, device, kCFStringEncodingUTF8);
+    const bool ok =
+        uid && !AudioQueueSetProperty(q, kAudioQueueProperty_CurrentDevice, &uid, sizeof uid);
+    if (uid)
+        CFRelease(uid);
+    return ok;
+}
+
+/**
+ * Read a property of an object of Core Audio.
+ * @param of (AudioObjectID)
+ * @param what (AudioObjectPropertySelector)
+ * @param scope (AudioObjectPropertyScope)
+ * @param out (void*)
+ * @param size (UInt32) room
+ * @return (bool)
+ */
+static bool core_get(AudioObjectID of, AudioObjectPropertySelector what,
+                     AudioObjectPropertyScope scope, void* out, UInt32 size) {
+    const AudioObjectPropertyAddress at = {what, scope, 0};
+    return !AudioObjectGetPropertyData(of, &at, 0, NULL, &size, out);
+}
+
+/**
+ * Describe a device that plays.
+ * @param id (AudioObjectID)
+ * @param out (CaptureDevice*)
+ * @return (bool) false: it plays nothing
+ */
+static bool output_device(AudioObjectID id, CaptureDevice* out) {
+    struct {
+        AudioBufferList list;
+        AudioBuffer more[15];
+    } streams = {0};
+
+    CFStringRef uid = NULL, name = NULL;
+    int channels                          = 0;
+    const UInt32 one                      = sizeof uid;
+    const AudioObjectPropertyScope played = kAudioObjectPropertyScopeOutput,
+                                   all    = kAudioObjectPropertyScopeGlobal;
+    if (!core_get(id, kAudioDevicePropertyStreamConfiguration, played, &streams, sizeof streams))
+        return false;
+    for (UInt32 i = 0; i < streams.list.mNumberBuffers && i < 16; i++)
+        channels += (int)(&streams.list.mBuffers[0])[i].mNumberChannels;
+    *out          = (CaptureDevice){.output = true, .channels = (u8)MIN(channels, 255)};
+    const bool ok = channels && core_get(id, kAudioDevicePropertyDeviceUID, all, &uid, one) &&
+                    CFStringGetCString(uid, out->id, sizeof out->id, kCFStringEncodingUTF8);
+    if (ok && core_get(id, kAudioObjectPropertyName, all, &name, one))
+        CFStringGetCString(name, out->label, sizeof out->label, kCFStringEncodingUTF8);
+    if (uid)
+        CFRelease(uid);
+    if (name)
+        CFRelease(name);
+    return ok;
+}
+
+/**
+ * List the devices that play, the system's own choice first.
+ * @param out (CaptureDevice*)
+ * @param max (int)
+ * @return (int)
+ */
+int mac_outputs(CaptureDevice* out, int max) {
+    AudioObjectID ids[32], chosen = 0;
+    const AudioObjectPropertyScope all    = kAudioObjectPropertyScopeGlobal;
+    const AudioObjectPropertyAddress list = {kAudioHardwarePropertyDevices, all, 0};
+    UInt32 size                           = sizeof ids;
+    int n                                 = 0;
+    core_get(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, all, &chosen,
+             sizeof chosen);
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &list, 0, NULL, &size, ids))
+        return 0;
+    if (chosen && n < max && output_device(chosen, &out[n]))
+        n++;
+    for (UInt32 i = 0; i < size / sizeof ids[0] && n < max; i++)
+        if (ids[i] != chosen && output_device(ids[i], &out[n]))
+            n++;
+    return n;
+}
+
+/**
  * MediaPlatform.sink_open.
  * @param rate (int)
  * @param channels (int)
+ * @param device (const char*) empty: the system's own choice
  * @param pull (void (*)(void* ud, f32* out, int n))
  * @param ud (void*)
  * @param latency (f64*)
  * @return (void*)
  */
-static void* sink_open(int rate, int channels, void (*pull)(void* ud, f32* out, int n), void* ud,
-                       f64* latency) {
+static void* sink_open(int rate, int channels, const char* device,
+                       void (*pull)(void* ud, f32* out, int n), void* ud, f64* latency) {
     const UInt32 frame                    = (UInt32)channels * sizeof(f32),
                  n                        = (UInt32)(rate * (*latency > 0 ? *latency : 20) / 1000);
     const AudioStreamBasicDescription pcm = {.mSampleRate = rate,
@@ -792,6 +896,11 @@ static void* sink_open(int rate, int channels, void (*pull)(void* ud, f32* out, 
     *s                                    = (MacSink){.channels = channels, .pull = pull, .ud = ud};
     if (AudioQueueNewOutput(&pcm, refill, s, NULL, NULL, 0, &s->q)) {
         free(s);
+        return NULL;
+    }
+    place_speakers(s->q, channels);
+    if (*device && !play_on(s->q, device)) {
+        sink_close(s);
         return NULL;
     }
     for (int i = 0; i < SINK_BUFFERS; i++) {

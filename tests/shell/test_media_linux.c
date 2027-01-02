@@ -465,7 +465,7 @@ static void test_sink(void) {
     const MediaPlatform* m = media_platform();
     CHECK(m->video_open && m->sink_open);
     f64 latency = 20;
-    void* sink  = m->sink_open(48000, 2, hush, NULL, &latency);
+    void* sink  = m->sink_open(48000, 2, "", hush, NULL, &latency);
     if (sink)
         m->sink_close(sink);
 }
@@ -502,17 +502,18 @@ static void tap_pull(void* ud, f32* out, int n) {
  * MediaPlatform.sink_open: the system's sink, with what it pulls kept.
  * @param rate (int)
  * @param channels (int)
+ * @param device (const char*) empty: the system's own choice
  * @param pull (void (*)(void* ud, f32* out, int n))
  * @param ud (void*)
  * @param latency (f64*)
  * @return (void*)
  */
-static void* tap_open(int rate, int channels, void (*pull)(void* ud, f32* out, int n), void* ud,
-                      f64* latency) {
+static void* tap_open(int rate, int channels, const char* device,
+                      void (*pull)(void* ud, f32* out, int n), void* ud, f64* latency) {
     g_pull    = pull;
     g_pull_ud = ud;
     g_opens++;
-    return g_desk->sink_open(rate, channels, tap_pull, ud, latency);
+    return g_desk->sink_open(rate, channels, device, tap_pull, ud, latency);
 }
 
 /**

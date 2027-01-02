@@ -47,7 +47,7 @@ static void put_channels(AudioObj* o) {
 static bool set_count(WCall* w, AudioObj* o, u32 n) {
     const Law law     = law_of(o);
     const char* error = NULL;
-    if (law == OUTPUT && !o->c->offline && n > 2)
+    if (law == OUTPUT && !o->c->offline && (int)n > audio_ctx_most(o->c))
         error = "IndexSizeError";
     else if ((int)n == o->channels)
         return true;
@@ -61,6 +61,8 @@ static bool set_count(WCall* w, AudioObj* o, u32 n) {
     }
     o->channels = (int)n;
     put_channels(o);
+    if (law == OUTPUT && !o->c->offline)
+        audio_ctx_move(o->c);
     return true;
 }
 
@@ -855,7 +857,9 @@ JSValue audio_dest_new(Web* w, AudioCtx* c) {
     return SELF(o);
 }
 
-WEB_GET(AudioDestinationNode, maxChannelCount) { return js_int(AOBJ->c->channels); }
+WEB_GET(AudioDestinationNode, maxChannelCount) {
+    return js_int(AOBJ->c->offline ? AOBJ->c->channels : audio_ctx_most(AOBJ->c));
+}
 
 /**
  * Give a convolver its response.

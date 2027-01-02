@@ -6,6 +6,7 @@
 #include <stdatomic.h>
 
 #define AUDIO_RATE 48000
+#define AUDIO_SINK_MOST 8
 #define AUDIO_BASE_LATENCY (512.0 / AUDIO_RATE)
 #define AUDIO_OUTPUT_LATENCY 0.03
 
@@ -20,7 +21,8 @@ typedef struct AudioLink {
     WebInbox* in;
     struct AudioCtx* c;
     AudioGraph* g;
-    f32 rest[2][AUDIO_BLOCK];
+    f32 rest[AUDIO_SINK_MOST][AUDIO_BLOCK];
+    int channels;
     int left;
     bool loud;
     u64 quiet;
@@ -74,6 +76,10 @@ typedef struct AudioCtx {
     f64 wish_ms;
     VEC(JSValue) resumes, suspends, closes;
     int channels;
+    int most;
+    char sink[80], sink_id[40];
+    bool nowhere;
+    JSValue sink_info;
     size_t length, rendered;
     bool started;
     AudioData* result;
@@ -109,6 +115,10 @@ typedef struct AudioObj {
 bool audio_ctx_alive(WCall* w, const AudioCtx* c);
 void audio_ctx_keep(AudioCtx* c);
 void audio_ctx_nudge(AudioCtx* c);
+int audio_ctx_most(AudioCtx* c);
+void audio_ctx_move(AudioCtx* c);
+void audio_ctx_fire(Web* w, JSValue ctx, void* type);
+bool audio_ctx_sink(WCall* w, AudioCtx* c, const WVal* v);
 AudioObj* audio_ctx_find(AudioCtx* c, u64 id);
 void audio_obj_busy(AudioObj* o, bool on);
 

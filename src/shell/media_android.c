@@ -781,13 +781,14 @@ static bool open_sl(Sink* s, int rate) {
  * MediaPlatform.sink_open.
  * @param rate (int)
  * @param channels (int)
+ * @param device (const char*) empty: the system's own choice
  * @param pull (void (*)(void* ud, f32* out, int n))
  * @param ud (void*)
  * @param latency (f64*)
  * @return (void*)
  */
-static void* sink_open(int rate, int channels, void (*pull)(void* ud, f32* out, int n), void* ud,
-                       f64* latency) {
+static void* sink_open(int rate, int channels, const char* device,
+                       void (*pull)(void* ud, f32* out, int n), void* ud, f64* latency) {
     if (rate < 1 || channels < 1)
         return NULL;
     Sink* s     = xcalloc(1, sizeof *s);

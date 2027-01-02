@@ -92,6 +92,7 @@ void audio_graph_quiet(AudioGraph* g);
 u64 audio_graph_frame(const AudioGraph* g);
 f32 audio_graph_rate(const AudioGraph* g);
 AudioNode* audio_graph_out(AudioGraph* g);
+void audio_graph_set_channels(AudioGraph* g, int channels);
 AudioNode* audio_graph_listener(AudioGraph* g);
 void audio_graph_render(AudioGraph* g, f32* const* out);
 bool audio_graph_idle(AudioGraph* g);

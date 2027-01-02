@@ -1,7 +1,7 @@
 #include "tracks.h"
 #include <openssl/sha.h>
 
-#define DEVICES 16
+#define DEVICES 32
 #define CAMERA PERM_BIT(PERM_CAMERA)
 #define MICROPHONE PERM_BIT(PERM_MICROPHONE)
 
@@ -68,7 +68,8 @@ WEB_OP(MediaDevices, enumerateDevices) {
         bool camera = pass == 1, told = false;
         PermState s = web_permission(me, camera ? PERM_CAMERA : PERM_MICROPHONE);
         for (int i = 0; i < n; i++) {
-            if (all[i].camera != camera || s == PERM_BLOCK || (told && s != PERM_ALLOW))
+            if (all[i].camera != camera || all[i].output || s == PERM_BLOCK ||
+                (told && s != PERM_ALLOW))
                 continue;
             told          = true;
             DeviceInfo* d = web_obj_new(me, WI_InputDeviceInfo, sizeof *d);
@@ -82,6 +83,16 @@ WEB_OP(MediaDevices, enumerateDevices) {
             js_array_push(w->cx, out, SELF(d));
         }
     }
+    for (int i = 0; i < n && web_permission(me, PERM_MICROPHONE) == PERM_ALLOW; i++) {
+        if (!all[i].output)
+            continue;
+        DeviceInfo* d = web_obj_new(me, WI_MediaDeviceInfo, sizeof *d);
+        d->d          = all[i];
+        web_site_device(me, all[i].id, d->id);
+        web_site_device(me, "group", d->group);
+        snprintf(d->label, sizeof d->label, "%s", all[i].label);
+        js_array_push(w->cx, out, SELF(d));
+    }
     return web_resolved(me, out);
 }
 
@@ -94,7 +105,9 @@ WEB_GET(MediaDeviceInfo, groupId) { return web_str(w->w, str_c(DEVICE->group)); 
 WEB_GET(MediaDeviceInfo, label) { return web_str(w->w, str_c(DEVICE->label)); }
 
 WEB_GET(MediaDeviceInfo, kind) {
-    return web_str(w->w, DEVICE->d.camera ? S("videoinput") : S("audioinput"));
+    return web_str(w->w, DEVICE->d.output   ? S("audiooutput")
+                         : DEVICE->d.camera ? S("videoinput")
+                                            : S("audioinput"));
 }
 
 WEB_OP(MediaDeviceInfo, toJSON) { return web_default_tojson(w); }
@@ -377,7 +390,7 @@ static const char* read_wish(Web* w, bool camera, const WVal* v, CaptureWish* wi
     for (int i = 0; i < n; i++) {
         CaptureWish trial = *wish;
         f64 far_off;
-        if (all[i].camera != camera)
+        if (all[i].camera != camera || all[i].output)
             continue;
         const char* why = judge(w, &all[i], d, &trial, &far_off);
         if (why && !*bad)
@@ -480,7 +493,7 @@ static bool device_of(Web* w, const Track* t, CaptureDevice* out) {
     CaptureDevice all[DEVICES];
     const int n = t->device[0] ? page_devices(w->page, all, DEVICES) : 0;
     for (int i = 0; i < n; i++)
-        if (!strcmp(all[i].id, t->device)) {
+        if (!all[i].output && !strcmp(all[i].id, t->device)) {
             *out = all[i];
             return true;
         }
