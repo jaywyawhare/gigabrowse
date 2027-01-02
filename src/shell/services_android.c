@@ -337,6 +337,22 @@ static void on_click(JNIEnv* e, jobject self, jobject context, jobject intent) {
 }
 
 /**
+ * Take the press on a notification out of the intent that started an activity.
+ * @param e (JNIEnv*)
+ * @param activity (jobject)
+ * @return (void)
+ */
+void services_android_opened(JNIEnv* e, jobject activity) {
+    jobject intent = java_ask(e, activity, "getIntent", "()Landroid/content/Intent;");
+    const jint key = java_ask_int(e, intent, "getIntExtra", "(Ljava/lang/String;I)I",
+                                  java_text(e, S("gb.notice")), 0);
+    if (!key)
+        return;
+    service_notice((u32)key, NOTICE_CLICKED);
+    service_notice((u32)key, NOTICE_CLOSED);
+}
+
+/**
  * Job: register the receiver of notification clicks.
  * @param e (JNIEnv*)
  * @param activity (jobject)
@@ -374,7 +390,7 @@ static void do_unnotify(JNIEnv* e, jobject activity, void* ud) {
 static void unnotify(u32 key) { java_ui(do_unnotify, &key); }
 
 /**
- * Job: show a notification whose click comes back as a broadcast.
+ * Job: show a notification whose click starts an activity of ours.
  * @param e (JNIEnv*)
  * @param activity (jobject)
  * @param ud (void*) Note
@@ -389,14 +405,12 @@ static void do_notify(JNIEnv* e, jobject activity, void* ud) {
         return;
     if (n->replaces)
         java_tell(e, manager, "cancel", "(I)V", (jint)n->replaces);
-    intent = java_make(e, "android/content/Intent", "(Ljava/lang/String;)V",
-                       java_text(e, S("gb.notice")));
-    java_ask(e, intent, "setPackage", "(Ljava/lang/String;)Landroid/content/Intent;",
-             java_ask(e, activity, "getPackageName", "()Ljava/lang/String;"));
+    intent = java_make(e, "android/content/Intent", "(Landroid/content/Context;Ljava/lang/Class;)V",
+                       activity, (*e)->GetObjectClass(e, activity));
     java_ask(e, intent, "putExtra", "(Ljava/lang/String;I)Landroid/content/Intent;",
              java_text(e, S("gb.notice")), (jint)n->key);
     pending = java_ask_class(
-        e, "android/app/PendingIntent", "getBroadcast",
+        e, "android/app/PendingIntent", "getActivity",
         "(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;",
         activity, (jint)n->key, intent, FLAG_UPDATE | FLAG_IMMUTABLE);
     builder = java_make(e, "android/app/Notification$Builder",

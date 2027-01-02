@@ -525,6 +525,7 @@ JNIEXPORT void ANativeActivity_onCreate(ANativeActivity* a, void* saved, size_t 
         prepare(a);
         started = os_thread(browse, NULL, STACK);
     } else {
+        services_android_opened(a->env, a->clazz);
         pthread_mutex_lock(&g.lock);
         g.told = g.secret = false;
         pthread_mutex_unlock(&g.lock);
