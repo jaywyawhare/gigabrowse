@@ -34,7 +34,7 @@ static struct {
     VEC(int) acts;
     WebAx web;
     bool ready, dirty, reader, pumping;
-    jobject host, talk, provider;
+    jobject of, host, talk, provider;
     f32 dpr;
     int left, top, ax_focus;
 } g_ax = {.lock = PTHREAD_MUTEX_INITIALIZER, .dpr = 1};
@@ -375,7 +375,7 @@ static void do_bind(JNIEnv* e, jobject activity, void* ud) {
     UNUSED(ud);
     jobject manager = java_service(e, activity, "accessibility");
     g_ax.reader     = manager && java_ask_int(e, manager, "isEnabled", "()Z");
-    if (g_ax.ready || !java_dex(e, activity))
+    if ((g_ax.ready && (*e)->IsSameObject(e, g_ax.of, activity)) || !java_dex(e, activity))
         return;
     if ((*e)->RegisterNatives(e, java_cls(e, "Talk"), talk_n, 2) ||
         (*e)->RegisterNatives(e, java_cls(e, "Nodes"), nodes_n, 3))
@@ -390,6 +390,15 @@ static void do_bind(JNIEnv* e, jobject activity, void* ud) {
                                (*e)->GetMethodID(e, java_cls(e, "Nodes"), "<init>", "()V"));
     if (!host || !talk || !provider)
         return;
+    if (g_ax.ready) {
+        (*e)->DeleteGlobalRef(e, g_ax.of);
+        (*e)->DeleteGlobalRef(e, g_ax.host);
+        (*e)->DeleteGlobalRef(e, g_ax.talk);
+        (*e)->DeleteGlobalRef(e, g_ax.provider);
+        g_ax.ax_focus = 0;
+        g_ax.dirty    = true;
+    }
+    g_ax.of       = (*e)->NewGlobalRef(e, activity);
     g_ax.host     = (*e)->NewGlobalRef(e, host);
     g_ax.talk     = (*e)->NewGlobalRef(e, talk);
     g_ax.provider = (*e)->NewGlobalRef(e, provider);
