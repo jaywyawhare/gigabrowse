@@ -43,6 +43,7 @@ static const Setting settings[] = {
     {"Ads and trackers", "block", "adblock, ad blocker", AT(block), false, IC_SHIELD, 0, YES_NO("Block", "Allow")},
     {"Cross-site tracking", "follow", "third party cookies", AT(no_follow), true, IC_SHIELD, 0,
      {{0, "Prevent"}, {1, "Allow"}}},
+    {"WebGPU for pages", "webgpu", "", AT(webgpu), false, IC_BOLT, 0, YES_NO("On", "Off")},
     {"Clock on new tabs", "clock", "start page", AT(clock), false, IC_CLOCK, 0, YES_NO("Show", "Hide")},
     {"Shortcuts", "keys", "arc keys, hotkeys, key bindings", AT(keys), false, IC_KEYBOARD, 0,
      {{KEYS_OWN, "Standard"}, {KEYS_SIDEBAR, "Sidebar Keys"}}},

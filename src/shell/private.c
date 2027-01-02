@@ -160,6 +160,7 @@ static bool settings_copy(Settings* to, const Settings* from) {
     COPY(autofill);
     COPY(autofill_keep);
     COPY(no_follow);
+    COPY(webgpu);
     for (size_t i = 0; i < sizeof to->dns; i++)
         COPY(dns[i]);
     for (size_t i = 0; i < sizeof to->proxy; i++)

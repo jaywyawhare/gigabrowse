@@ -724,6 +724,12 @@ static void page_settings(Profile* p, Doc* o) {
     choice(s, "follow", 0, p->set.no_follow, "Prevent");
     choice(s, "follow", 1, !p->set.no_follow, "Allow");
     encrypted_setting(p, o);
+    s = setting(o, "WebGPU for pages");
+    choice(s, "webgpu", 1, p->set.webgpu, "On");
+    choice(s, "webgpu", 0, !p->set.webgpu, "Off");
+    say(el_first_child(s->n.parent), T_span, "sub",
+        S("Lets sites use your graphics chip. Sites already open may need a restart of the "
+          "browser."));
     s = setting(o, "Clock on new tabs");
     choice(s, "clock", 1, p->set.clock, "Show");
     choice(s, "clock", 0, !p->set.clock, "Hide");
@@ -1176,6 +1182,10 @@ void settings_action(Profile* p, const Query* q) {
         p->set.no_follow = atoi(v.p) != 1;
         follow_apply();
         block_rules_changed();
+    }
+    if ((v = query_get(q, "webgpu")).n) {
+        p->set.webgpu = atoi(v.p) != 0;
+        webgpu_apply();
     }
     if ((v = query_get(q, "recent")).n)
         p->set.tab_recent = atoi(v.p) != 0;

@@ -20,6 +20,15 @@ static const IpcMessage messages[] = {
 
 const IpcProtocol gpu_relay_protocol = {"graphics", messages, ARRAY_LEN(messages)};
 
+static atomic_bool g_webgpu;
+
+/**
+ * Let pages that ask be given a process for WebGPU, or no longer.
+ * @param on (bool)
+ * @return (void)
+ */
+void gpu_allow_webgpu(bool on) { atomic_store(&g_webgpu, on); }
+
 typedef struct Relay {
     IpcChannel* page;
     SbProcess* chip;
@@ -100,7 +109,7 @@ bool gpu_relay(IpcHandle* out, bool webgpu) {
     IpcHandle ends[2];
     pthread_t th;
     const SbKind kind = webgpu ? SB_WEBGPU : SB_GPU;
-    if (!sandbox_can_start(kind))
+    if ((webgpu && !atomic_load(&g_webgpu)) || !sandbox_can_start(kind))
         return false;
     if (atomic_fetch_add(&g_relays, 1) >= RELAYS_MAX || !ipc_pair(ends)) {
         atomic_fetch_sub(&g_relays, 1);

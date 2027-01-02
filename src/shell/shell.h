@@ -212,6 +212,7 @@ typedef struct Settings {
     char proxy[256];
     Map jar_proxies;
     bool no_follow;
+    bool webgpu;
     PrintWish print;
     u8 updates;
     bool handoff;
@@ -2391,6 +2392,7 @@ bool tab_ask_storage_access(void* ud, Str embedded, Str top);
 bool follow_barred(const Tab* t);
 void follow_set_site(const Tab* t, bool barred);
 void follow_apply(void);
+void webgpu_apply(void);
 
 typedef struct FrameLog {
     bool on;

@@ -21,6 +21,7 @@ Gpu* gpu_open_webgpu(void);
 void gpu_open_by(Gpu* (*open)(bool webgpu));
 Gpu* gpu_join(IpcHandle h);
 bool gpu_relay(IpcHandle* out, bool webgpu);
+void gpu_allow_webgpu(bool on);
 void gpu_end(Gpu* g);
 void gpu_close(Gpu* g);
 void gpu_patient(Gpu* g);

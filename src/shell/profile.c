@@ -1033,6 +1033,8 @@ static void put_zoom(Buf* b, const Map* zoom) {
  */
 static void put_guards(Buf* b, const Settings* s) {
     put_rec(b, 2, (Str[]){S("follow"), s->no_follow ? S("0") : S("1")});
+    if (s->webgpu)
+        put_rec(b, 2, (Str[]){S("webgpu"), S("1")});
     if (s->dns[0])
         put_rec(b, 2, (Str[]){S("dns"), str_c(s->dns)});
     if (s->proxy[0])
@@ -1226,6 +1228,8 @@ static void page_setting_load(Settings* s, const Str* f, int n) {
         s->danger_fresh = to_int(f[1]) != 0;
     else if (n == 2 && str_eq(f[0], S("follow")))
         s->no_follow = to_int(f[1]) != 1;
+    else if (n == 2 && str_eq(f[0], S("webgpu")))
+        s->webgpu = to_int(f[1]) != 0;
     else if (n == 2 && f[1].n && str_eq(f[0], S("trusted")))
         map_set(&s->trusted, f[1], (void*)1);
 }

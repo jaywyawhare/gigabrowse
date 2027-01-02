@@ -725,7 +725,10 @@ static bool g_on;
  * @param on (bool)
  * @return (void)
  */
-void web_use_webgpu(bool on) { g_on = on; }
+void web_use_webgpu(bool on) {
+    g_on = on;
+    gpu_allow_webgpu(on);
+}
 
 /**
  * Tell whether pages have WebGPU.

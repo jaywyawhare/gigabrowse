@@ -459,6 +459,15 @@ static void in_settings(Win* w) {
     CHECK(app.prof.set.no_follow == !follow);
     palette_run(w, i, false);
     CHECK(app.prof.set.no_follow == follow);
+    CHECK(!app.prof.set.webgpu);
+    ask(w, "webgpu");
+    for (size_t k = 0; k < w->palette->list.rows.n; k++)
+        i = row(w, (int)k)->kind == SEEK_SETTING ? (int)k : i;
+    CHECK(!strcmp(row(w, i)->says, "Off") && !g_webgpu_given);
+    palette_run(w, i, false);
+    CHECK(app.prof.set.webgpu && g_webgpu_given);
+    palette_run(w, i, false);
+    CHECK(!app.prof.set.webgpu && !g_webgpu_given);
     CHECK(into(w, "Change a Setting", "Put unused tabs to sleep") && w->palette->way.n == 2);
     CHECK(pick(w, "After 2 Hours") && app.prof.set.sleep == 2 && w->palette->way.n == 1);
     win_focus(w, FOCUS_PAGE);

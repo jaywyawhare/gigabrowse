@@ -56,6 +56,22 @@ const WordRow words_settings[] = {
       "Websiteübergreifendes Tracking", "Suivi intersites", "Rastreamento entre sites",
       "サイト越えトラッキング", "التتبع بين المواقع"}},
     {{"Prevent", "रोकें", "Impedir", "Verhindern", "Empêcher", "Impedir", "防ぐ", "منع"}},
+    {{"WebGPU for pages", "पेजों के लिए WebGPU", "WebGPU para las páginas", "WebGPU für Seiten",
+      "WebGPU pour les pages", "WebGPU para as páginas", "ページでの WebGPU", "WebGPU للصفحات"}},
+    {{"Lets sites use your graphics chip. Sites already open may need a restart of the browser.",
+      "साइटें आपकी ग्राफ़िक्स चिप इस्तेमाल कर सकती हैं। पहले से खुली साइटों के लिए ब्राउज़र दोबारा शुरू करना पड़ सकता "
+      "है।",
+      "Permite que los sitios usen tu chip gráfico. Los que ya están abiertos pueden requerir "
+      "reiniciar el navegador.",
+      "Erlaubt Websites, deinen Grafikchip zu nutzen. Bereits geöffnete brauchen eventuell einen "
+      "Neustart des Browsers.",
+      "Permet aux sites d’utiliser votre puce graphique. Ceux déjà ouverts peuvent demander un "
+      "redémarrage du navigateur.",
+      "Permite que os sites usem seu chip gráfico. Os já abertos podem exigir reiniciar o "
+      "navegador.",
+      "サイトがグラフィックチップを使えるようにします。開いているサイトにはブラウザの再起動が必要な"
+      "場合があります。",
+      "يسمح للمواقع باستخدام شريحة الرسومات. قد تحتاج المواقع المفتوحة إلى إعادة تشغيل المتصفح."}},
     {{"Clock on new tabs", "नए टैब पर घड़ी", "Reloj en pestañas nuevas", "Uhr auf neuen Tabs",
       "Horloge sur les nouveaux onglets", "Relógio em novas abas", "新規タブの時計",
       "ساعة في علامات التبويب الجديدة"}},

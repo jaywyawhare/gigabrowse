@@ -841,12 +841,14 @@ void page_eval(Page* p, Str js, Buf* r) { buf_puts(r, S("undefined")); }
  */
 bool page_call(Page* p, void (*fn)(Page* p, JSContext* cx, void* ud), void* ud) { return false; }
 
+static bool g_webgpu_given;
+
 /**
- * Offer no WebGPU: there are no pages to have it.
+ * Offer no WebGPU, there are no pages to have it; note whether it would be.
  * @param on (bool)
  * @return (void)
  */
-void web_use_webgpu(bool on) {}
+void web_use_webgpu(bool on) { g_webgpu_given = on; }
 
 /**
  * Listen to no documents.

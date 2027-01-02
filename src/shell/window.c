@@ -6704,6 +6704,15 @@ static bool frames_apart(void) {
 }
 
 /**
+ * Give pages WebGPU if the settings say so; BROWSER_WEBGPU says otherwise.
+ * @return (void)
+ */
+void webgpu_apply(void) {
+    const char* say = getenv("BROWSER_WEBGPU");
+    web_use_webgpu(say ? strcmp(say, "0") != 0 : app_home()->prof.set.webgpu);
+}
+
+/**
  * Make a browser of the App at work, with all that guards its pages.
  * @param dir (const char*) that it keeps things in, or NULL
  * @param apart (bool) see BrowserConfig
@@ -6729,8 +6738,7 @@ Browser* app_browser(const char* dir, bool apart) {
     browser_spare(b, power_saving());
     browser_use_processes(b, pages_apart());
     browser_split_frames(b, frames_apart());
-    const char* gpu = getenv("BROWSER_WEBGPU");
-    web_use_webgpu(gpu && strcmp(gpu, "0") != 0);
+    webgpu_apply();
     browser_videos_beneath(b, app.videos_beneath);
     browser_parts(b, app.part_host);
     workers_host(b);
