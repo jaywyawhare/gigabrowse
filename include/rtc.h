@@ -97,7 +97,8 @@ typedef enum {
     RTC_CHANNEL_OVER,
     RTC_MESSAGE,
     RTC_SENT,
-    RTC_ARRIVING
+    RTC_ARRIVING,
+    RTC_NEAR
 } RtcNewsKind;
 
 typedef struct RtcNews {
@@ -142,6 +143,8 @@ void rtc_lead(RtcLink* k, bool controlling);
 void rtc_peer(RtcLink* k, Str name, Str password, bool lite);
 bool rtc_candidate(RtcLink* k, Str text);
 void rtc_peer_done(RtcLink* k);
+void rtc_shut(RtcLink* k, u8 shut, u8 waiting);
+u8 rtc_wanted(RtcLink* k);
 void rtc_fingerprint(RtcLink* k, Str algorithm, Str value);
 void rtc_begin(RtcLink* k, bool client);
 void rtc_messages(RtcLink* k, int port);

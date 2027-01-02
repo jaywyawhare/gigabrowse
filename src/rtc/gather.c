@@ -227,7 +227,8 @@ static void ask_server(RtcLink* k, const Found* f, f64 now) {
     bool used[WAYS]    = {false};
     for (int i = 0; i < f->n; i++)
         for (int w = 0; w < WAYS; w++) {
-            if (k->way[w].fd < 0 || k->way[w].own.family != f->addr[i].family || used[w])
+            if (k->way[w].fd < 0 || k->way[w].own.family != f->addr[i].family || used[w] ||
+                ice_barred(k->ice, &f->addr[i]))
                 continue;
             used[w] = true;
             if (!s->turn) {
@@ -449,6 +450,10 @@ f64 gather_tick(RtcLink* k, f64 now) {
     }
     if (k->gathered && k->peer_done && !k->lookups)
         ice_no_more(k->ice);
+    if (ice_wanted(k->ice) != k->told_wanted) {
+        k->told_wanted = ice_wanted(k->ice);
+        link_news(k, (RtcNews){.what = RTC_NEAR});
+    }
     return k->gathered || !(k->gather_end > 0) ? next : MIN(next, now + 100);
 }
 

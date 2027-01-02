@@ -128,7 +128,7 @@ void stun_put_number(Buf* b, int attr, u64 v, int bytes);
 void stun_put_address(Buf* b, int attr, const RtcAddr* a);
 void stun_end(Buf* b, Str key);
 
-#define ICE_VIAS 8
+enum { ICE_VIAS = 8, ICE_DIRECT = 2 };
 
 typedef struct IceHost {
     void* ud;
@@ -145,6 +145,9 @@ void ice_lead(Ice* c, bool controlling);
 void ice_open(Ice* c, int via, const RtcAddr* own, u32 priority);
 void ice_peer(Ice* c, Str name, Str password, bool lite);
 void ice_candidate(Ice* c, const RtcAddr* a, u32 priority);
+void ice_shut(Ice* c, u8 shut, u8 waiting);
+bool ice_barred(Ice* c, const RtcAddr* a);
+u8 ice_wanted(const Ice* c);
 void ice_no_more(Ice* c);
 bool ice_packet(Ice* c, int via, const RtcAddr* from, Str packet, f64 now);
 f64 ice_tick(Ice* c, f64 now);

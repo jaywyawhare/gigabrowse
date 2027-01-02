@@ -322,6 +322,53 @@ static void say_shut(Peer* pc, Str why) {
 }
 
 /**
+ * Tell the call which addresses of this computer and its network the page may not reach.
+ * @param pc (Peer*)
+ * @return (void)
+ */
+static void near_apply(Peer* pc) {
+    const Web* w = pc->t.o.w;
+    if (pc->closed || !w->page || w->dead)
+        return;
+    const WsReach r = page_reach(w->page);
+    rtc_shut(pc->k, r.outside, r.near_ask & (u8)~pc->near_done);
+}
+
+/**
+ * WebAskFn: the user has answered whether the call may reach such addresses.
+ * @param w (Web*)
+ * @param data (JSValue)
+ * @param granted (u32)
+ * @return (void)
+ */
+static void near_answer(Web* w, JSValue data, u32 granted) {
+    Peer* pc      = OP(data);
+    pc->near_done = pc->near_asked;
+    near_apply(pc);
+}
+
+/**
+ * Ask the user about the addresses that a call was given and that only the user may open to it.
+ * @param pc (Peer*)
+ * @return (void)
+ */
+static void near_check(Peer* pc) {
+    Web* w = pc->t.o.w;
+    if (pc->closed || !w->page || w->dead)
+        return;
+    const u8 ask = rtc_wanted(pc->k) & page_reach(w->page).near_ask & (u8)~pc->near_asked;
+    near_apply(pc);
+    if (!ask)
+        return;
+    pc->near_asked |= ask;
+    web_keep(w, pc);
+    web_ask(w,
+            (ask & NEAR_NETWORK ? PERM_BIT(PERM_DEVICES) : 0) |
+                (ask & NEAR_COMPUTER ? PERM_BIT(PERM_PROGRAMS) : 0),
+            near_answer, SELF(pc));
+}
+
+/**
  * Look for a way now: this opens sockets and asks servers.
  * @param pc (Peer*)
  * @return (void)
@@ -333,6 +380,8 @@ static void gather(Peer* pc) {
     web_unask(w, SELF(pc));
     if (pc->closed || !w->page || w->dead)
         return;
+    pc->near_asked = pc->near_done;
+    near_check(pc);
     if (url_parse(web_url(w), NULL, &u))
         snprintf(pc->g.toward, sizeof pc->g.toward, STR_FMT, STR_ARG(u.host));
     url_free(&u);
@@ -548,6 +597,9 @@ static void on_news(Web* w, void* data) {
             break;
         case RTC_ARRIVING:
             break;
+        case RTC_NEAR:
+            near_check(pc);
+            break;
         default:
             channel_news(pc, &n);
         }
@@ -590,11 +642,12 @@ WEB_CTOR(RTCPeerConnection) {
     pc->config = pc->certificate = pc->transceivers = pc->channels = pc->streams = 0;
     pc->ice = pc->dtls = pc->sctp = 0;
     memset(pc->shown, 0, sizeof pc->shown);
-    pc->identity     = identity;
-    pc->g            = g;
-    pc->link         = xcalloc(1, sizeof *pc->link);
-    *pc->link        = (PeerLink){.refs = 1, .in = web_inbox_ref(web_inbox(w->w)), .pc = pc};
-    pc->k            = rtc_new(identity, news, pc->link);
+    pc->identity = identity;
+    pc->g        = g;
+    pc->link     = xcalloc(1, sizeof *pc->link);
+    *pc->link    = (PeerLink){.refs = 1, .in = web_inbox_ref(web_inbox(w->w)), .pc = pc};
+    pc->k        = rtc_new(identity, news, pc->link);
+    near_apply(pc);
     pc->config       = w->a[0].kind == WT_DICT && js_is_object(w->a[0].v) ? w->a[0].v : 0;
     pc->transceivers = js_array(w->cx, NULL, 0);
     pc->channels     = js_array(w->cx, NULL, 0);

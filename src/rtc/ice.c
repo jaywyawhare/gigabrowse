@@ -57,6 +57,7 @@ struct Ice {
     f64 next, begun, first_good, heard;
     f64 rtt;
     bool failed;
+    u8 shut, waiting, wanted;
 };
 
 /**
@@ -117,6 +118,7 @@ void ice_restart(Ice* c) {
     word(c->password, PASSWORD);
     c->peer_name[0] = c->peer_password[0] = 0;
     c->peers.n = c->pairs.n = 0;
+    c->wanted               = 0;
     c->route                = -1;
     c->begun = c->first_good = 0;
     c->failed = c->no_more = false;
@@ -161,6 +163,23 @@ void ice_lead(Ice* c, bool controlling) {
 }
 
 /**
+ * Tell whether an address is one that nothing may be sent to by a way of our own, and note that it
+ * was wanted.
+ * @param c (Ice*)
+ * @param a (const RtcAddr*)
+ * @return (bool)
+ */
+bool ice_barred(Ice* c, const RtcAddr* a) {
+    if (!c->shut)
+        return false;
+    char text[48];
+    rtc_addr_text(a, text);
+    const u8 near = host_near(str_c(text)) & c->shut;
+    c->wanted |= near;
+    return near != 0;
+}
+
+/**
  * Add a pair when its two ends speak the same version of IP.
  * @param c (Ice*)
  * @param via (int)
@@ -168,13 +187,47 @@ void ice_lead(Ice* c, bool controlling) {
  * @return (void)
  */
 static void pair_add(Ice* c, int via, int peer) {
-    if (!c->own[via].on || c->own[via].addr.family != c->peers.p[peer].addr.family)
+    if (!c->own[via].on || c->own[via].addr.family != c->peers.p[peer].addr.family ||
+        (via < ICE_DIRECT && ice_barred(c, &c->peers.p[peer].addr)))
         return;
     Pair p     = {.via = via, .peer = peer};
     p.priority = pair_priority(c, &p);
     vec_push(&c->pairs, p);
     c->failed = false;
 }
+
+/**
+ * Keep direct ways from addresses of this computer or its network, as far as the page may not
+ * reach them.
+ * @param c (Ice*)
+ * @param shut (u8) NEAR_ bits that nothing is sent to
+ * @param waiting (u8) of those, what the user may yet allow: no giving up while one is wanted
+ * @return (void)
+ */
+void ice_shut(Ice* c, u8 shut, u8 waiting) {
+    const bool opened = c->shut & ~shut;
+    c->shut           = shut;
+    c->waiting        = waiting;
+    for (int peer = 0; opened && peer < (int)c->peers.n; peer++)
+        for (int via = 0; via < ICE_DIRECT; via++) {
+            bool had = false;
+            for (size_t i = 0; i < c->pairs.n; i++)
+                had |= c->pairs.p[i].via == via && c->pairs.p[i].peer == peer;
+            if (!had)
+                pair_add(c, via, peer);
+        }
+    if (opened) {
+        c->failed = false;
+        c->begun  = 0;
+    }
+}
+
+/**
+ * Tell what kinds of addresses were kept from.
+ * @param c (const Ice*)
+ * @return (u8) NEAR_ bits
+ */
+u8 ice_wanted(const Ice* c) { return c->wanted; }
 
 /**
  * Tell that a way out can be used now.
@@ -327,7 +380,8 @@ static void asked(Ice* c, int via, const RtcAddr* from, const Stun* m, f64 now) 
         answer(c, via, from, m, 0, c->old_password);
         return;
     }
-    if (memcmp(user.p, c->name, NAME) || !stun_signed(m, str_c(c->password)))
+    if (memcmp(user.p, c->name, NAME) || !stun_signed(m, str_c(c->password)) ||
+        (via < ICE_DIRECT && ice_barred(c, from)))
         return;
     const int theirs = c->lead ? AT_CONTROLLING : AT_CONTROLLED;
     if (stun_has(m, theirs)) {
@@ -557,7 +611,7 @@ f64 ice_tick(Ice* c, f64 now) {
     }
     if (c->lead)
         decide(c, now);
-    if (c->route < 0 && !open && !c->first_good &&
+    if (c->route < 0 && !open && !c->first_good && !(c->wanted & c->waiting) &&
         now - c->begun > (c->no_more ? 1000 : SEARCH_MS)) {
         c->failed = true;
         return INFINITY;

@@ -1,3 +1,4 @@
+#include "../../src/rtc/internal.h"
 #include "engine.h"
 #include "../test.h"
 #include "server.h"
@@ -204,6 +205,9 @@ static bool h_attended(void* ud) {
     return !H.away;
 }
 
+static Page* g_popup;
+static const PageHost host;
+
 /**
  * Open no window for a page that may (PageHost.open).
  * @param ud (void*)
@@ -217,7 +221,8 @@ static Page* h_open(void* ud, Str url, Str target, bool fg) {
     UNUSED(url);
     UNUSED(target);
     UNUSED(fg);
-    return page_new(B, &(PageHost){0}, 100, 100, 1);
+    g_popup = page_new(B, &host, 100, 100, 1);
+    return g_popup;
 }
 
 static const PageHost host = {.permission    = h_permission,
@@ -595,6 +600,127 @@ static void t_near(void) {
     page_free(p);
 }
 
+/**
+ * Wait until the tab has come to rest somewhere and tell what it shows.
+ * @param p (Page*)
+ * @return (Str)
+ */
+static Str arrived(Page* p) {
+    page_run(p, 2000);
+    return ev(p, "document.body.textContent.includes('router')");
+}
+
+/**
+ * Check that a tab which a page of the internet sends to this computer waits for the user too,
+ * however it is sent, and that what the user opens does not.
+ * @return (void)
+ */
+static void t_near_tab(void) {
+    static const char* const ways[] = {
+        "location.href = to",
+        "const a = document.body.appendChild(document.createElement('a')); a.href = to; a.click()",
+        "const f = document.body.appendChild(document.createElement('form')); f.action = to; "
+        "f.method = 'post'; f.submit()",
+        "const a = document.body.appendChild(document.createElement('a')); a.href = to; "
+        "a.target = '_blank'; a.click()",
+    };
+    char js[600];
+    reset();
+    for (size_t i = 0; i < 2 * ARRAY_LEN(ways); i++) {
+        const bool yes       = i % 2;
+        state[PERM_POPUPS]   = PERM_ALLOW;
+        state[PERM_PROGRAMS] = PERM_ASK;
+        Page* p              = go(NULL, "a.localhost", "/public");
+        const int asks = H.asks, hits = srv_hits;
+        snprintf(js, sizeof js,
+                 "const to = location.origin.replace('a.l', 'b.l') + '/device'; %s; 1",
+                 ways[i / 2]);
+        ev(p, js);
+        for (f64 end = now_ms() + 5000; H.asks == asks && now_ms() < end; os_sleep(5))
+            page_run(p, 20);
+        CHECK(H.asks == asks + 1 && H.what == PERM_BIT(PERM_PROGRAMS) && srv_hits == hits);
+        answer(p, yes);
+        CHECK_STR(arrived(g_popup ? g_popup : p), yes ? S("true") : S("false"));
+        CHECK((srv_hits > hits) == yes);
+        if (g_popup)
+            page_free(g_popup);
+        page_free(p);
+    }
+    state[PERM_PROGRAMS] = PERM_ASK;
+    const int asks       = H.asks;
+    Page* p              = go(NULL, "a.localhost", "/public");
+    go(p, "b.localhost", "/device");
+    CHECK_STR(arrived(p), S("true"));
+    go(p, "a.localhost", "/public");
+    page_go(p, -1);
+    CHECK_STR(arrived(p), S("true"));
+    CHECK(H.asks == asks);
+    page_free(p);
+}
+
+#define CALL                                                                                       \
+    "window.pc = new RTCPeerConnection(); pc.createDataChannel('a'); "                             \
+    "await pc.setLocalDescription(); await pc.setRemoteDescription({type: 'answer', sdp: "         \
+    "pc.localDescription.sdp.replace('a=setup:actpass', 'a=setup:active')"                         \
+    ".replace(/ice-ufrag:.*\\r/, 'ice-ufrag:abcd\\r')}); "
+
+/**
+ * Wait for a packet on a socket.
+ * @param fd (int)
+ * @param ms (int) how long at most
+ * @param p (Page*) that runs meanwhile
+ * @return (bool)
+ */
+static bool heard(int fd, int ms, Page* p) {
+    char b[1500];
+    RtcAddr from;
+    f64 ago;
+    for (f64 end = now_ms() + ms; now_ms() < end; os_sleep(5)) {
+        page_run(p, 20);
+        if (rtc_udp_get(fd, b, sizeof b, &from, &ago) > 0)
+            return true;
+    }
+    return false;
+}
+
+/**
+ * Check that a call sends nothing to an address of this computer that it was given, until the user
+ * says it may, and nothing at all after a no.
+ * @return (void)
+ */
+static void t_near_call(void) {
+    RtcAddr own;
+    CHECK(rtc_addr_parse(S("127.0.0.1"), 0, &own));
+    const int fd = rtc_udp_new(&own);
+    if (fd < 0) {
+        printf("no sockets for calls on this system: not tested\n");
+        return;
+    }
+    char js[900];
+    snprintf(js, sizeof js,
+             CALL "await pc.addIceCandidate({candidate: 'candidate:1 1 udp 2130706431 127.0.0.1 "
+                  "%d typ host', sdpMid: '0'}); return 'ok'",
+             own.port);
+    for (int yes = 0; yes < 2; yes++) {
+        reset();
+        state[PERM_DIRECT]   = PERM_ALLOW;
+        state[PERM_PROGRAMS] = PERM_ASK;
+        Page* p              = go(NULL, "a.localhost", "/public");
+        CHECK_STR(later(p, js), S("ok"));
+        CHECK(!heard(fd, 500, p));
+        CHECK(H.asks == 1 && H.what == PERM_BIT(PERM_PROGRAMS));
+        answer(p, yes);
+        CHECK(heard(fd, yes ? 5000 : 500, p) == (yes != 0));
+        page_free(p);
+        char b[1500];
+        RtcAddr from;
+        f64 ago;
+        while (rtc_udp_get(fd, b, sizeof b, &from, &ago) > 0) {
+        }
+    }
+    os_sock_close(fd);
+}
+
 #define PERMIT "return Notification.requestPermission()"
 
 /**
@@ -779,6 +905,8 @@ int main(void) {
     t_payment();
     t_location();
     t_near();
+    t_near_tab();
+    t_near_call();
     t_notify();
     t_camera();
     t_life();

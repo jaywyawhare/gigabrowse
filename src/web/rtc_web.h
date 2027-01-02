@@ -118,6 +118,7 @@ typedef struct Peer {
     int busy;
     bool waiting;
     bool gathered;
+    u8 near_asked, near_done;
     bool messages;
     RtcGather g;
     int remote_port;

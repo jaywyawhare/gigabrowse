@@ -500,6 +500,33 @@ void rtc_lead(RtcLink* k, bool controlling) {
 }
 
 /**
+ * Keep the link's own sockets from addresses of this computer or its network that the page may not
+ * reach, candidates and servers alike.
+ * @param k (RtcLink*)
+ * @param shut (u8) NEAR_ bits that nothing is sent to
+ * @param waiting (u8) of those, what the user may yet allow
+ * @return (void)
+ */
+void rtc_shut(RtcLink* k, u8 shut, u8 waiting) {
+    pthread_mutex_lock(&k->lock);
+    ice_shut(k->ice, shut, waiting);
+    pthread_mutex_unlock(&k->lock);
+    link_wake(k);
+}
+
+/**
+ * Tell what kinds of addresses were kept from, which the user can be asked about.
+ * @param k (RtcLink*)
+ * @return (u8) NEAR_ bits
+ */
+u8 rtc_wanted(RtcLink* k) {
+    pthread_mutex_lock(&k->lock);
+    const u8 wanted = ice_wanted(k->ice);
+    pthread_mutex_unlock(&k->lock);
+    return wanted;
+}
+
+/**
  * Take over name and password of the other end.
  * @param k (RtcLink*)
  * @param name (Str)

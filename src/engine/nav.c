@@ -399,15 +399,34 @@ static bool is_left(Nav* n) {
 }
 
 /**
- * Fill in where a frame may not go when it is sent there by a page.
+ * Give the empty first document of a tab the origin of the page that sends the tab somewhere, which
+ * a tab without an opener does not have: a question about it is then asked for that origin.
+ * @param n (const Nav*)
+ * @return (View*)
+ */
+static View* asking_view(const Nav* n) {
+    View* v = n->p->v;
+    if (v->initial && v->site->opaque && n->creator_beyond && n->site && !n->site->opaque) {
+        site_unref(v->site);
+        v->site = site_ref(n->site);
+    }
+    return v;
+}
+
+/**
+ * Fill in where a frame or a tab may not go when it is sent there by a page: the user is asked
+ * about a frame for the page around it, about a tab for the page that sends it. Going back and
+ * loading anew return to where the tab has been.
  * @param n (const Nav*)
  * @param f (NetFetch*)
  * @return (void)
  */
-static void limit_frame(const Nav* n, NetFetch* f) {
+static void limit_navigation(const Nav* n, NetFetch* f) {
     const Page* up = n->p->parent;
     if (up && n->site && !n->p->root)
         near_limits(up->v, up->v->beyond | n->creator_beyond, f);
+    else if (!up && n->from_web && n->mode != HIST_TRAVERSE && n->mode != HIST_RELOAD)
+        near_limits(asking_view(n), n->creator_beyond, f);
 }
 
 /**
@@ -487,7 +506,7 @@ void nav_start(Nav* n) {
                   .from            = p->serial};
     f.barred   = (p->sandbox && !(p->sandbox & SB_STORAGE)) ||
                  !page_next_feature_open(p, S("storage-access"), n->url);
-    limit_frame(n, &f);
+    limit_navigation(n, &f);
     NetCallbacks cb = {.ud = n, .headers = on_headers, .data = on_data, .done = on_done};
     web_client_id(n->client);
     n->r = ask_worker(n, &f, &cb);

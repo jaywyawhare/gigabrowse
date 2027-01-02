@@ -4,7 +4,7 @@
 #include "os.h"
 #include <pthread.h>
 
-enum { WAYS = 2, RELAYS = ICE_VIAS - WAYS, HISTORY = 1024, MAX_LOOKUPS = 24 };
+enum { WAYS = ICE_DIRECT, RELAYS = ICE_VIAS - WAYS, HISTORY = 1024, MAX_LOOKUPS = 24 };
 
 typedef struct Desk {
     int refs;
@@ -155,6 +155,7 @@ struct RtcLink {
     int sctp_port;
     RtcGather g;
     bool gathering, gathered, peer_done;
+    u8 told_wanted;
     f64 gather_end;
     int looking;
     int lookups;
