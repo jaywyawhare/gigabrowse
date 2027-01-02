@@ -1,5 +1,7 @@
 #include "wasm.h"
 #include "os.h"
+#include "jit.h"
+#include "wasm_jit.h"
 #include <stdarg.h>
 
 #define SPACES_MAX 1024
@@ -319,6 +321,26 @@ JSValue wasm_throw(JSContext* cx, Intrinsic proto, const char* fmt, ...) {
 }
 
 /**
+ * What a trap says that compiled code finds itself.
+ * @param kind (u32) WTrapKind
+ * @return (const char*)
+ */
+const char* wasm_trap_text(u32 kind) {
+    static const char* const text[] = {[WTRAP_UNREACHABLE] = "unreachable",
+                                       [WTRAP_MEMORY]      = "memory access out of bounds",
+                                       [WTRAP_DIV_ZERO]    = "divide by zero",
+                                       [WTRAP_REM_ZERO]    = "remainder by zero",
+                                       [WTRAP_OVERFLOW]    = "divide result unrepresentable",
+                                       [WTRAP_CONVERT]   = "float unrepresentable in integer range",
+                                       [WTRAP_TABLE]     = "table index is out of bounds",
+                                       [WTRAP_SIGNATURE] = "function signature mismatch",
+                                       [WTRAP_NULL_REF]  = "rethrowing null value",
+                                       [WTRAP_UNALIGNED] =
+                                           "operation does not support unaligned accesses"};
+    return text[kind];
+}
+
+/**
  * Throw the RuntimeError of a trap.
  * @param cx (JSContext*)
  * @param msg (const char*)
@@ -337,8 +359,10 @@ JSValue wasm_trap(JSContext* cx, const char* msg) {
 WMemory* wasm_memory_new(JSContext* cx, WLimits lim) {
     u32 max    = lim.has_max ? MIN(lim.max, WMAX_PAGES) : WMAX_PAGES;
     size_t len = (size_t)lim.min * WPAGE, reserved = MAX((size_t)max * WPAGE, WPAGE);
+#ifndef JIT_X86
     if (wasm_native_ready())
         reserved = WREACH;
+#endif
     void* p = NULL;
     if (gc_fits(cx->rt, len))
         p = space_new(reserved);
@@ -430,7 +454,7 @@ i64 wasm_memory_grow(JSContext* cx, WMemory* m, u32 pages) {
     u32 old      = (u32)(wasm_memory_len(m) / WPAGE);
     size_t delta = (size_t)pages * WPAGE;
     bool ok      = pages <= m->max - old && (!delta || gc_fits(cx->rt, delta)) &&
-              (!delta || os_mem_commit(m->base + m->len, delta));
+                   (!delta || os_mem_commit(m->base + m->len, delta));
     if (ok)
         m->len += delta;
     if (m->shared) {

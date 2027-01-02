@@ -1,4 +1,7 @@
+#include "jit.h"
 #include "wasm_jit.h"
+
+#ifndef JIT_X86
 
 /**
  * Load or store a value in a slot of the frame.
@@ -605,3 +608,4 @@ void wjit_free(WJit* j) {
     vec_free(&j->polls);
     vec_free(&j->moves);
 }
+#endif

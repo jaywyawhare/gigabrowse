@@ -1,3 +1,4 @@
+#include "jit.h"
 #include "wasm_jit.h"
 
 /**
@@ -113,6 +114,7 @@ const char* wasm_atomic(WInst* in, u32 sub, u32 offset, WSlot* s) {
     return NULL;
 }
 
+#ifndef JIT_X86
 /**
  * Compile a comparison and exchange: at the address p, x17 becomes what was there.
  * @param j (WJit*)
@@ -192,3 +194,4 @@ void wj_atomic(WJit* j) {
     }
     wj_done(j, RC_G, r);
 }
+#endif

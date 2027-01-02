@@ -253,6 +253,7 @@ struct WInst {
     void* switcher;
     char* c_limit;
     WSlot* s_limit;
+    i32 ticks;
     WGlobal* g[];
 };
 
@@ -365,6 +366,7 @@ void wasm_raise(JSContext* cx, WTag* tag, const WSlot* s);
 const char* wasm_bulk_memory(WInst* in, u16 op, const WSlot* s, u32 seg);
 const char* wasm_table_op(JSContext* cx, WInst* in, const WIns* i, WSlot* s);
 #define WPOLL 2048
+const char* wasm_trap_text(u32 kind);
 
 extern int wasm_compiler;
 bool wasm_native_ready(void);

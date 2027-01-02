@@ -4,6 +4,8 @@
 #include <stdatomic.h>
 #include <stddef.h>
 
+#ifndef JIT_X86
+
 #define MAX_WORDS (1u << 25)
 
 #define AT(T, f) ((u32)offsetof(T, f))
@@ -80,19 +82,8 @@ static u64 trap(WInst* in, const char* msg) {
  * @return (void)
  */
 static void raise_trap(WInst* in, u32 kind, WSlot* fp) {
-    static const char* const text[] = {[WTRAP_UNREACHABLE] = "unreachable",
-                                       [WTRAP_MEMORY]      = "memory access out of bounds",
-                                       [WTRAP_DIV_ZERO]    = "divide by zero",
-                                       [WTRAP_REM_ZERO]    = "remainder by zero",
-                                       [WTRAP_OVERFLOW]    = "divide result unrepresentable",
-                                       [WTRAP_CONVERT]   = "float unrepresentable in integer range",
-                                       [WTRAP_TABLE]     = "table index is out of bounds",
-                                       [WTRAP_SIGNATURE] = "function signature mismatch",
-                                       [WTRAP_NULL_REF]  = "rethrowing null value",
-                                       [WTRAP_UNALIGNED] =
-                                           "operation does not support unaligned accesses"};
-    in->st->top                     = fp;
-    trap(in, text[kind]);
+    in->st->top = fp;
+    trap(in, wasm_trap_text(kind));
 }
 
 /**
@@ -791,3 +782,4 @@ bool wasm_native_run(const WFunc* f, WSlot* base) {
     (void)keep;
     return true;
 }
+#endif

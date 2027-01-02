@@ -1,5 +1,8 @@
+#include "jit.h"
 #include "wasm_jit.h"
 #include <stddef.h>
+
+#ifndef JIT_X86
 
 #define AT(T, f) ((u32)offsetof(T, f))
 
@@ -609,3 +612,4 @@ bool wj_control(WJit* j) {
         return cold_op(j);
     }
 }
+#endif

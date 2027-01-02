@@ -1,4 +1,7 @@
+#include "jit.h"
 #include "wasm_jit.h"
+
+#ifndef JIT_X86
 
 static const u8 g_int_cond[]   = {CC_EQ, CC_NE, CC_LT, CC_GE, CC_LO,
                                   CC_HS, CC_GT, CC_LE, CC_HI, CC_LS};
@@ -506,3 +509,4 @@ bool wj_number(WJit* j) {
         return float_op(j, op) || convert(j, op) || memory_op(j, op);
     return true;
 }
+#endif

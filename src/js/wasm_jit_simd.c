@@ -1,4 +1,7 @@
+#include "jit.h"
 #include "wasm_jit.h"
+
+#ifndef JIT_X86
 
 typedef enum {
     V_NONE,
@@ -424,7 +427,7 @@ static void lane_memory(WJit* j, u32 sub, u32 lane, u32 offset) {
 
     u32 bits = single[size] | (byte >> 3) << 30 |
                (size == 3 ? 0 : (byte >> 2 & 1) << 12 | (size == 2 ? 0 : (byte & 3) << 10));
-    u32 v = wj_use(j, RC_V, V_T0);
+    u32 v    = wj_use(j, RC_V, V_T0);
     if (sub >= 88) {
         a_dn(a, bits, v, at);
         return;
@@ -468,3 +471,4 @@ void wj_simd_mem(WJit* j) {
         a_dn(&j->a, widen[sub - 1], d, d);
     wj_done(j, RC_V, d);
 }
+#endif
