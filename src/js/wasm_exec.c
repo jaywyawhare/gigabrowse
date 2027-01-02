@@ -255,6 +255,13 @@ const char* wasm_table_op(JSContext* cx, WInst* in, const WIns* i, WSlot* s) {
         goto* labels[pc->op];                                                                      \
     } while (0)
 
+#define LAND()                                                                                     \
+    do {                                                                                           \
+        LOAD_MEM();                                                                                \
+        if (UNLIKELY(--ticks < 0))                                                                 \
+            goto poll;                                                                             \
+        goto* labels[pc->op];                                                                      \
+    } while (0)
 #define BIN32(name, expr)                                                                          \
     L_I32_##name : {                                                                               \
         u32 x = RW(pc->b), y = RW(pc->c);                                                          \
@@ -870,8 +877,7 @@ raise: {
     fp   = at.fp;
     inst = at.inst;
     code = at.code;
-    LOAD_MEM();
-    goto* labels[pc->op];
+    LAND();
 }
 raise_above: {
     if (st->nframes == run.entry)
@@ -883,8 +889,7 @@ raise_above: {
     fp   = at.fp;
     inst = at.inst;
     code = at.code;
-    LOAD_MEM();
-    goto* labels[pc->op];
+    LAND();
 }
 poll:
     ticks = WPOLL;

@@ -438,9 +438,16 @@ static void find_blocks(WFlow* f) {
         if (to || ends(i->op))
             f->lead.p[pc + wflow_len(i)] |= LEAD;
     }
-    for (u32 k = 0; k < c->nhandlers; k++)
-        if (c->handlers[k].tag != WCATCH_DELEGATE)
-            f->lead.p[c->handlers[k].target] |= LEAD | LEAD_HANDLER;
+    for (u32 k = 0; k < c->nhandlers; k++) {
+        const WHandler* h = &c->handlers[k];
+        if (h->tag == WCATCH_DELEGATE)
+            continue;
+        f->lead.p[h->target] |= LEAD | LEAD_HANDLER;
+        if (h->target <= h->start) {
+            f->lead.p[h->target] |= LEAD_LOOP;
+            f->open.p[h->target] = MAX(f->open.p[h->target], h->end);
+        }
+    }
     f->blocks.n = f->order.n = 0;
     for (u32 pc = 0; pc < n; pc += wflow_len(&c->ins[pc])) {
         if (!f->lead.p[pc])
@@ -931,7 +938,7 @@ static void hint_registers(WRead* r) {
     for (size_t k = 0; k < f->ops.n; k++) {
         const WRef* o = &f->ops.p[k];
         bool index    = i->op == WI_CALL_INDIRECT && o->slot == i->c && !o->def &&
-                     (k + 1 == f->ops.n || f->ops.p[k + 1].def);
+                        (k + 1 == f->ops.n || f->ops.p[k + 1].def);
         if (o->mem || index)
             continue;
         u32 reg   = o->def ? 0 : o->cls == RC_G ? g++ : v++;

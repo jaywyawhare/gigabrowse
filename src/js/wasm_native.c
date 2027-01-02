@@ -486,7 +486,6 @@ static void emit_help(Asm* a, Label thrown, Label fail) {
     a_mov(a, 29, 1);
     a_ldp(a, X_FP, X_INST, 29, 16);
     a_ldr(a, 3, X_MEM, X_INST, AT(WInst, mem));
-    a_movz(a, X_TICKS, WPOLL, 0);
     a_br(a, 0);
 }
 
