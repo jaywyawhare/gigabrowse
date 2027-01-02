@@ -327,7 +327,8 @@ static const Call calls_gpu[] = {{SYS_ioctl, ANY},      {SYS_fcntl, ANY}, {SYS_f
 #endif
                                  {SYS_getdents64, ANY}};
 
-static const Call calls_vulkan[] = {{SYS_ioctl, ANY}, {SYS_openat, NOT_THERE}};
+static const Call calls_vulkan[] = {
+    {SYS_ioctl, ANY}, {SYS_openat, NOT_THERE}, {SYS_setpriority, NEVER}};
 
 static const Call calls_network[] = {
     {SYS_socket, INTERNET},
