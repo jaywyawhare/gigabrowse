@@ -566,8 +566,10 @@ static void on_state(Far* f, const FmState* m) {
     const bool was_busy = f->busy, filled = f->state.fullscreen;
     f->state = *m;
     f->busy  = m->loading;
+    if (f->state.cursor > CUR_ZOOM_OUT)
+        f->state.cursor = CUR_AUTO;
     if (h->cursor && (!t || t->over == f->number))
-        h->cursor(h->ud, (int)m->cursor);
+        h->cursor(h->ud, (int)f->state.cursor);
     if (p->b->apart)
         far_frame_state(f, was_busy, filled);
     if (!p->nav && !far_up(f))

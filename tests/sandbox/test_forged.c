@@ -270,6 +270,8 @@ static void test_forged(void) {
     CHECK(srv_poured < 40 << 20);
     with("saves", false);
     CHECK(saved > 0 && saved <= 20);
+    with("cursor", false);
+    CHECK(cursor <= CUR_ZOOM_OUT);
     with("click", true);
     CHECK(opened > 0 && opened <= 20);
     CHECK(launched == 1);
