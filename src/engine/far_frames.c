@@ -861,7 +861,7 @@ static bool ports_note(FarProcess* from, FarProcess* to, Str bytes) {
  * @return (bool) false: f speaks for others
  */
 bool far_bring(Far* f, Far* to, const FmAsk* m, FarPosted x, u32 serial) {
-    if (!str_eq(m->top, S("null")) && !far_speaks_for(f->pr, m->top))
+    if (!far_origin_of(f->pr, m->top))
         return false;
     if (!to || to->leaving || (m->a.n && !far_speaks_for(to->pr, m->a)) ||
         !ports_note(f->pr, to->pr, x.bytes))

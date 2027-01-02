@@ -159,9 +159,7 @@ bool far_sockets_flush(FarProcess* pr) {
  * @return (bool) false when only one that was taken over would ask for it
  */
 static bool connect_to(FarProcess* pr, const FmSocket* q) {
-    if (pr->sockets.n >= SOCKETS_MAX ||
-        (!str_eq(q->origin, S("null")) && !far_speaks_for(pr, q->origin)) ||
-        !far_has_tab(pr, q->top))
+    if (pr->sockets.n >= SOCKETS_MAX || !far_origin_of(pr, q->origin) || !far_has_tab(pr, q->top))
         return false;
     FarSocket* s = xcalloc(1, sizeof *s);
     *s           = (FarSocket){.pr = pr, .id = q->id};

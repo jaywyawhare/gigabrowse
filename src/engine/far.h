@@ -801,6 +801,7 @@ void far_dbs_forget(Browser* b, Str site);
 void far_sockets_free(FarProcess* pr);
 bool far_sockets_flush(FarProcess* pr);
 bool far_speaks_for(const FarProcess* pr, Str of);
+bool far_origin_of(const FarProcess* pr, Str origin);
 bool far_is_top(const FarProcess* pr, Str of);
 bool far_has_tab(const FarProcess* pr, Str top);
 void far_requests_free(FarProcess* pr);

@@ -261,6 +261,27 @@ static bool has_site(const FarProcess* pr, Str of, bool top) {
 bool far_speaks_for(const FarProcess* pr, Str of) { return has_site(pr, of, false); }
 
 /**
+ * Tell whether a text is an origin that a renderer may speak as: "null", or one of its sites,
+ * written as it goes into a header and with nothing after it.
+ * @param pr (const FarProcess*)
+ * @param origin (Str)
+ * @return (bool)
+ */
+bool far_origin_of(const FarProcess* pr, Str origin) {
+    Url u;
+    Buf b = {0};
+    if (str_eq(origin, S("null")))
+        return true;
+    if (!far_speaks_for(pr, origin) || !url_parse(origin, NULL, &u))
+        return false;
+    url_origin(&u, &b);
+    const bool ok = str_eq(buf_str(&b), origin) || str_eq(origin, S("file://"));
+    url_free(&u);
+    buf_free(&b);
+    return ok;
+}
+
+/**
  * Tell whether a site of a renderer is that of a tab.
  * @param pr (const FarProcess*)
  * @param of (Str)
@@ -311,7 +332,7 @@ static void headers_of_page(Str lines, Buf* out) {
  * @return (SbVerdict)
  */
 static SbVerdict check(const FarProcess* pr, const FmFetch* q) {
-    if (q->origin.n && !str_eq(q->origin, S("null")) && !far_speaks_for(pr, q->origin))
+    if (q->origin.n && !far_origin_of(pr, q->origin))
         return SB_END;
     if (!far_has_tab(pr, q->top))
         return SB_END;
