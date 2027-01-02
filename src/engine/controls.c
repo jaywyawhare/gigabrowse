@@ -913,7 +913,7 @@ void control_copy(Element* from, Element* to) {
     b->on_dirty = a->on_dirty;
     b->on_attr  = a->on_attr;
     to->state   = (to->state & ~(u32)(EL_CHECKED | EL_INDETERMINATE)) |
-                (from->state & EL_INDETERMINATE) | (b->on ? EL_CHECKED : 0);
+                  (from->state & EL_INDETERMINATE) | (b->on ? EL_CHECKED : 0);
 }
 
 /**
@@ -1761,6 +1761,8 @@ static void color_attr_changed(Element* e) {
  * @return (void)
  */
 static void input_attr_changed(Element* e, Atom n) {
+    if (n == A_type && e->data)
+        sync_type(e->data);
     if (n == A_checked)
         sync_on(e);
     else if ((n == A_name || n == A_type || n == A_form) && control_type(e) == CTL_RADIO &&

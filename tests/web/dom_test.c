@@ -18,14 +18,15 @@ static void same_style(void) {
 }
 
 /**
- * Check clicks on a label's focusable filler.
+ * Check clicks on a label's focusable filler, and an input that was a file input for a moment.
  * @return (void)
  */
-static void labels(void) {
-    wt_run("labels",
+static void labels_and_types(void) {
+    wt_run("labels and types",
            "<body><label><input type=checkbox id=c><span tabindex=0 id=s>x</span></label><script>"
-           "s.click(); eq(c.checked, true, 'focusable filler toggles'); "
-           "done();</script>");
+           "s.click(); eq(c.checked, true, 'focusable filler toggles'); const i = "
+           "document.createElement('input'); i.value = 'foo'; i.type = 'file'; i.type = 'text'; "
+           "eq(i.value, '', 'text, file, text'); done();</script>");
 }
 
 /**
@@ -54,7 +55,7 @@ int main(void) {
         "document.addEventListener('selectionchange', () => done()); getSelection().collapse(a, "
         "0);</script>");
     same_style();
-    labels();
+    labels_and_types();
     wt_run("observers", "<body><ul id=u></ul><script>\n"
                         "const seen = []; const o = new MutationObserver((l, me) => { for (const m "
                         "of l) seen.push(m.type + ':' + (m.attributeName || m.addedNodes.length + "
