@@ -1,6 +1,7 @@
 #include "../../src/shell/pages_priv.h"
 #include "../test.h"
 #include "net.h"
+#include <math.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -96,6 +97,29 @@ static void test_choices(void) {
 }
 
 /**
+ * Check the names that the system is still asked for, and the pause for a network's sign-in.
+ * @return (void)
+ */
+static void test_past_and_pause(void) {
+    page_navigate(page, S("about:settings"));
+    page_run(page, 3000);
+    eval("(f=>{f.value='corp.example';f.form.requestSubmit()})(document.querySelector('[name="
+         "dnspast]'))",
+         "undefined");
+    page_run(page, 1000);
+    CHECK_STR(str_c(app.prof.set.dns_past), S("corp.example"));
+    eval("document.querySelector('[name=dnspast]').value", "corp.example");
+    Net* n = browser_net(app.b);
+    CHECK(net_dns_hides(n, S("a.example")) && !net_dns_hides(n, S("git.corp.example")));
+    dns_sign_in();
+    CHECK(!net_dns_hides(n, S("a.example")));
+    const f64 until = app.dns_until;
+    CHECK(dns_turn(until - 1) == until && !net_dns_hides(n, S("a.example")));
+    CHECK(dns_turn(until) == INFINITY && !app.dns_until);
+    CHECK(net_dns_hides(n, S("a.example")));
+}
+
+/**
  * Open the profile again: the choice is still there, until it is taken back.
  * @return (void)
  */
@@ -105,6 +129,7 @@ static void test_kept(void) {
     profile_close(&app.prof);
     CHECK(profile_open(&app.prof, dir, &busy));
     CHECK_STR(str_c(app.prof.set.dns), S("https://dns.example/q{?dns}"));
+    CHECK_STR(str_c(app.prof.set.dns_past), S("corp.example"));
     page_navigate(page, S("about:settings"));
     page_run(page, 3000);
     choose("Off");
@@ -130,6 +155,7 @@ int main(void) {
     app.b = browser_new(&(BrowserConfig){0});
     page  = page_new(app.b, &(PageHost){.build_page = build}, 900, 700, 1);
     test_choices();
+    test_past_and_pause();
     test_kept();
     page_free(page);
     browser_free(app.b);

@@ -19,6 +19,7 @@ enum {
 typedef enum WireMessage {
     WM_SETUP,
     WM_DNS,
+    WM_DNS_PAST,
     WM_START,
     WM_BODY,
     WM_DECODE,

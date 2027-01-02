@@ -6536,6 +6536,7 @@ f64 app_pump(f64 budget) {
     jars_pump();
     judge_pump();
     next = MIN(next, ranges_pump(now_ms()));
+    next = MIN(next, dns_turn(now_ms()));
     proxies_pump();
     next = MIN(next, ext_pump(now_ms(), budget));
     next = MIN(next, MIN(danger_pump(), MIN(lists_pump(), cosmetic_pump(now_ms()))));
@@ -6731,7 +6732,7 @@ Browser* app_browser(const char* dir, bool apart) {
     if (b && browser_net(b)) {
         net_set_guard(browser_net(b), danger_warden());
         net_set_protection_all(browser_net(b), app.prof.set.no_follow);
-        net_set_dns(browser_net(b), str_c(app.prof.set.dns));
+        dns_apply_to(b);
         proxy_hold(b, 0);
     }
     if (b)

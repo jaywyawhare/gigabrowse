@@ -1037,6 +1037,8 @@ static void put_guards(Buf* b, const Settings* s) {
         put_rec(b, 2, (Str[]){S("webgpu"), S("1")});
     if (s->dns[0])
         put_rec(b, 2, (Str[]){S("dns"), str_c(s->dns)});
+    if (s->dns_past[0])
+        put_rec(b, 2, (Str[]){S("dns-past"), str_c(s->dns_past)});
     if (s->proxy[0])
         put_rec(b, 2, (Str[]){S("proxy"), str_c(s->proxy)});
     for (size_t i = 0; i < s->jar_proxies.cap; i++)
@@ -1260,6 +1262,8 @@ static void page_setting_load(Settings* s, const Str* f, int n) {
 static void way_setting_load(Settings* s, const Str* f, int n) {
     if (n == 2 && str_eq(f[0], S("dns")))
         snprintf(s->dns, sizeof s->dns, STR_FMT, STR_ARG(f[1]));
+    if (n == 2 && str_eq(f[0], S("dns-past")))
+        snprintf(s->dns_past, sizeof s->dns_past, STR_FMT, STR_ARG(f[1]));
     else if (n == 2 && str_eq(f[0], S("proxy")))
         proxy_choose(s, 0, f[1]);
     else if (n == 3 && str_eq(f[0], S("proxy-jar")) && to_int(f[1]) > 0)

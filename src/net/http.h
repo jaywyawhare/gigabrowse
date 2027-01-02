@@ -451,10 +451,14 @@ void dns_answered(Net* n, Str key, const DnsAnswer* r);
 
 #define DOH_PARTITION "dns"
 void doh_use(Net* n, Str url);
+void doh_past_set(Net* n, Str list);
+void doh_past_changed(Net* n);
+bool dns_past(Net* n, Str host);
+void netwire_dns_past(Net* n);
 bool doh_host(Str url, Buf* host, int* port);
 void doh_proxy_changed(Net* n);
 void own_certs_use(Net* n, bool on);
-bool doh_wanted(const Net* n, const Group* g);
+bool doh_wanted(Net* n, const Group* g);
 bool dns_local_name(Str host);
 size_t doh_server_addrs(const Net* n, const Group* g, int port, OsAddr* out);
 bool doh_question(Str host, u32 type, Buf* out);
@@ -698,7 +702,8 @@ typedef enum {
     CMD_PROXY,
     CMD_PROXY_LOGIN,
     CMD_OWN_CERTS,
-    CMD_FORGET_SITE
+    CMD_FORGET_SITE,
+    CMD_DNS_PAST
 } CmdType;
 
 struct Verdict {
@@ -818,6 +823,7 @@ struct Net {
     Map mem_store;
     Buf proxy_asks;
     Buf proxy_past;
+    Buf dns_past;
     Map certs;
     pthread_mutex_t mu;
     pthread_cond_t ev_cond;

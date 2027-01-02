@@ -591,7 +591,10 @@ static void take(struct Server* v, const IpcIncoming* in) {
         doh_use(v->n, m->dns);
     } else if (in->id == WM_DNS)
         doh_use(v->n, ((const WmText*)in->body)->text);
-    else if (in->id == WM_FORGET) {
+    else if (in->id == WM_DNS_PAST) {
+        doh_past_set(v->n, ((const WmText*)in->body)->text);
+        doh_past_changed(v->n);
+    } else if (in->id == WM_FORGET) {
         const Str site = ((const WmForget*)in->body)->site;
         if (site.n)
             conns_forget_site(v->n, site);

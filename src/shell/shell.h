@@ -213,6 +213,7 @@ typedef struct Settings {
     bool autofill;
     bool autofill_keep;
     char dns[256];
+    char dns_past[1024];
     char proxy[256];
     Map jar_proxies;
     bool no_follow;
@@ -301,6 +302,9 @@ Profile profile_plain(void);
 u64 id_of(Str s);
 void profile_merge_history(Profile* p, const HistEnt* v, size_t n);
 void dns_apply(void);
+void dns_apply_to(Browser* b);
+void dns_sign_in(void);
+f64 dns_turn(f64 now);
 struct Tab;
 extern bool proxy_fixed;
 void proxy_choose(Settings* s, int jar, Str how);
@@ -1318,6 +1322,7 @@ typedef struct App {
     bool voiceover;
     bool say_softly;
     char* said;
+    f64 dns_until;
     f64 sleep_due;
     int pressure;
     bool own_frame;

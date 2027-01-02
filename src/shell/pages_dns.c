@@ -1,15 +1,29 @@
 #include "net.h"
 #include "pages_priv.h"
+#include <math.h>
 #include <stdio.h>
+#include "window_priv.h"
 #include <stdlib.h>
 
 #define PART "dns"
 
 enum { OFF, KNOWN, OTHER = 100 };
 
+enum { SIGN_IN_MS = 10 * 60 * 1000 };
+
 static bool typing;
 static bool bad;
 static char typed[256];
+
+/**
+ * Tell a browser whom to ask for names: nobody but the system while a network is signed in to.
+ * @param b (Browser*) with a Net
+ * @return (void)
+ */
+void dns_apply_to(Browser* b) {
+    net_set_dns_past(browser_net(b), str_c(app.prof.set.dns_past));
+    net_set_dns(browser_net(b), app.dns_until ? S("") : str_c(app.prof.set.dns));
+}
 
 /**
  * Tell all browsers of the App at work whom to ask from now on.
@@ -19,8 +33,36 @@ void dns_apply(void) {
     for (size_t i = 0; i <= app.jars.n; i++) {
         Browser* b = i ? app.jars.p[i - 1].b : app.b;
         if (b && browser_net(b))
-            net_set_dns(browser_net(b), str_c(app.prof.set.dns));
+            dns_apply_to(b);
     }
+}
+
+/**
+ * Ask the system for names for a while, as the sign-in page of a hotel or cafe needs: before that
+ * no name server outside can be reached.
+ * @return (void)
+ */
+void dns_sign_in(void) {
+    app.dns_until = now_ms() + SIGN_IN_MS;
+    dns_apply();
+    plat_wake();
+}
+
+/**
+ * Go back to the chosen name server once the time for a sign-in is over.
+ * @param now (f64) now_ms
+ * @return (f64) when to call again
+ */
+f64 dns_turn(f64 now) {
+    if (!app.dns_until)
+        return INFINITY;
+    if (now < app.dns_until)
+        return app.dns_until;
+    app.dns_until = 0;
+    dns_apply();
+    if (app_front())
+        win_toast(app_front(), "Encrypted DNS is on again", 0);
+    return INFINITY;
 }
 
 /**
@@ -33,6 +75,7 @@ static void use(Profile* p, Str url) {
     if (url.n >= sizeof p->set.dns)
         return;
     snprintf(p->set.dns, sizeof p->set.dns, STR_FMT, STR_ARG(url));
+    app.dns_until = 0;
     dns_apply();
 }
 
@@ -44,9 +87,14 @@ static void use(Profile* p, Str url) {
  */
 void dns_action(Profile* p, const Query* q) {
     Str v = query_get(q, "dns"), url = str_trim(query_get(q, "dnsurl"));
-    int n  = v.n ? atoi(v.p) : -1;
-    typing = n == OTHER;
-    bad    = false;
+    int n          = v.n ? atoi(v.p) : -1;
+    typing         = n == OTHER;
+    bad            = false;
+    const Str past = query_get(q, "dnspast");
+    if (past.p && past.n < sizeof p->set.dns_past) {
+        snprintf(p->set.dns_past, sizeof p->set.dns_past, STR_FMT, STR_ARG(past));
+        dns_apply();
+    }
     if (url.n) {
         bool ok = url.n < sizeof p->set.dns && net_dns_url_ok(url);
         snprintf(typed, sizeof typed, STR_FMT, STR_ARG(url));
@@ -79,6 +127,27 @@ static void put_field(Doc* o) {
         bad ? S("No name server can be at this address: it has to begin with https://, without a "
                 "password, and some ports are not allowed. Nothing was changed.")
             : S("Write its address as its operator gives it, and press Return."));
+}
+
+/**
+ * Append the field for the names that the system is asked for all the same.
+ * @param p (Profile*)
+ * @param o (Doc*)
+ * @return (void)
+ */
+static void put_past(Profile* p, Doc* o) {
+    Element* f = add(o->main, T_form, NULL);
+    el_set(f, A_action, S("about:settings"));
+    act_form(f);
+    Element* in = add(f, T_input, NULL);
+    el_set(in, A_name, S("dnspast"));
+    el_set(in, ATOM("aria-label"), tr_text(S("Names that your system looks up")));
+    el_set(in, A_autocomplete, S("off"));
+    el_set(in, ATOM("spellcheck"), S("false"));
+    el_set(in, A_value, str_c(p->set.dns_past));
+    say(o->main, T_p, "sub",
+        S("Private names of a company or a VPN, with commas between; each counts for the names "
+          "below it too. These are looked up by your system. Press Return to keep them."));
 }
 
 /**
@@ -124,6 +193,8 @@ void dns_settings(Profile* p, Doc* o) {
                       "never goes back to the system by itself.")));
     }
     say(o->main, T_p, "dim sub", buf_str(&b));
+    if (url.n)
+        put_past(p, o);
     buf_free(&b);
     typing = bad = false;
 }

@@ -968,6 +968,21 @@ void netwire_dns(Net* n, Str url) {
 }
 
 /**
+ * Tell the process which names go past the chosen name server.
+ * @param n (Net*)
+ * @return (void)
+ */
+void netwire_dns_past(Net* n) {
+    Buf list = {0};
+    pthread_mutex_lock(&n->mu);
+    buf_puts(&list, buf_str(&n->dns_past));
+    pthread_mutex_unlock(&n->mu);
+    if (list.n <= 4096)
+        tell(n->wire, WM_DNS_PAST, &(WmText){buf_str(&list)});
+    buf_free(&list);
+}
+
+/**
  * Have what names the user to a site forgotten: tickets, open connections, addresses.
  * @param n (Net*)
  * @param site (Str) empty for every one
@@ -1283,6 +1298,7 @@ static void look_ready(Net* n) {
     if (env && *env && !(file_read(env, &roots) && roots.n <= WIRE_ROOTS))
         roots.n = 0;
     tell(w, WM_SETUP, &(WmSetup){n->insecure, buf_str(&w->dns), buf_str(&roots)});
+    netwire_dns_past(n);
     if (n->own_certs)
         tell(w, WM_OWN_CERTS, &(WmFlag){true});
     for (const Proxy* p = n->proxies; p; p = p->next)

@@ -441,6 +441,39 @@ static void test_failures(Net* n, int web) {
 }
 
 /**
+ * Check that the names on the user's list go the system's way, and no others.
+ * @param n (Net*)
+ * @param web (int) port of a site
+ * @return (void)
+ */
+static void test_past(Net* n, int web) {
+    static const struct {
+        const char* host;
+        bool past;
+    } of[] = {{"git.corp.example", true},
+              {"corp.example", true},
+              {"a.b.Vpn.example", true},
+              {"notcorp.example", false},
+              {"corp.example.other.example", false}};
+
+    net_set_dns_past(n, S("corp.example, *.vpn.example"));
+    atomic_store(&system_asked, 0);
+    for (size_t i = 0; i < ARRAY_LEN(of); i++) {
+        CHECK(net_dns_hides(n, str_c(of[i].host)) == !of[i].past);
+        Res r = load(n, U("http://%s:%d/", of[i].host, web), S(""));
+        res_free(&r);
+        check_asked(!of[i].past);
+        CHECK(atomic_exchange(&system_asked, 0) == (of[i].past && !is_apart()));
+    }
+    net_set_dns_past(n, S(""));
+    CHECK(net_dns_hides(n, S("git.corp.example")));
+    Res r = load(n, U("http://git.corp.example:%d/resp?body=ok", web), S(""));
+    CHECK_STR(str_c(r.err), S(""));
+    res_free(&r);
+    check_asked(1);
+}
+
+/**
  * Check why the system found no name; without a network it says that nobody answered.
  * @param err (Str)
  * @return (void)
@@ -903,6 +936,7 @@ int main(void) {
     test_question();
     test_lookups(n, web.port);
     test_failures(n, web.port);
+    test_past(n, web.port);
     if (!is_apart()) {
         test_hidden(n, &ca);
         buf_free(&ech_list);

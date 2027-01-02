@@ -8,6 +8,7 @@ static const IpcMessage messages[WM_COUNT] = {
     [WM_SETUP] = IPC_MESSAGE(WmSetup, IPC_BROKER, FLAG(WmSetup, insecure),
                              IPC_STR(WmSetup, dns, 4096), IPC_BLOB(WmSetup, roots, WIRE_ROOTS)),
     [WM_DNS]   = IPC_MESSAGE(WmText, IPC_BROKER, IPC_STR(WmText, text, 4096)),
+    [WM_DNS_PAST] = IPC_MESSAGE(WmText, IPC_BROKER, IPC_STR(WmText, text, 4096)),
     [WM_START] =
         IPC_MESSAGE(WmStart, IPC_BROKER, ID(WmStart), IPC_NUM(WmStart, total, SIZE_MAX),
                     IPC_BLOB(WmStart, method, WIRE_ASK), IPC_BLOB(WmStart, host, WIRE_ASK),

@@ -1,5 +1,6 @@
 #pragma clang diagnostic ignored "-Wunused-function"
 #ifdef __APPLE__
+#include <math.h>
 #include "../../src/shell/cocoa.c"
 #include "hidden.h"
 #else
@@ -234,6 +235,26 @@ static void pages(void) {
     CHECK(says(t, "fine") && !trouble_follow(t, S("about:trouble?check")));
 }
 
+/**
+ * Test that a name server out of reach can be set aside for a network's sign-in, when asked.
+ * @return (void)
+ */
+static void sign_in(void) {
+    Win* w = app.wins.p[0];
+    Tab* t = win_tab(w);
+    snprintf(app.prof.set.dns, sizeof app.prof.set.dns, "https://127.0.0.1:1/dns-query");
+    dns_apply();
+    win_navigate(w, S("http://portal.invalid/"));
+    CHECK(says(t, "the network can then read which sites you open"));
+    CHECK(!app.dns_until);
+    press(t, "Sign In to This Network");
+    CHECK(says(t, "Server not found"));
+    CHECK(app.dns_until > now_ms());
+    CHECK(dns_turn(app.dns_until) == INFINITY && !app.dns_until);
+    app.prof.set.dns[0] = 0;
+    dns_apply();
+}
+
 #ifdef __APPLE__
 static atomic_int g_unknown;
 
@@ -316,6 +337,7 @@ int main(void) {
     ads();
     hid_start();
     pages();
+    sign_in();
 #ifdef __APPLE__
     unknown_proxy();
     pending_proxy();

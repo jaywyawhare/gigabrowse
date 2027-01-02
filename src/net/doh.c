@@ -187,6 +187,72 @@ bool dns_local_name(Str host) {
 }
 
 /**
+ * Keep the names that are asked for the system's way although a server is chosen.
+ * @param n (Net*)
+ * @param list (Str) names, with commas or spaces between; each counts for the names below it too
+ * @return (void)
+ */
+void doh_past_set(Net* n, Str list) {
+    pthread_mutex_lock(&n->mu);
+    n->dns_past.n = 0;
+    buf_puts(&n->dns_past, list);
+    pthread_mutex_unlock(&n->mu);
+}
+
+/**
+ * Choose which names go past the chosen name server.
+ * @param n (Net*)
+ * @param list (Str) see doh_past_set
+ * @return (void)
+ */
+void net_set_dns_past(Net* n, Str list) {
+    doh_past_set(n, list);
+    post_cmd(n, (Cmd){.type = CMD_DNS_PAST});
+}
+
+/**
+ * Take over a new list of such names: what was looked up before may be asked for elsewhere now.
+ * @param n (Net*)
+ * @return (void)
+ */
+void doh_past_changed(Net* n) {
+    if (n->wire)
+        netwire_dns_past(n);
+    else
+        dns_expire(n);
+}
+
+/**
+ * Tell whether a name goes past the chosen name server by the user's list.
+ * @param n (Net*)
+ * @param host (Str)
+ * @return (bool)
+ */
+bool dns_past(Net* n, Str host) {
+    bool past = false;
+    if (host.n && host.p[host.n - 1] == '.')
+        host.n--;
+    pthread_mutex_lock(&n->mu);
+    const Str list = buf_str(&n->dns_past);
+    for (size_t at = 0, end; at < list.n && !past; at = end + 1) {
+        end = at;
+        while (end < list.n && !strchr(", ;\n", list.p[end]))
+            end++;
+        Str one = str_sub(list, at, end);
+        if (str_starts(one, S("*.")))
+            one = str_sub(one, 2, one.n);
+        else if (str_starts(one, S(".")))
+            one = str_sub(one, 1, one.n);
+        if (!one.n || host.n < one.n)
+            continue;
+        const size_t from = host.n - one.n;
+        past = str_ieq(str_sub(host, from, host.n), one) && (!from || host.p[from - 1] == '.');
+    }
+    pthread_mutex_unlock(&n->mu);
+    return past;
+}
+
+/**
  * Tell whether a group carries our own questions.
  * @param g (const Group*)
  * @return (bool)
@@ -195,12 +261,13 @@ static bool our_own(const Group* g) { return str_starts(g->dns_key, S(DOH_PARTIT
 
 /**
  * Tell whether the chosen server is to be asked for the name of a group.
- * @param n (const Net*)
+ * @param n (Net*)
  * @param g (const Group*)
  * @return (bool)
  */
-bool doh_wanted(const Net* n, const Group* g) {
-    return n->doh_on && !g->proxy && !our_own(g) && !dns_local_name(g->host);
+bool doh_wanted(Net* n, const Group* g) {
+    return n->doh_on && !g->proxy && !our_own(g) && !dns_local_name(g->host) &&
+           !dns_past(n, g->host);
 }
 
 /**
@@ -210,7 +277,8 @@ bool doh_wanted(const Net* n, const Group* g) {
  * @return (bool)
  */
 bool net_dns_hides(Net* n, Str host) {
-    return (n->names_hidden && !dns_local_name(host)) || proxy_has_names(n, host);
+    return (n->names_hidden && !dns_local_name(host) && !dns_past(n, host)) ||
+           proxy_has_names(n, host);
 }
 
 /**

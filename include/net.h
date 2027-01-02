@@ -394,6 +394,7 @@ const NetDns* net_dns_known(size_t i);
 bool net_dns_url_ok(Str url);
 bool net_dns_hides(Net* n, Str host);
 void net_set_dns(Net* n, Str url);
+void net_set_dns_past(Net* n, Str list);
 
 void net_set_proxy(Net* n, Str how);
 bool net_set_proxy_past(Net* n, Str list);

@@ -11,6 +11,8 @@
 #define DIRECT_LINK "about:trouble?direct"
 #define PROXY_LINK "about:settings#proxy"
 #define DNS_LINK "about:settings#dns"
+#define SIGN_IN_LINK "about:trouble?signin"
+#define NAME_SILENT_ERR "dns: the encrypted name server did not answer"
 #define ASK_MS 15000.
 #define LOOK_MS 50.
 
@@ -585,6 +587,22 @@ static void put_beyond(Element* main, Element* buttons, Str url) {
 }
 
 /**
+ * Offer what lets the sign-in page of a network load, when the chosen name server is out of reach.
+ * @param main (Element*)
+ * @param buttons (Element*) in it
+ * @return (void)
+ */
+static void offer_sign_in(Element* main, Element* buttons) {
+    if (app.prof.incognito || !app.prof.set.dns[0])
+        return;
+    say(main, T_p, NULL,
+        S("A hotel or caf\xC3\xA9 network may want you to sign in first, and until then your name "
+          "server cannot be reached. You can have your system look up names for 10 minutes; the "
+          "network can then read which sites you open."));
+    link_to(buttons, "btn alt", S(SIGN_IN_LINK), S("Sign In to This Network"));
+}
+
+/**
  * Append to an error page what can be done about it besides trying again.
  * @param t (Tab*) or NULL
  * @param main (Element*)
@@ -603,6 +621,8 @@ void trouble_offers(Tab* t, Element* main, Element* buttons, Str url, Str err) {
             link_to(buttons, "btn alt", S(PROXY_LINK), S("Proxy Settings"));
         link_to(buttons, "btn alt", S(DIRECT_LINK), S("Connect Without a Proxy"));
     }
+    if (str_eq(err, S(NAME_SILENT_ERR)))
+        offer_sign_in(main, buttons);
     if (!can_check(err))
         return;
     Url a, b;
@@ -637,6 +657,11 @@ bool trouble_follow(Tab* t, Str url) {
         return false;
     if (str_eq(url, S(DIRECT_LINK))) {
         proxy_go_without();
+        tab_reload(t);
+        return true;
+    }
+    if (str_eq(url, S(SIGN_IN_LINK))) {
+        dns_sign_in();
         tab_reload(t);
         return true;
     }

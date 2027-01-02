@@ -134,6 +134,59 @@ const WordRow words_settings[] = {
       "el servidor no puede enviar el resto", "der Server kann den Rest nicht senden",
       "le serveur ne peut pas envoyer la suite", "o servidor não pode enviar o restante",
       "サーバーは残りを送信できません", "لا يستطيع الخادم إرسال البقية"}},
+    {{"Names that your system looks up", "नाम जिन्हें आपका सिस्टम खोजता है",
+      "Nombres que busca su sistema", "Namen, die Ihr System nachschlägt",
+      "Noms recherchés par votre système", "Nomes procurados pelo seu sistema",
+      "システムが調べる名前", "أسماء يبحث عنها نظامك"}},
+    {{"Private names of a company or a VPN, with commas between; each counts for the names below "
+      "it too. These are looked up by your system. Press Return to keep them.",
+      "किसी कंपनी या VPN के निजी नाम, अल्पविराम से अलग; हर नाम उसके नीचे के नामों पर भी लागू होता है. इन्हें "
+      "आपका सिस्टम खोजता है. रखने के लिए Return दबाएँ.",
+      "Nombres privados de una empresa o una VPN, separados por comas; cada uno vale también para "
+      "los nombres que dependen de él. Los busca su sistema. Pulse Retorno para guardarlos.",
+      "Private Namen einer Firma oder eines VPN, durch Kommas getrennt; jeder gilt auch für die "
+      "Namen darunter. Diese schlägt Ihr System nach. Mit der Eingabetaste behalten.",
+      "Noms privés d’une entreprise ou d’un VPN, séparés par des virgules ; chacun vaut aussi pour "
+      "les noms qui en dépendent. Votre système les recherche. Appuyez sur Entrée pour les "
+      "conserver.",
+      "Nomes privados de uma empresa ou VPN, separados por vírgulas; cada um vale também para os "
+      "nomes abaixo dele. O seu sistema os procura. Pressione Return para mantê-los.",
+      "会社や VPN "
+      "の非公開の名前をカンマで区切って入力します。各名前は、その下の名前にも適用されます。これらは"
+      "システムが調べます。保存するには Return を押します。",
+      "أسماء خاصة بشركة أو شبكة VPN تفصل بينها فواصل، ويسري كل منها على الأسماء المتفرعة عنه. يبحث "
+      "عنها نظامك. اضغط Return للاحتفاظ بها."}},
+    {{"A hotel or café network may want you to sign in first, and until then your name server "
+      "cannot be reached. You can have your system look up names for 10 minutes; the network can "
+      "then read which sites you open.",
+      "होटल या कैफ़े का नेटवर्क पहले साइन इन करवाना चाह सकता है, और तब तक आपका नेम सर्वर नहीं पहुँचता. आप 10 "
+      "मिनट के लिए अपने सिस्टम से नाम खोजवा सकते हैं; तब नेटवर्क पढ़ सकता है कि आप कौन सी साइटें खोलते हैं.",
+      "La red de un hotel o una cafetería puede pedirle que inicie sesión primero, y hasta "
+      "entonces no se llega a su servidor de nombres. Puede dejar que su sistema busque los "
+      "nombres durante 10 minutos; la red podrá ver qué sitios abre.",
+      "Das Netz eines Hotels oder Cafés verlangt vielleicht zuerst eine Anmeldung, und bis dahin "
+      "ist Ihr Namensserver nicht erreichbar. Sie können Namen 10 Minuten lang von Ihrem System "
+      "nachschlagen lassen; das Netz kann dann lesen, welche Websites Sie öffnen.",
+      "Le réseau d’un hôtel ou d’un café peut exiger d’abord une connexion, et d’ici là votre "
+      "serveur de noms est injoignable. Vous pouvez laisser votre système rechercher les noms "
+      "pendant 10 minutes ; le réseau peut alors voir quels sites vous ouvrez.",
+      "A rede de um hotel ou café pode exigir que você faça login primeiro, e até lá o seu "
+      "servidor de nomes não é alcançado. Você pode deixar o sistema procurar os nomes por 10 "
+      "minutos; a rede poderá ver quais sites você abre.",
+      "ホテルやカフェのネットワークでは先にサインインが必要な場合があり、それまでネームサーバーに接"
+      "続できません。10 "
+      "分間だけシステムに名前を調べさせることができます。その間、ネットワークは開いたサイトを読み取"
+      "れます。",
+      "قد تطلب شبكة فندق أو مقهى تسجيل الدخول أولاً، وحتى ذلك الحين لا يمكن الوصول إلى خادم "
+      "الأسماء. يمكنك جعل نظامك يبحث عن الأسماء لمدة 10 دقائق، ويمكن للشبكة عندئذ معرفة المواقع "
+      "التي تفتحها."}},
+    {{"Sign In to This Network", "इस नेटवर्क में साइन इन करें", "Iniciar sesión en esta red",
+      "Bei diesem Netz anmelden", "Se connecter à ce réseau", "Entrar nesta rede",
+      "このネットワークにサインイン", "تسجيل الدخول إلى هذه الشبكة"}},
+    {{"Encrypted DNS is on again", "एन्क्रिप्टेड DNS फिर चालू है",
+      "El DNS cifrado vuelve a estar activado", "Verschlüsseltes DNS ist wieder an",
+      "Le DNS chiffré est de nouveau activé", "O DNS criptografado está ativo de novo",
+      "暗号化 DNS が再び有効になりました", "عاد DNS المشفر إلى العمل"}},
     {{"Put unused tabs to sleep", "अप्रयुक्त टैब को स्लीप में डालें", "Suspender pestañas sin usar",
       "Unbenutzte Tabs schlafen legen", "Mettre en veille les onglets inutilisés",
       "Suspender abas sem uso", "使っていないタブをスリープ",

@@ -671,6 +671,9 @@ static void run_cmds(Net* n) {
         case CMD_FORGET:
             conns_forget(n);
             break;
+        case CMD_DNS_PAST:
+            doh_past_changed(n);
+            break;
         case CMD_DNS:
             doh_use(n, buf_str(&c->data));
             break;
@@ -877,6 +880,7 @@ void net_free(Net* n) {
             free(n->certs.ents[i].val);
     map_free(&n->certs);
     proxy_free(n);
+    buf_free(&n->dns_past);
     os_bell_free(&n->bell);
     pthread_mutex_destroy(&n->mu);
     pthread_cond_destroy(&n->ev_cond);
