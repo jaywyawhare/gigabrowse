@@ -2507,6 +2507,17 @@ Element* page_pointer_locked(Page* p) { return NULL; }
 u32 page_pads(Page* p, PadState* out) { return 0; }
 
 /**
+ * Do nothing: there is no controller to shake.
+ * @param p (Page*)
+ * @param pad (int)
+ * @param strong (f32)
+ * @param weak (f32)
+ * @param ms (u32)
+ * @return (void)
+ */
+void page_rumble(Page* p, int pad, f32 strong, f32 weak, u32 ms) {}
+
+/**
  * Return true: the page never has the keyboard.
  * @param p (Page*)
  * @return (bool)
