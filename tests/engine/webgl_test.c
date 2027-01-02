@@ -314,6 +314,18 @@ static void test_smooth(Browser* b) {
                     "gl.UNSIGNED_BYTE, a); const part = a.some((v, i) => i % 4 == 0 && v > 0 && "
                     "v < 255); String(part == gl.getContextAttributes().antialias)"),
               S("true"));
+    CHECK_STR(ev(p,
+                 "gl = document.createElement('canvas').getContext('webgl2'); const smooth = "
+                 "gl.getContextAttributes().antialias, r = gl.createRenderbuffer();"
+                 "gl.bindRenderbuffer(gl.RENDERBUFFER, r); gl.renderbufferStorageMultisample("
+                 "gl.RENDERBUFFER, 4, gl.RGBA8, 4, 4); const told = [gl.getRenderbufferParameter("
+                 "gl.RENDERBUFFER, gl.RENDERBUFFER_SAMPLES), gl.getParameter(gl.MAX_SAMPLES),"
+                 "gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA8, gl.SAMPLES)[0] || 0];"
+                 "gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());"
+                 "gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,"
+                 "gl.RENDERBUFFER, r); told.push(gl.getParameter(gl.SAMPLES));"
+                 "told.join() == (smooth ? '4,4,4,4' : '0,0,0,0') && gl.getError() + ''"),
+              S("0"));
     page_free(p);
 }
 

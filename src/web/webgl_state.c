@@ -551,7 +551,6 @@ static JSValue limit(const GL* gl, u32 name) {
         {GL_MAX_ARRAY_TEXTURE_LAYERS, true, GL_SIDE_3D_MAX},
         {GL_MAX_COLOR_ATTACHMENTS, true, GL_COLORS},
         {GL_MAX_DRAW_BUFFERS, true, GL_COLORS},
-        {GL_MAX_SAMPLES, true, 4},
         {GL_MAX_ELEMENTS_INDICES, true, 1 << 20},
         {GL_MAX_ELEMENTS_VERTICES, true, 1 << 20},
         {GL_MAX_VERTEX_UNIFORM_COMPONENTS, true, GLSL_VERTEX_VECTORS * 4},
@@ -582,6 +581,8 @@ static JSValue limit(const GL* gl, u32 name) {
     if (gl_has(gl, GLX_DRAW_BUFFERS) &&
         (name == GL_MAX_COLOR_ATTACHMENTS || name == GL_MAX_DRAW_BUFFERS))
         return js_int(GL_COLORS);
+    if (gl->webgl2 && name == GL_MAX_SAMPLES)
+        return js_int(gpu_smooth(gl->share->gpu) ? 4 : 0);
     if (gl->webgl2 && name == GL_MAX_ELEMENT_INDEX)
         return js_number(4294967294.0);
     if (gl->webgl2 && name == GL_MAX_TEXTURE_LOD_BIAS)

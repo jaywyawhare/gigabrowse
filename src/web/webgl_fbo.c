@@ -134,7 +134,8 @@ static void renderbuffer_storage(GL* gl, u32 target, i32 samples, u32 internal, 
         gl_error(gl, GL_INVALID_OPERATION, "no renderbuffer, or too many samples");
         return;
     }
-    const int real  = samples > 1 ? SAMPLES_MAX : 1;
+    const bool many = gpu_smooth(gl->share->gpu);
+    const int real  = many && samples > 1 ? SAMPLES_MAX : 1;
     const u64 bytes = (u64)rw * (u64)rh * (u64)real * f->bytes;
     if (!gl_affordable(gl, bytes))
         return;
@@ -145,7 +146,7 @@ static void renderbuffer_storage(GL* gl, u32 target, i32 samples, u32 internal, 
     r->w       = rw;
     r->hh      = rh;
     r->f       = f;
-    r->samples = samples ? real : 0;
+    r->samples = many && samples ? real : 0;
     if (rw && rh)
         gpu_put(gl->share->gpu, GPU_TEXTURE_NEW,
                 &(GpuTexture){.id         = r->h.id,
@@ -214,7 +215,7 @@ WEB_OP(WebGL2RenderingContextBase, getInternalformatParameter) {
         gl_error(gl, GL_INVALID_ENUM, "invalid target, format or name");
         return JS_NULL;
     }
-    const size_t n = f->base == GL_BASE_FLOAT ? 1 : 0;
+    const size_t n = f->base == GL_BASE_FLOAT && gpu_smooth(gl->share->gpu) ? 1 : 0;
     return js_typed_array(w->cx, JS_I32, js_arraybuffer(w->cx, four, n * 4), 0, n);
 }
 
@@ -1318,7 +1319,7 @@ static void blit(GL* gl, const GLView* from, const GLView* to, const i32 r[8], b
 
         const bool alone = mask < 16 || !from->f->bits[4] || !from->f->bits[5];
         const bool same  = alone && kx == 1 && ky == 1 && from->f->mtl == to->f->mtl &&
-                          from->f->look == to->f->look && to->samples == 1;
+                           from->f->look == to->f->look && to->samples == 1;
         if (same) {
             g.sx = r[0] + ix0 - r[4];
             g.sy = r[1] + iy0 - r[5];
