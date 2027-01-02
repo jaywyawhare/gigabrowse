@@ -7,6 +7,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Not reviewed by an outside party. Use a scratch profile, not for banking or mail.
 - On macOS, Linux and Android, frames of other sites have processes of their own (`BROWSER_FRAMES=0` joins them to their page's); no outside review.
 - `BROWSER_PROCESSES=0` turns page processes off, `BROWSER_NETWORK_PROCESS=0` the network process.
+- On x86_64 only Linux and Android compile, and only JavaScript: WebAssembly is interpreted. Without FMA, a function that takes `%` of doubles stays interpreted.
 - The script compiler needs executable memory. `JS_JIT=0` turns it off, `JS_WASM=0` for WebAssembly; `make JIT=0` never maps such memory. On Linux and Android each compiled function takes whole pages, so the 64 MB for scripts holds at most 16384 of them (4096 with 16 KB pages); the rest stay interpreted.
 - A space lock that shares sign-ins with an unlocked space only hides. The lock does not protect against a program acting as this one. Downloads, bookmarks, favorites and earlier history stay visible.
 - A locked space pauses its videos. Sound without a picture goes on, and so does a tab that uses a camera or microphone.

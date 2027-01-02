@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__))
+#if (defined(__aarch64__) || defined(__x86_64__)) && (defined(__linux__) || defined(__ANDROID__))
 static _Atomic bool g_running, g_stop;
 
 /**
@@ -13,7 +13,7 @@ static _Atomic bool g_running, g_stop;
  * @param at (void*)
  * @return (void*) at when every call answered right
  */
-static void* keep_running(void* at) {
+__attribute__((no_sanitize("function"))) static void* keep_running(void* at) {
     int (*fn)(void) = NULL;
     bool right      = true;
     memcpy(&fn, &at, sizeof fn);
@@ -50,14 +50,19 @@ static void put_beside_running_code(const u32* code, u32 nwords) {
 #endif
 
 /**
- * Linux and Android on AArch64 map executable memory and turn the compiler on; others interpret.
+ * Linux and Android on AArch64 and x86_64 map executable memory and turn the compiler on; others
+ * interpret.
  * @return (int)
  */
-int main(void) {
-#if defined(__aarch64__) && (defined(__linux__) || defined(__ANDROID__))
+__attribute__((no_sanitize("function"))) int main(void) {
+#if (defined(__aarch64__) || defined(__x86_64__)) && (defined(__linux__) || defined(__ANDROID__))
+#ifdef __aarch64__
     static const u32 code[] = {0x52800540, 0xD65F03C0};
-    void* p                 = os_code_reserve(65536);
-    int (*fn)(void)         = NULL;
+#else
+    static const u32 code[] = {0x00002AB8, 0x9090C300};
+#endif
+    void* p         = os_code_reserve(65536);
+    int (*fn)(void) = NULL;
     CHECK(p);
     if (p) {
         os_code_put(p, code, sizeof code);

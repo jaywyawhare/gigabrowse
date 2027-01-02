@@ -19,7 +19,7 @@ Rules for anyone who changes the code. How to send a change is in [CONTRIBUTING.
 | Module | What it does |
 |---|---|
 | base, unicode, num | strings, arenas, maps; Unicode data; numbers |
-| regexp, js | ECMAScript engine with JIT (AArch64), Intl and Temporal |
+| regexp, js | ECMAScript engine with JIT (AArch64; x86_64 on Linux and Android), Intl and Temporal |
 | words | interface texts in all languages |
 | gfx, image, text | rasterizer; image and video frame decoders; fonts and shaping |
 | pdf, pdfread | write and read PDF |

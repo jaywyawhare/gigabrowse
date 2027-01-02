@@ -251,7 +251,7 @@ void os_mem_trim(void) {
 #endif
 }
 
-#ifdef __aarch64__
+#if defined(__aarch64__) || defined(__x86_64__)
 /**
  * Give the pages that hold at and n bytes the rights in prot.
  * @param at (void*)

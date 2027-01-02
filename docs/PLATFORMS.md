@@ -130,7 +130,7 @@ A `foo_none.c` stands in for a missing `foo_mac.c`. It must refuse; nothing may 
 | Calls, recording | Linux: UDP and names of mDNS; pictures with libx264, sound with libopus, camera and microphone as for a page. Android: the same sockets and names; MediaCodec when it can code; untested on a phone. Windows: none | `sock_posix.c`, `names_linux.c`, `encode_linux.c`, `encode_android.c`, `names_none.c`, `sock_none.c` |
 | Security keys (USB) | Linux: `hidraw`, untried with a real key. Windows: none | `hid_linux.c`, `hid_none.c` |
 | Own passkeys, space locks | Windows: sealed file, Windows Hello. Linux: polkit, when the action and an authentication agent are there | `secret_proves()` |
-| Script compiler | Linux and Android on arm64 compile; x86_64 and Windows interpret | `os_code_reserve` |
+| Script compiler | Linux and Android on arm64 and x86_64 compile JavaScript; Windows interprets. WebAssembly is compiled on arm64 only | `os_code_reserve` |
 | Updates | none | `update_stage_none.c` |
 
 ## Add a system

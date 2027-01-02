@@ -969,6 +969,7 @@ static void emit_jump_constant(Jit* j) {
         a_add(a, 1, 0, v, X_TAG);
         a_fmov_dx(a, 4, 0);
         a_fcmp(a, 4, second_f64(j, true, 0, (i16)j->i.p[2]));
+        a_equality_flags(a);
         a_b(a, done);
         bind(a, no);
         a_cmpi(a, 1, X_TAG, 0);

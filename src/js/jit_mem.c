@@ -1,7 +1,7 @@
 #include "jit.h"
 #include "os.h"
 
-#if defined(__aarch64__) && !defined(NO_JIT)
+#if (defined(__aarch64__) || defined(__x86_64__)) && !defined(NO_JIT)
 
 #define SCRIPT_SIZE ((u32)64 << 20)
 #define POOL_SIZE ((u32)768 << 20)

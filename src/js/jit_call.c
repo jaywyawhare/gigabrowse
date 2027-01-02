@@ -97,7 +97,7 @@ static void load_args(Jit* j, const Holding* h, const Call* c) {
 static void emit_call(Jit* j, const Call* c) {
     Asm* a = &j->a;
     a_imm(a, 16, (u64)(uintptr_t)c->fn);
-    a_blr(a, 16);
+    a_call(a, 16);
     switch (c->res) {
     case RES_VALUE:
     case RES_CALM:
@@ -109,6 +109,7 @@ static void emit_call(Jit* j, const Call* c) {
         a_bcc(a, CC_LT, j->tail_throw);
         return;
     case RES_ZERO:
+        a_bool_result(a);
         a_cbz(a, 1, 0, j->tail_throw);
         return;
     case RES_PLAIN:
@@ -381,7 +382,7 @@ static void stub_call(Jit* j, const Stub* s) {
     a_adr(a, 3, s->back);
     a_imm(a, 4, s->call.args[0].v);
     a_imm(a, 16, (u64)(uintptr_t)s->call.fn);
-    a_blr(a, 16);
+    a_call(a, 16);
     after_call_helper(j, s->back);
 }
 
@@ -716,7 +717,8 @@ static void stub_run_fields(Jit* j, const Stub* s) {
     a_imm(a, 0, (u64)(uintptr_t)j->c->script->cx);
     a_imm(a, 1, (u64)(uintptr_t)(j->c->bc + jit_origin(&j->f, s->pc)));
     a_imm(a, 16, (u64)(uintptr_t)jh_instruction(OP_RUNFIELDS));
-    a_blr(a, 16);
+    a_call(a, 16);
+    a_bool_result(a);
     a_cbz(a, 1, 0, j->tail_throw);
     a_b(a, s->back);
 }
@@ -760,7 +762,7 @@ void emit_js_spread(Jit* j, bool construct) {
     a_adr(a, 2, ret);
     a_imm(a, 3, j->i.x);
     a_imm(a, 16, construct ? (u64)(uintptr_t)jh_new_spread : (u64)(uintptr_t)jh_call_spread);
-    a_blr(a, 16);
+    a_call(a, 16);
     after_call_helper(j, ret);
     after_js_call(j, ret);
 }
@@ -854,7 +856,7 @@ static void emit_native(Jit* j, u32 f) {
     a_ldr(a, 3, 6, f, OFF(JSNativeFn, data));
     a_stp(a, 5, 6, SP, JIT_CALL_AREA + 48);
     a_addi(a, 1, 0, SP, JIT_CALL_AREA);
-    a_blr(a, 16);
+    a_call(a, 16);
     a_cmpi(a, 1, 0, (u32)JS_EXCEPTION);
     a_bcc(a, CC_EQ, j->tail_throw);
     forget_scratch(j);

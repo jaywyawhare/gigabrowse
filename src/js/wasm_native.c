@@ -562,6 +562,9 @@ static u64 on_fault(u64 pc, const u64* regs, u64 at) {
  * @return (void)
  */
 static void prepare(void) {
+#ifndef __aarch64__
+    return;
+#endif
     const char *all = getenv("JS_JIT"), *own = getenv("JS_WASM");
     if ((all && !atoi(all)) || (own && !atoi(own)) || !jit_mem_init())
         return;

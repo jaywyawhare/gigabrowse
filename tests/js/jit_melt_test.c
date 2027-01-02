@@ -131,7 +131,7 @@ static Str run_with(size_t i, int threshold, int melts, Arena* a) {
 int main(void) {
     unsetenv("JS_JIT");
     js_runtime_free(js_runtime_new());
-#if defined(__aarch64__) && !defined(NO_JIT)
+#if (defined(__aarch64__) || (defined(__x86_64__) && defined(__linux__))) && !defined(NO_JIT)
     CHECK(jit_threshold > 0);
     if (!jit_threshold)
         TEST_DONE();

@@ -2,6 +2,10 @@
 #define JIT_H
 #include "internal.h"
 
+#if defined(__x86_64__) && !defined(NO_JIT)
+#define JIT_X86
+#endif
+
 enum { FB_DOUBLE = 1, FB_OTHER = 2 };
 
 enum { FB_ELEM_STRING = 0x40, FB_ELEM_ANY = 0xFF };

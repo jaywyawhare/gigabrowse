@@ -1,33 +1,6 @@
 #ifndef JIT_ASM_H
 #define JIT_ASM_H
-#include "base.h"
-
-typedef enum {
-    CC_EQ,
-    CC_NE,
-    CC_HS,
-    CC_LO,
-    CC_MI,
-    CC_PL,
-    CC_VS,
-    CC_VC,
-    CC_HI,
-    CC_LS,
-    CC_GE,
-    CC_LT,
-    CC_GT,
-    CC_LE
-} Cond;
-
-enum { XZR = 31, SP = 31 };
-
-typedef u32 Label;
-
-typedef struct Fixup {
-    u32 at;
-    Label to;
-    u8 kind;
-} Fixup;
+#include "jit_asm_base.h"
 
 typedef struct Asm {
     VEC(u32) code;
@@ -247,26 +220,6 @@ MEM_FP(a_strfx, 0xBC205800)
 #undef MEM_FP
 
 /**
- * Flags of n - m.
- * @param a (Asm*)
- * @param x (u32)
- * @param n (u32)
- * @param m (u32)
- * @return (void)
- */
-static inline void a_cmp(Asm* a, u32 x, u32 n, u32 m) { a_subs(a, x, XZR, n, m); }
-
-/**
- * Flags of n - imm12.
- * @param a (Asm*)
- * @param x (u32)
- * @param n (u32)
- * @param imm12 (u32)
- * @return (void)
- */
-static inline void a_cmpi(Asm* a, u32 x, u32 n, u32 imm12) { a_subsi(a, x, XZR, n, imm12); }
-
-/**
  * Jump to a label when the condition holds.
  * @param a (Asm*)
  * @param c (Cond)
@@ -368,19 +321,6 @@ static inline void a_mvn(Asm* a, u32 x, u32 d, u32 m) {
  */
 static inline void a_lsli32(Asm* a, u32 d, u32 n, u32 s) {
     ins(a, 0x53000000 | ((32 - s) & 31) << 16 | (31 - s) << 10 | n << 5 | d);
-}
-
-/**
- * Make d other than 0 when v is no cell: a number, or one of the values below 0x20.
- * @param a (Asm*)
- * @param d (u32) another register than v
- * @param v (u32)
- * @return (void)
- */
-static inline void a_not_cell(Asm* a, u32 d, u32 v) {
-    a_subi(a, 1, d, v, 0x20);
-    a_orr(a, 1, d, d, v);
-    a_lsri(a, d, d, 49);
 }
 
 /**
@@ -526,4 +466,28 @@ MASK_IMM(a_andi, 0x12000000, a_and)
 MASK_IMM(a_orri, 0x32000000, a_orr)
 MASK_IMM(a_eori, 0x52000000, a_eor)
 #undef MASK_IMM
+
+/**
+ * Call a C function whose address is in a register.
+ * @param a (Asm*)
+ * @param r (u32)
+ * @return (void)
+ */
+static inline void a_call(Asm* a, u32 r) { a_blr(a, r); }
+
+/**
+ * Let jumps for equality follow a compare of doubles and one of integers alike: they do.
+ * @param a (Asm*)
+ * @return (void)
+ */
+static inline void a_equality_flags(Asm* a) {}
+
+/**
+ * Make the result of a C function that returns bool fill its register: tested as it is.
+ * @param a (Asm*)
+ * @return (void)
+ */
+static inline void a_bool_result(Asm* a) {}
+
+#include "jit_asm_both.h"
 #endif

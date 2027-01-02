@@ -978,7 +978,7 @@ void emit_entry_pins(Jit* j, u32 pc, const u64* live) {
             a_imm(a, 0, (u64)(uintptr_t)j->c->script->cx);
             a_mov(a, 1, 8);
             a_imm(a, 16, (u64)(uintptr_t)jh_flatten);
-            a_blr(a, 16);
+            a_call(a, 16);
             a_ldr(a, 3, 8, X_REGS, MEM(pin->object));
             bind(a, flat);
         }

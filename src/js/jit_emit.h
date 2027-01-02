@@ -1,7 +1,11 @@
 #ifndef JIT_EMIT_H
 #define JIT_EMIT_H
-#include "jit_asm.h"
 #include "jit_flow.h"
+#ifdef JIT_X86
+#include "jit_asm_x86.h"
+#else
+#include "jit_asm.h"
+#endif
 
 enum { X_REGS = 19, X_FRAME, X_RT, X_TAG, X_ICS };
 
@@ -11,8 +15,22 @@ enum { JIT_CALL_AREA = 160, JIT_STACK = JIT_CALL_AREA + sizeof(JSCall) };
 
 #define GPRS 0x1F00FF00u
 #define GPRS_KEPT 0x1F000000u
+#ifdef JIT_X86
+#define FPRS 0x00003F00u
+#define FPRS_KEPT 0u
+#define GATE_ROOM 16u
+#else
 #define FPRS 0xFFFFFF00u
 #define FPRS_KEPT 0x0000FF00u
+#define GATE_ROOM 0u
+#endif
+
+bool asm_resolve(Asm* a);
+u32 asm_offset(const Asm* a, Label l);
+u32 asm_size(const Asm* a);
+void asm_align(Asm* a);
+void asm_data64(Asm* a, u64 v);
+u32 asm_gates(Asm* a);
 
 typedef struct Held {
     JSValue k;
