@@ -414,9 +414,7 @@ static View* asking_view(const Nav* n) {
 }
 
 /**
- * Fill in where a frame or a tab may not go when it is sent there by a page: the user is asked
- * about a frame for the page around it, about a tab for the page that sends it. Going back and
- * loading anew return to where the tab has been.
+ * Fill in where a frame or tab that a page sends may not go without a question.
  * @param n (const Nav*)
  * @param f (NetFetch*)
  * @return (void)

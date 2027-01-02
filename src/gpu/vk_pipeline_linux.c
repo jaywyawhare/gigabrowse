@@ -327,9 +327,7 @@ static bool render_pipeline(Chip* c, VkPipe* p, const VcHandle* modules, const I
 }
 
 /**
- * Tell whether the bindings of a pipeline are each at a number that is for their kind, no two
- * at one, and no stage has more of a kind than the chip takes: a binding is filled in by its number
- * and handed to the driver by its kind.
+ * Tell whether a pipeline's bindings have numbers fit for their kinds and within the limits.
  * @param c (const Chip*)
  * @param p (const VkPipe*)
  * @return (bool)

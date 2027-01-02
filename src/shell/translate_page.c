@@ -137,9 +137,7 @@ static bool barred(const Element* e) {
 }
 
 /**
- * Call for every text that may be translated, in the tree as it is drawn, so that what is slotted
- * into an editor is barred with it. Frames are documents of their own and stay out, and so does a
- * document that the user writes in.
+ * Call for every drawn text that may be translated.
  * @param d (Document*)
  * @param visit (Visit*)
  * @param ud (void*)
