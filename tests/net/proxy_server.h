@@ -406,7 +406,7 @@ static void proxy_serve(Peer* p) {
             mine = false;
         if (asks.n) {
             on = atomic_load(&g_proxy.ending) != ENDS_CLOSE ||
-                 strstr(asks.p, "Content-Length: 3") != NULL;
+                 str_find(buf_str(&asks), S("Content-Length: 3")) >= 0;
             peer_write(p, buf_str(&asks));
         } else if (mode == PROXY_ASKS && !known)
             said = "HTTP/1.1 407 Who\r\nProxy-Authenticate: Basic realm=\"p\"\r\nContent-Length: "
