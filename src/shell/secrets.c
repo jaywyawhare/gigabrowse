@@ -78,6 +78,21 @@ SecretState secret_stand_write(const char* name, Str data) {
 }
 
 /**
+ * Give the secret of another program from what stands in for the store.
+ * @param service (const char*) that was asked for
+ * @param out (Buf*) empty
+ * @return (SecretState)
+ */
+SecretState secret_stand_app(const char* service, Buf* out) {
+    secret_stand_in.asked++;
+    snprintf(secret_stand_in.why, sizeof secret_stand_in.why, "%s", service);
+    if (secret_stand_in.state != SECRET_OK)
+        return secret_stand_in.state;
+    buf_puts(out, buf_str(&secret_stand_in.others));
+    return out->n ? SECRET_OK : SECRET_NONE;
+}
+
+/**
  * Note that the owner was asked, and answer for them.
  * @param why (const char*)
  * @return (bool)

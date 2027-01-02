@@ -1,5 +1,6 @@
 #ifndef TEST_SIGNIN_FILES_H
 #define TEST_SIGNIN_FILES_H
+#include "../../src/shell/vault.h"
 #include "sqlfile.h"
 #include <openssl/evp.h>
 #include <openssl/sha.h>
@@ -28,7 +29,8 @@ __attribute__((unused)) static void seal(const char* password, const char* host,
     u8 key[16], sha[32], box[4200];
     Buf in   = {0};
     int most = 0, last = 0;
-    PKCS5_PBKDF2_HMAC_SHA1(password, (int)strlen(password), (const u8*)"saltysalt", 9, 1003, 16,
+    const int rounds = secret_cookie_rounds() == 1 ? 1 : 1003;
+    PKCS5_PBKDF2_HMAC_SHA1(password, (int)strlen(password), (const u8*)"saltysalt", 9, rounds, 16,
                            key);
     if (host)
         buf_put(&in, SHA256((const u8*)host, strlen(host), sha), 32);
@@ -39,7 +41,7 @@ __attribute__((unused)) static void seal(const char* password, const char* host,
     EVP_EncryptUpdate(x, box, &most, (const u8*)in.p, (int)in.n);
     EVP_EncryptFinal_ex(x, box + most, &last);
     EVP_CIPHER_CTX_free(x);
-    buf_puts(out, S("v10"));
+    buf_puts(out, secret_cookie_rounds() == 1 ? S("v11") : S("v10"));
     buf_put(out, box, (size_t)(most + last));
     buf_free(&in);
 }

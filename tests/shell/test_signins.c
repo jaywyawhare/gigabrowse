@@ -117,9 +117,12 @@ static void chromium(void) {
         {.host = "a.test", .name = "session", .value = "6", .session = true},
         {.host = "a.test", .name = "plain", .value = "seven", .plain = true},
         {.host = "a.test", .name = "moved", .value = "8", .sealed_for = "b.test"}};
-    u8 key[SIGNIN_KEY], wrong[SIGNIN_KEY];
-    signin_key(S(PASSWORD), key);
-    signin_key(S("another"), wrong);
+    const int rounds = secret_cookie_rounds() == 1 ? 1 : 1003;
+    SigninKeys right = {0}, wrong = {0};
+    signin_key(S(PASSWORD), rounds, rounds == 1 ? right.v11 : right.v10);
+    signin_key(S("another"), rounds, rounds == 1 ? wrong.v11 : wrong.v10);
+    *(rounds == 1 ? &right.has11 : &right.has10) = true;
+    *(rounds == 1 ? &wrong.has11 : &wrong.has10) = true;
     for (int version = 23; version <= 24; version++) {
         const f64 set = wall_ms() - DAY;
         Buf db        = chromium_cookies(m, ARRAY_LEN(m), version, set);
@@ -128,7 +131,7 @@ static void chromium(void) {
         CHECK(s.hashed == (version == 24));
         for (size_t i = 0; i < s.v.n; i++) {
             Signin* c     = &s.v.p[i];
-            const bool ok = signin_open(c, key, s.hashed);
+            const bool ok = signin_open(c, &right, s.hashed);
             CHECK(ok == (version == 23 || strcmp(m[i].name, "moved")));
             if (ok)
                 CHECK_STR(c->b.c.value, str_c(m[i].value));
@@ -145,7 +148,7 @@ static void chromium(void) {
         CHECK(signins_chromium(&s, buf_str(&db), S("")));
         int opened = 0;
         for (size_t i = 0; i < s.v.n; i++)
-            opened += s.v.p[i].sealed && signin_open(&s.v.p[i], wrong, true);
+            opened += s.v.p[i].sealed && signin_open(&s.v.p[i], &wrong, true);
         CHECK(!opened);
         signins_free(&s);
         buf_free(&db);
@@ -156,6 +159,39 @@ static void chromium(void) {
     CHECK(!signins_chromium(&s, buf_str(&db), S("")) && !signins_chromium(&s, S("x"), S("")));
     signins_free(&s);
     buf_free(&db);
+}
+
+/**
+ * The two ways that a browser on Linux seals a value: with the key that every copy has, and with
+ * the one in the keyring. Made-up values, sealed here.
+ * @return (void)
+ */
+static void sealed_on_linux(void) {
+    static const char* const marks[]     = {"v10", "v11"};
+    static const char* const passwords[] = {"peanuts", PASSWORD};
+    SigninKeys keys                      = {0};
+    signin_key(S("peanuts"), 1, keys.v10);
+    signin_key(S(PASSWORD), 1, keys.v11);
+    for (int i = 0; i < 2; i++) {
+        u8 key[SIGNIN_KEY];
+        char value[64] = "v1x", blanks[] = "                ";
+        int n = 0, last = 0;
+        value[2] = marks[i][2];
+        signin_key(str_c(passwords[i]), 1, key);
+        EVP_CIPHER_CTX* x = EVP_CIPHER_CTX_new();
+        CHECK(EVP_EncryptInit_ex(x, EVP_aes_128_cbc(), NULL, key, (const u8*)blanks) == 1 &&
+              EVP_EncryptUpdate(x, (u8*)value + 3, &n, (const u8*)"sid", 3) == 1 &&
+              EVP_EncryptFinal_ex(x, (u8*)value + 3 + n, &last) == 1);
+        EVP_CIPHER_CTX_free(x);
+        Signin s    = {.sealed = true};
+        s.b.c.value = str_n(value, (size_t)(3 + n + last));
+        keys.has10  = i == 1;
+        keys.has11  = i == 0;
+        CHECK(!signin_open(&s, &keys, false) && s.sealed);
+        keys.has10 = keys.has11 = true;
+        CHECK(signin_open(&s, &keys, false));
+        CHECK_STR(s.b.c.value, S("sid"));
+    }
 }
 
 /**
@@ -240,11 +276,12 @@ typedef bool ReadFn(Signins* s, Str file);
  * @return (bool)
  */
 static bool read_chromium(Signins* s, Str f) {
-    u8 key[SIGNIN_KEY];
-    const bool ok = signins_chromium(s, f, S(""));
-    signin_key(S(PASSWORD), key);
+    SigninKeys keys = {.has10 = true, .has11 = true};
+    const bool ok   = signins_chromium(s, f, S(""));
+    signin_key(S(PASSWORD), 1003, keys.v10);
+    signin_key(S(PASSWORD), 1, keys.v11);
     for (size_t i = 0; i < s->v.n; i++)
-        signin_open(&s->v.p[i], key, s->hashed);
+        signin_open(&s->v.p[i], &keys, s->hashed);
     return ok;
 }
 
@@ -644,6 +681,7 @@ int main(void) {
         }
     CHECK(!secrets_live());
     chromium();
+    sealed_on_linux();
     gecko();
     safari();
     damaged();

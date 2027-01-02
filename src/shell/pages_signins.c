@@ -1,6 +1,7 @@
 #include "os.h"
 #include "pages_priv.h"
 #include "signins.h"
+#include "vault.h"
 #include "window_priv.h"
 #include <stdio.h>
 
@@ -210,10 +211,18 @@ static void put_rest(Element* m) {
     const char* keeper = signins_keeper(g_ui.source);
     if (keeper) {
         Buf b = {0};
-        buf_printf(&b,
-                   tr("macOS will ask you whether " APP_NAME " may use \"%s\", the key for these "
-                      "cookies. \"Allow\" is enough. If you say no, nothing is taken over."),
-                   keeper);
+        if (secret_cookie_rounds() == 1)
+            buf_printf(&b,
+                       tr("The key for some of these cookies is in your keyring, as \"%s\". With "
+                          "Bring Over you agree that " APP_NAME " reads it there. The keyring may "
+                          "ask you to unlock it; if it says no, nothing is taken over."),
+                       keeper);
+        else
+            buf_printf(&b,
+                       tr("macOS will ask you whether " APP_NAME
+                          " may use \"%s\", the key for these "
+                          "cookies. \"Allow\" is enough. If you say no, nothing is taken over."),
+                       keeper);
         say(m, T_p, "hint", buf_str(&b));
         buf_free(&b);
     }

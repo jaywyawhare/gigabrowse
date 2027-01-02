@@ -10,13 +10,13 @@
 #define STATE_MOST ((u64)16 << 20)
 
 static const struct {
-    const char *browser, *service, *account;
-} keepers[] = {{"Arc", "Arc Safe Storage", "Arc"},
-               {"Brave", "Brave Safe Storage", "Brave"},
-               {"Chrome", "Chrome Safe Storage", "Chrome"},
-               {"Edge", "Microsoft Edge Safe Storage", "Microsoft Edge"},
-               {"Helium", "Helium Storage Key", "Helium"},
-               {"Vivaldi", "Vivaldi Safe Storage", "Vivaldi"}};
+    const char *browser, *service, *account, *ring;
+} keepers[] = {{"Arc", "Arc Safe Storage", "Arc", "arc"},
+               {"Brave", "Brave Safe Storage", "Brave", "brave"},
+               {"Chrome", "Chrome Safe Storage", "Chrome", "chrome"},
+               {"Edge", "Microsoft Edge Safe Storage", "Microsoft Edge", "chromium"},
+               {"Helium", "Helium Storage Key", "Helium", "chromium"},
+               {"Vivaldi", "Vivaldi Safe Storage", "Vivaldi", "chrome"}};
 
 static int last_jar = -1;
 
@@ -118,7 +118,7 @@ static void add_profiles(int source, const char* base, const Json* names, Import
         char* dir        = import_join(base, list.p[i]);
         ptrdiff_t dot    = is_chromium(source) ? -1 : str_find_ch(folder, '.');
         const bool ours  = !is_chromium(source) || str_eq(folder, S("Default")) ||
-                          str_starts(folder, S("Profile "));
+                           str_starts(folder, S("Profile "));
         if (ours && out->n < PROFILES_MAX && cookie_file(source, dir)) {
             Str name = str_trim(json_text(json_get(names, list.p[i]), "name"));
             name     = name.n ? str_cut(name, 60) : str_sub(folder, (size_t)(dot + 1), folder.n);
@@ -409,6 +409,41 @@ static void keep_chosen(Signins* all, const SigninSites* only) {
 }
 
 /**
+ * Get the keys that the values to come over are sealed with, asking the user where the system does.
+ * On Linux "v10" is a key that every copy of the browser has, and only "v11" is in the keyring.
+ * @param source (int)
+ * @param all (const Signins*)
+ * @param keys (SigninKeys*) empty; a secret of the caller
+ * @return (SigninState)
+ */
+static SigninState get_keys(int source, const Signins* all, SigninKeys* keys) {
+    const int k      = keeper_of(source);
+    const int rounds = secret_cookie_rounds();
+    const bool ring  = rounds == 1;
+    bool kept        = !ring;
+    if (ring) {
+        signin_key(S("peanuts"), rounds, keys->v10);
+        keys->has10 = true;
+        for (size_t i = 0; i < all->v.n; i++)
+            kept |= all->v.p[i].sealed && all->v.p[i].fate == SIGNIN_TAKEN &&
+                    str_starts(all->v.p[i].b.c.value, S("v11"));
+    }
+    if (!kept)
+        return SIGNINS_OK;
+    Buf password = {0};
+    const SecretState got =
+        k < 0 ? SECRET_NO_STORE
+              : secret_of_app(keepers[k].service, ring ? keepers[k].ring : keepers[k].account,
+                              &password);
+    if (got == SECRET_OK) {
+        signin_key(buf_str(&password), rounds, ring ? keys->v11 : keys->v10);
+        *(ring ? &keys->has11 : &keys->has10) = true;
+    }
+    secret_free(&password);
+    return got == SECRET_OK ? SIGNINS_OK : got == SECRET_DENIED ? SIGNINS_REFUSED : SIGNINS_NO_KEY;
+}
+
+/**
  * Decrypt the cookies that are to come over, after asking the user for the key if any needs it.
  * @param source (int)
  * @param all (Signins*)
@@ -420,28 +455,19 @@ static SigninState open_all(int source, Signins* all) {
         sealed += all->v.p[i].sealed && all->v.p[i].fate == SIGNIN_TAKEN;
     if (!sealed)
         return SIGNINS_OK;
-    const int k  = keeper_of(source);
-    Buf password = {0};
-    u8 key[SIGNIN_KEY];
-    const SecretState got =
-        k < 0 ? SECRET_NO_STORE : secret_of_app(keepers[k].service, keepers[k].account, &password);
-    if (got != SECRET_OK) {
-        secret_free(&password);
-        return got == SECRET_DENIED ? SIGNINS_REFUSED : SIGNINS_NO_KEY;
-    }
-    signin_key(buf_str(&password), key);
-    secret_free(&password);
-    for (size_t i = 0; i < all->v.n; i++) {
+    SigninKeys keys      = {0};
+    const SigninState is = get_keys(source, all, &keys);
+    for (size_t i = 0; is == SIGNINS_OK && i < all->v.n; i++) {
         Signin* s = &all->v.p[i];
         if (!s->sealed || s->fate != SIGNIN_TAKEN)
             continue;
-        if (signin_open(s, key, all->hashed))
+        if (signin_open(s, &keys, all->hashed))
             opened++;
         else
             s->fate = SIGNIN_CLOSED;
     }
-    OPENSSL_cleanse(key, sizeof key);
-    return opened ? SIGNINS_OK : SIGNINS_NO_KEY;
+    OPENSSL_cleanse(&keys, sizeof keys);
+    return is != SIGNINS_OK ? is : opened ? SIGNINS_OK : SIGNINS_NO_KEY;
 }
 
 /**

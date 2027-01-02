@@ -103,7 +103,8 @@ static const char* profile_in(DBusIter* it) {
     g_dbus.message_iter_recurse(it, &list);
     for (; g_dbus.message_iter_get_arg_type(&list) == T_PAIR; g_dbus.message_iter_next(&list)) {
         g_dbus.message_iter_recurse(&list, &pair);
-        if (!strcmp(bus_get_text(&pair), "profile"))
+        const char* mark = bus_get_text(&pair);
+        if (!strcmp(mark, "profile") || !strcmp(mark, "application"))
             return bus_get_text(&pair);
     }
     return "";
@@ -284,6 +285,31 @@ static void test_first(void) {
 }
 
 /**
+ * Read the key that a browser made from Chromium has put into the keyring: only under its own name,
+ * and only when the keyring opens.
+ * @return (void)
+ */
+static void test_browser_key(void) {
+    static const char key[] = "made-up key of a made-up browser";
+    Buf b                   = {0};
+    fake->items             = 1;
+    fake->locked            = false;
+    fake->n                 = sizeof key - 1;
+    memcpy(fake->data, key, fake->n);
+    snprintf(fake->profile, sizeof fake->profile, "chrome");
+    CHECK(secret_shares() && secret_cookie_rounds() == 1);
+    CHECK(secret_of_app("Chrome Safe Storage", "chrome", &b) == SECRET_OK);
+    CHECK_STR(buf_str(&b), str_c(key));
+    secret_free(&b);
+    CHECK(secret_of_app("Brave Safe Storage", "brave", &b) == SECRET_NONE && !b.n);
+    fake->locked = true;
+    fake->agrees = false;
+    CHECK(secret_of_app("Chrome Safe Storage", "chrome", &b) == SECRET_DENIED && !b.n);
+    fake->locked = false;
+    secret_free(&b);
+}
+
+/**
  * Run all tests.
  * @return (int) the exit status
  */
@@ -309,6 +335,7 @@ int main(void) {
         test_items();
         test_locked();
         test_first();
+        test_browser_key();
         CHECK(portal_wait(50));
         CHECK(fake->sessions == 0);
         kill(service, SIGKILL);

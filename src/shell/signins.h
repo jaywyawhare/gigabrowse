@@ -34,12 +34,17 @@ typedef struct Signins {
 
 #define SIGNIN_KEY 16
 
+typedef struct SigninKeys {
+    u8 v10[SIGNIN_KEY], v11[SIGNIN_KEY];
+    bool has10, has11;
+} SigninKeys;
+
 bool signins_chromium(Signins* s, Str db, Str wal);
 bool signins_bound(Signins* s, Str db, Str wal);
 bool signins_gecko(Signins* s, Str db, Str wal);
 bool signins_safari(Signins* s, Str file);
-void signin_key(Str password, u8 key[SIGNIN_KEY]);
-bool signin_open(Signin* s, const u8 key[SIGNIN_KEY], bool hashed);
+void signin_key(Str password, int rounds, u8 key[SIGNIN_KEY]);
+bool signin_open(Signin* s, const SigninKeys* keys, bool hashed);
 void signins_free(Signins* s);
 
 typedef struct SigninProfile {

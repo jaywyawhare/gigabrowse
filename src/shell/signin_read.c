@@ -9,6 +9,7 @@
 #define MS_1601 11644473600000.0
 #define MS_2001 978307200000.0
 #define SEAL "v10"
+#define SEAL_KEPT "v11"
 
 enum { SAME_UNSAID, SAME_NONE, SAME_LAX, SAME_STRICT };
 
@@ -208,16 +209,15 @@ bool signins_bound(Signins* s, Str db, Str wal) {
 }
 
 /**
- * Make the key for the values out of the password in the keychain.
+ * Make the key for the values out of the password of the browser.
  * @param password (Str)
+ * @param rounds (int) 1003 on macOS, 1 on Linux
  * @param key (u8[SIGNIN_KEY]) a secret of the caller
  * @return (void)
  */
-void signin_key(Str password, u8 key[SIGNIN_KEY]) {
-    enum { ROUNDS = 1003 };
-
+void signin_key(Str password, int rounds, u8 key[SIGNIN_KEY]) {
     static const u8 salt[] = "saltysalt";
-    PKCS5_PBKDF2_HMAC_SHA1(password.p, (int)password.n, salt, sizeof salt - 1, ROUNDS, SIGNIN_KEY,
+    PKCS5_PBKDF2_HMAC_SHA1(password.p, (int)password.n, salt, sizeof salt - 1, rounds, SIGNIN_KEY,
                            key);
 }
 
@@ -242,15 +242,18 @@ static int decrypt(const u8* key, u8* p, size_t n) {
 /**
  * Decrypt the value of a cookie.
  * @param s (Signin*)
- * @param key (const u8[SIGNIN_KEY])
+ * @param keys (const SigninKeys*) for the values sealed as "v10" and as "v11"
  * @param hashed (bool) see Signins
- * @return (bool) false when the key does not fit: it stays closed
+ * @return (bool) false when no key fits: it stays closed
  */
-bool signin_open(Signin* s, const u8 key[SIGNIN_KEY], bool hashed) {
+bool signin_open(Signin* s, const SigninKeys* keys, bool hashed) {
     Str* value = &s->b.c.value;
     if (!s->sealed)
         return true;
-    if (!str_starts(*value, S(SEAL)))
+    const u8* key = keys->has10 && str_starts(*value, S(SEAL))        ? keys->v10
+                    : keys->has11 && str_starts(*value, S(SEAL_KEPT)) ? keys->v11
+                                                                      : NULL;
+    if (!key)
         return false;
     *value      = str_sub(*value, sizeof SEAL - 1, value->n);
     const int n = value->n ? decrypt(key, (u8*)value->p, value->n) : -1;

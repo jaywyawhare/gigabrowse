@@ -52,7 +52,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Passwords: HOTP counts one up each time a code is filled in or copied, so a code that the site never got has still used up its count; download logins take Basic and Digest; a sign-in that a script sends without a form is offered to be saved only when the request (fetch, XMLHttpRequest, beacon or WebSocket) carries the typed password as it is, form-encoded or in JSON, and has at least 4 characters, not when the page hashes or encrypts it first. Other browsers' password stores are not read.
 - Cards and addresses are not filled into frames of other sites, except cards after a question.
 - Passkeys stay on this computer; security keys work over USB only.
-- Sign-ins are imported on macOS only, and not from every browser; `localStorage` does not come along.
+- Sign-ins are imported on macOS and Linux, not on Windows or Android, and not from every browser; `localStorage` does not come along. On Linux the key is read from the Secret Service keyring only (not KWallet), which gives it to any program once unlocked, so the button is the only question. The names under which Edge, Helium and Vivaldi keep their key there are not checked against those browsers, Firefox installed as a snap or flatpak is not found, and the Linux import was tried only with made-up stores and a made-up keyring.
 - VoiceOver was tested by script, not by ear; no MathML, spelling marks or text in images.
 - DevTools: finding in the document, copying a node and the bodies saved into a HAR file still drop what a slow page answers late.
 - Quick windows have only been tried in hidden test runs.

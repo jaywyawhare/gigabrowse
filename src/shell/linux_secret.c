@@ -165,22 +165,32 @@ static SecretState told(DBusMessage* m) {
 }
 
 /**
- * Append the marks by which our item is found.
+ * Append the marks by which an item is found.
  * @param it (DBusIter*)
- * @param name (const char*) of the profile
+ * @param marks (const char* const[2][2]) names and values
  * @return (void)
  */
-static void put_marks(DBusIter* it, const char* name) {
-    const char* const marks[][2] = {{"xdg:schema", APP_ID ".passwords"}, {"profile", name}};
+static void put_pairs(DBusIter* it, const char* const marks[2][2]) {
     DBusIter list, pair;
     g_dbus.message_iter_open_container(it, T_ARRAY, "{ss}", &list);
-    for (size_t i = 0; i < ARRAY_LEN(marks); i++) {
+    for (size_t i = 0; i < 2; i++) {
         g_dbus.message_iter_open_container(&list, T_PAIR, NULL, &pair);
         bus_put_text(&pair, marks[i][0]);
         bus_put_text(&pair, marks[i][1]);
         g_dbus.message_iter_close_container(&list, &pair);
     }
     g_dbus.message_iter_close_container(it, &list);
+}
+
+/**
+ * Append the marks by which our item is found.
+ * @param it (DBusIter*)
+ * @param name (const char*) of the profile
+ * @return (void)
+ */
+static void put_marks(DBusIter* it, const char* name) {
+    const char* const marks[2][2] = {{"xdg:schema", APP_ID ".passwords"}, {"profile", name}};
+    put_pairs(it, marks);
 }
 
 /**
@@ -233,16 +243,16 @@ static bool open_session(char* out) {
 }
 
 /**
- * Look for our item.
- * @param name (const char*)
+ * Look for an item by its marks.
+ * @param marks (const char* const[2][2])
  * @param out (char*) its path, PATH_CAP
  * @return (SecretState) SECRET_NONE when there is none that the service can see
  */
-static SecretState search(const char* name, char* out) {
+static SecretState search_marks(const char* const marks[2][2], char* out) {
     DBusIter it, list;
     *out           = 0;
     DBusMessage* m = method(ROOT, "Service", "SearchItems", &it);
-    put_marks(&it, name);
+    put_pairs(&it, marks);
     DBusMessage* r = call(m, &it);
     if (!r)
         return SECRET_FAILED;
@@ -287,6 +297,26 @@ static SecretState collection(char* out) {
 }
 
 /**
+ * Find an item by its marks and open it. A store that hides what is locked is opened first.
+ * @param marks (const char* const[2][2])
+ * @param item (char*) its path, PATH_CAP
+ * @param into (char*) the collection when there is no item, PATH_CAP
+ * @return (SecretState)
+ */
+static SecretState reach_marks(const char* const marks[2][2], char* item, char* into) {
+    SecretState s = search_marks(marks, item);
+    if (s == SECRET_NONE) {
+        s = collection(into);
+        if (s != SECRET_OK || !strcmp(into, "/"))
+            return s == SECRET_OK ? SECRET_NONE : s;
+        s = unlock(into);
+        if (s == SECRET_OK)
+            s = search_marks(marks, item);
+    }
+    return s == SECRET_OK ? unlock(item) : s;
+}
+
+/**
  * Find our item and open it.
  * @param name (const char*)
  * @param item (char*) its path, PATH_CAP
@@ -294,16 +324,8 @@ static SecretState collection(char* out) {
  * @return (SecretState)
  */
 static SecretState reach(const char* name, char* item, char* into) {
-    SecretState s = search(name, item);
-    if (s == SECRET_NONE) {
-        s = collection(into);
-        if (s != SECRET_OK || !strcmp(into, "/"))
-            return s == SECRET_OK ? SECRET_NONE : s;
-        s = unlock(into);
-        if (s == SECRET_OK)
-            s = search(name, item);
-    }
-    return s == SECRET_OK ? unlock(item) : s;
+    const char* const marks[2][2] = {{"xdg:schema", APP_ID ".passwords"}, {"profile", name}};
+    return reach_marks(marks, item, into);
 }
 
 /**
@@ -427,6 +449,26 @@ SecretState secret_read(const char* name, Buf* out) {
     if (!open_session(session))
         return SECRET_NO_STORE;
     SecretState s = reach(name, item, into);
+    if (s == SECRET_OK)
+        s = take(item, session, out);
+    close_session(session);
+    return s;
+}
+
+/**
+ * Read the password that a browser made from Chromium has put into the keyring. The keyring may ask
+ * the user to unlock it.
+ * @param application (const char*) the name that the browser files it under
+ * @param out (Buf*) empty; free it with secret_free
+ * @return (SecretState)
+ */
+SecretState secret_keyring_of(const char* application, Buf* out) {
+    char session[PATH_CAP], item[PATH_CAP], into[PATH_CAP];
+    const char* const marks[2][2] = {{"xdg:schema", "chrome_libsecret_os_crypt_password_v2"},
+                                     {"application", application}};
+    if (!open_session(session))
+        return SECRET_NO_STORE;
+    SecretState s = reach_marks(marks, item, into);
     if (s == SECRET_OK)
         s = take(item, session, out);
     close_session(session);

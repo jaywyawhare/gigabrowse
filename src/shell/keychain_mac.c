@@ -357,6 +357,12 @@ bool secret_owner(const char* why) {
 bool secret_shares(void) { return true; }
 
 /**
+ * Tell how the key for the cookies of another browser is made out of its password.
+ * @return (int) the rounds of PBKDF2
+ */
+int secret_cookie_rounds(void) { return 1003; }
+
+/**
  * Read a secret of another program.
  * @param service (const char*)
  * @param account (const char*)
@@ -364,14 +370,8 @@ bool secret_shares(void) { return true; }
  * @return (SecretState)
  */
 SecretState secret_of_app(const char* service, const char* account, Buf* out) {
-    if (!live && !other) {
-        secret_stand_in.asked++;
-        snprintf(secret_stand_in.why, sizeof secret_stand_in.why, "%s", service);
-        if (secret_stand_in.state != SECRET_OK)
-            return secret_stand_in.state;
-        buf_puts(out, buf_str(&secret_stand_in.others));
-        return out->n ? SECRET_OK : SECRET_NONE;
-    }
+    if (!live && !other)
+        return secret_stand_app(service, out);
     void* pool               = objc_autoreleasePoolPush();
     CFMutableDictionaryRef d = item("");
     CFDictionarySetValue(d, kSecAttrService, text(service));

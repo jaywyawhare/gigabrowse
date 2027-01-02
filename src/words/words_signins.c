@@ -157,6 +157,30 @@ const WordRow words_signins[] = {
       "りに、ここで一度ログインしてください。",
       "على هذا النظام، لا يستطيع هذا المتصفح فتح ملفات تعريف الارتباط الخاصة بـ %s: فهي مقفلة "
       "بمفتاح لا يحصل عليه. سجّل الدخول هنا مرة واحدة بدلًا من ذلك."}},
+    {{"The key for some of these cookies is in your keyring, as \"%s\". With Bring Over you agree "
+      "that GigaBrowse reads it there. The keyring may ask you to unlock it; if it says no, "
+      "nothing is taken over.",
+      "इनमें से कुछ कुकी की कुंजी आपकी कीरिंग में \"%s\" नाम से है। “Bring Over” से आप सहमति देते हैं कि GigaBrowse "
+      "उसे वहाँ से पढ़े। कीरिंग आपसे उसे अनलॉक करने को कह सकती है; अगर वह मना करे, तो कुछ नहीं लिया जाता।",
+      "La clave de algunas de estas cookies está en tu llavero, como «%s». Con «Traer» aceptas que "
+      "GigaBrowse la lea allí. El llavero puede pedirte que lo desbloquees; si se niega, no se "
+      "trae nada.",
+      "Der Schlüssel für einige dieser Cookies liegt in deinem Schlüsselbund als „%s“. Mit "
+      "„Übernehmen“ stimmst du zu, dass GigaBrowse ihn dort liest. Der Schlüsselbund fragt "
+      "vielleicht nach dem Entsperren; lehnt er ab, wird nichts übernommen.",
+      "La clé de certains de ces cookies est dans votre trousseau, sous « %s ». Avec « Reprendre "
+      "», vous acceptez que GigaBrowse l’y lise. Le trousseau peut vous demander de le "
+      "déverrouiller ; s’il refuse, rien n’est repris.",
+      "A chave de alguns destes cookies está no seu chaveiro, como \"%s\". Com \"Trazer\", você "
+      "concorda que o GigaBrowse a leia ali. O chaveiro pode pedir para ser desbloqueado; se ele "
+      "recusar, nada é trazido.",
+      "これらの Cookie "
+      "の一部の鍵は、キーリングに「%s」として保存されています。「引き継ぐ」を押すと、GigaBrowse "
+      "がそこから読み取ることに同意したことになります。キーリングがロック解除を求める場合があります"
+      "。拒否された場合は何も引き継がれません。",
+      "مفتاح بعض ملفات تعريف الارتباط هذه موجود في حلقة المفاتيح لديك باسم \"%s\". بالضغط على "
+      "«إحضار» توافق على أن يقرأه GigaBrowse منها. قد تطلب منك حلقة المفاتيح فتح قفلها، وإذا رفضت "
+      "فلن يُؤخذ شيء."}},
     {{"macOS will ask you whether GigaBrowse may use \"%s\", the key for these cookies. \"Allow\" "
       "is enough. If you say no, nothing is taken over.",
       "macOS आपसे पूछेगा कि क्या GigaBrowse “%s” का उपयोग कर सकता है, जो इन कुकी की कुंजी है। “अनुमति दें” "
