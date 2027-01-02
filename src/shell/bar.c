@@ -88,6 +88,8 @@ static const CommandRow commands[] = {
     {CMD_PAGE_MARKDOWN, "Copy Page as Markdown", ""},
     {CMD_TEXT_MARKDOWN, "Copy Selection as Markdown", ""},
     {CMD_SAVE_MARKDOWN, "Save Page as Markdown", ""},
+    {CMD_TRANSLATE, "Translate Page", ""},
+    {CMD_SHOW_ORIGINAL, "Show Original", ""},
     {CMD_PRINT, "Print or Save as PDF", "⌘P"},
     {CMD_OPEN_FILE, "Open File", "⌘O"},
     {CMD_FULLSCREEN, "Full Screen", "⌃⌘F"},

@@ -1,4 +1,5 @@
 #include "dress.h"
+#include "translate.h"
 #include "reader_page.h"
 #include "scriptlets.h"
 #include "standins.h"
@@ -108,6 +109,8 @@ static void called(Page* p, HostTopic what, Str bytes, Buf* out) {
         export_asked(p, bytes);
     else if (what == HOST_KEEP)
         keep_far_asked(p, bytes);
+    else if (what == HOST_TRANSLATE)
+        translate_page(p, bytes, out);
 }
 
 /**

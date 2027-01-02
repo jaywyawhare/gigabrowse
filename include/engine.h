@@ -104,6 +104,7 @@ typedef enum HostTopic {
     HOST_DEV,
     HOST_EXPORT,
     HOST_KEEP,
+    HOST_TRANSLATE,
     HOST_TOPICS
 } HostTopic;
 

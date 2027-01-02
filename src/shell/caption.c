@@ -26,6 +26,8 @@ static const struct {
              {CMD_SAVE_PAGE, "Save Page As\xE2\x80\xA6", BOTH},
              {CMD_SAVE_MARKDOWN, "Save Page as Markdown\xE2\x80\xA6", BOTH},
              {CMD_PAGE_MARKDOWN, "Copy Page as Markdown", BOTH},
+             {CMD_TRANSLATE, "Translate Page", BOTH},
+             {CMD_SHOW_ORIGINAL, "Show Original", BOTH},
              {CMD_PRINT, "Print\xE2\x80\xA6", BOTH},
              {CMD_PICTURE, "Picture of the Page\xE2\x80\xA6", BOTH},
              {CMD_SHARE, "Share\xE2\x80\xA6", BOTH},

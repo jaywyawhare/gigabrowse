@@ -1,4 +1,5 @@
 #include "autofill.h"
+#include "translate.h"
 #include "keeps.h"
 #include "os.h"
 #include "passkeys.h"
@@ -1046,6 +1047,10 @@ static void put_guards(Buf* b, const Settings* s) {
             put_rec(b, 3,
                     (Str[]){S("proxy-jar"), s->jar_proxies.ents[i].key,
                             str_c(s->jar_proxies.ents[i].val)});
+    if (s->translate_url[0])
+        put_rec(b, 2, (Str[]){S("translate"), str_c(s->translate_url)});
+    if (s->translate_agreed[0])
+        put_rec(b, 2, (Str[]){S("translate-agreed"), str_c(s->translate_agreed)});
     put_rec(b, 2, (Str[]){S("danger"), s->danger ? S("1") : S("0")});
     if (s->only_encrypted)
         put_rec(b, 2, (Str[]){S("only-encrypted"), S("1")});
@@ -1266,6 +1271,10 @@ static void way_setting_load(Settings* s, const Str* f, int n) {
         snprintf(s->dns_past, sizeof s->dns_past, STR_FMT, STR_ARG(f[1]));
     else if (n == 2 && str_eq(f[0], S("proxy")))
         proxy_choose(s, 0, f[1]);
+    else if (n == 2 && str_eq(f[0], S("translate")) && translate_url_ok(f[1]))
+        snprintf(s->translate_url, sizeof s->translate_url, STR_FMT, STR_ARG(f[1]));
+    else if (n == 2 && str_eq(f[0], S("translate-agreed")))
+        snprintf(s->translate_agreed, sizeof s->translate_agreed, STR_FMT, STR_ARG(f[1]));
     else if (n == 3 && str_eq(f[0], S("proxy-jar")) && to_int(f[1]) > 0)
         proxy_choose(s, to_int(f[1]), f[2]);
 }

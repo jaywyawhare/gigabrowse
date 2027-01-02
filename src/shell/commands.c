@@ -1,4 +1,5 @@
 #include "keep_ui.h"
+#include "translate.h"
 #include "export_ui.h"
 #include "kit.h"
 #include "net.h"
@@ -340,6 +341,10 @@ bool more_fits(Win* w, const Tab* t, int cmd) {
     case CMD_TEXT_MARKDOWN:
     case CMD_HIGHLIGHT:
         return export_can(t);
+    case CMD_TRANSLATE:
+        return translate_can(t);
+    case CMD_SHOW_ORIGINAL:
+        return translate_shown(t);
     case CMD_KEPT_COPY: {
         const int i   = kept_find(str_c(t->url));
         const Keep* x = i < 0 ? NULL : keeps_find(keeps_all(), str_c(app.prof.marks.p[i].url));
@@ -392,6 +397,12 @@ bool more_command(Win* w, int cmd) {
         export_run(w, cmd == CMD_PAGE_MARKDOWN   ? EXPORT_COPY_PAGE
                       : cmd == CMD_SAVE_MARKDOWN ? EXPORT_SAVE_PAGE
                                                  : EXPORT_COPY_TEXT);
+        return true;
+    case CMD_TRANSLATE:
+        translate_start(w);
+        return true;
+    case CMD_SHOW_ORIGINAL:
+        translate_original(w);
         return true;
     case CMD_HIGHLIGHT:
         keep_highlight(w, t);

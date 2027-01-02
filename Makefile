@@ -133,7 +133,7 @@ OTHERS  := $(filter-out $(MINE),mac linux win android posix none) $(filter-out $
 # The window layer of Linux is several files, linux_*.c, and has the store for passwords.
 LAYERS  := $(if $(filter linux,$(PLAT)),src/shell/keychain_none.c,$(wildcard src/shell/linux_*.c tests/shell/linux_*.c))
 # These tests start processes, or replace calls, in ways of POSIX.
-POSIX   := tests/engine/webgpu_test.c tests/engine/webgpu_draw_test.c tests/engine/webgpu_run_test.c tests/shell/test_drive.c tests/shell/test_lists_update.c tests/shell/test_quiet.c tests/shell/test_bench_serve.c tests/shell/test_private.c tests/shell/test_crash.c tests/net/lookup_test.c tests/net/proxy_test.c tests/net/h3_test.c tests/net/wt_test.c tests/net/quic_test.c tests/net/quic_fuzz_test.c tests/net/doh_test.c tests/net/apart_test.c \
+POSIX   := tests/engine/webgpu_test.c tests/engine/webgpu_draw_test.c tests/engine/webgpu_run_test.c tests/shell/test_drive.c tests/shell/test_lists_update.c tests/shell/test_quiet.c tests/shell/test_bench_serve.c tests/shell/test_private.c tests/shell/test_translate.c tests/shell/test_crash.c tests/net/lookup_test.c tests/net/proxy_test.c tests/net/h3_test.c tests/net/wt_test.c tests/net/quic_test.c tests/net/quic_fuzz_test.c tests/net/doh_test.c tests/net/apart_test.c \
            tests/shell/test_archive.c tests/shell/test_live.c tests/shell/test_resume.c tests/shell/test_saving.c tests/shell/test_print.c tests/shell/test_native.c tests/shell/test_dl_login.c tests/shell/test_ranges.c tests/shell/test_dev_data.c tests/shell/test_heads.c tests/engine/av_test.c tests/sandbox/test_hostile.c tests/sandbox/test_work.c tests/sandbox/test_network.c tests/sandbox/test_transport.c tests/sandbox/test_demuxer.c tests/sandbox/test_far_media.c tests/sandbox/test_frames.c tests/sandbox/test_pages.c tests/sandbox/test_pdffile.c tests/sandbox/test_phones.c tests/sandbox/test_pac.c \
            tests/rtc/test_relay.c tests/shell/test_call.c tests/base/shrink_test.c tests/base/simd_test.c tests/base/simd_plain_test.c tests/sandbox/test_slow_start.c
 # These have the window layer of macOS in them, a browser that only macOS has, or its PDF reader to check ours with.
@@ -288,7 +288,7 @@ $(CONFINED): $(OUT)/%$(EXE): $(OUT)/tools/%.o $(call libs,$(MODULES)) $(HARDEN) 
 $(foreach m,sandbox gpu engine net,test-$(m) tests-$(m)): | $(CONFINED) $(HARDEN)
 $(OUT)/tests/shell/test_update_mac: | $(if $(filter mac,$(OS)),$(OUT)/release $(OUT)/bundle)
 $(OUT)/tests/shell/test_pack_linux: | $(OUT)/pack_linux
-$(OUT)/tests/shell/test_blocking $(OUT)/tests/shell/test_ranges $(OUT)/tests/shell/test_dev_far $(OUT)/tests/shell/test_dev_data $(OUT)/tests/sandbox/test_network: | $(OUT)/browser-child$(EXE) $(OUT)/browser-child-jit$(EXE) $(NETCHILD)
+$(OUT)/tests/shell/test_blocking $(OUT)/tests/shell/test_ranges $(OUT)/tests/shell/test_dev_far $(OUT)/tests/shell/test_dev_data $(OUT)/tests/shell/test_translate $(OUT)/tests/sandbox/test_network: | $(OUT)/browser-child$(EXE) $(OUT)/browser-child-jit$(EXE) $(NETCHILD)
 # The browser stands alone, but for the program of its children. On Windows it opens no console; started from one it writes there.
 $(OUT)/browser.exe: LDFLAGS += -mwindows
 $(OUT)/browser$(EXE): | $(OUT)/browser-child$(EXE) $(OUT)/browser-child-jit$(EXE) $(GPUCHILD) $(NETCHILD)

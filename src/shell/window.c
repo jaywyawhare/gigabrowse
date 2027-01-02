@@ -12,6 +12,7 @@
 #include "phones.h"
 #include "picture.h"
 #include "export_ui.h"
+#include "translate.h"
 #include "marks.h"
 #include "searches.h"
 #include "passkey_ask.h"
@@ -6541,7 +6542,7 @@ f64 app_pump(f64 budget) {
     next = MIN(next, ext_pump(now_ms(), budget));
     next = MIN(next, MIN(danger_pump(), MIN(lists_pump(), cosmetic_pump(now_ms()))));
     next = MIN(next, MIN(picture_pump(now_ms()), export_pump(now_ms())));
-    next = MIN(next, keep_pump(now_ms()));
+    next = MIN(next, MIN(keep_pump(now_ms()), translate_pump(now_ms())));
     now  = now_ms();
     next = MIN(next, player_pump(now));
     next = MIN(next, MIN(login_pump(now), MIN(start_pump(now), sleep_run(now))));
@@ -6965,6 +6966,7 @@ void app_drop(void) {
 void app_free(void) {
     picture_end();
     export_end();
+    translate_end();
     keep_ends();
     private_end();
     contexts_end();

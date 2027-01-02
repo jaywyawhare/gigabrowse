@@ -784,6 +784,7 @@ static void page_settings(Profile* p, Doc* o) {
     passwords_settings(p, o);
     keys_rows(o, &p->set.awake, "Never put to sleep", "awake", "sleepy");
     styled_sites(p, o);
+    translate_settings(p, o);
     dns_settings(p, o);
     proxy_settings(p, o);
     danger_settings(p, o);
@@ -1223,6 +1224,7 @@ void settings_action(Profile* p, const Query* q) {
     danger_action(p, q);
     kept_action(p, q);
     dns_action(p, q);
+    translate_action(p, q);
     proxy_action(p, q);
     profile_save_settings(p);
 }

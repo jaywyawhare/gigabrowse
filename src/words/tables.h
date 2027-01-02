@@ -72,6 +72,8 @@ extern const WordRow words_sites[];
 extern const size_t words_sites_count;
 extern const WordRow words_spaces[];
 extern const size_t words_spaces_count;
+extern const WordRow words_translate[];
+extern const size_t words_translate_count;
 extern const WordRow words_sync[];
 extern const size_t words_sync_count;
 extern const WordRow words_tools[];

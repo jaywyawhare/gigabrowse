@@ -119,6 +119,8 @@ static const struct {
     {CMD_SAVE_MARKDOWN, SITE, "save-page-as-markdown"},
     {CMD_TEXT_MARKDOWN, SITE, "copy-selection-as-markdown"},
     {CMD_HIGHLIGHT, SITE, "highlight"},
+    {CMD_TRANSLATE, SITE, "translate-page"},
+    {CMD_SHOW_ORIGINAL, SITE, "show-original"},
     {CMD_KEPT_COPY, SITE, "kept-copy"},
     {CMD_PRINT, SITE, "print"},
     {CMD_PICTURE, SITE, "picture-of-page"},

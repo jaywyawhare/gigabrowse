@@ -15,7 +15,8 @@ const WordTable word_tables[] = {
     {words_proxy, &words_proxy_count},       {words_secrets, &words_secrets_count},
     {words_settings, &words_settings_count}, {words_signins, &words_signins_count},
     {words_sites, &words_sites_count},       {words_spaces, &words_spaces_count},
-    {words_sync, &words_sync_count},         {words_tools, &words_tools_count},
+    {words_sync, &words_sync_count},
+    {words_translate, &words_translate_count}, {words_tools, &words_tools_count},
     {words_updates, &words_updates_count},   {words_voice, &words_voice_count},
     {words_welcome, &words_welcome_count},   {words_window, &words_window_count},
 };

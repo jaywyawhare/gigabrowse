@@ -215,6 +215,8 @@ typedef struct Settings {
     char dns[256];
     char dns_past[1024];
     char proxy[256];
+    char translate_url[200];
+    char translate_agreed[200];
     Map jar_proxies;
     bool no_follow;
     bool webgpu;
@@ -1571,6 +1573,8 @@ typedef enum {
     CMD_TEXT_MARKDOWN,
     CMD_HIGHLIGHT,
     CMD_KEPT_COPY,
+    CMD_TRANSLATE,
+    CMD_SHOW_ORIGINAL,
     CMD_MARK_0 = 1000,
     CMD_HIST_0 = 1000000
 } Cmd;

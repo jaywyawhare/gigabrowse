@@ -80,6 +80,8 @@ static const CommandLook looks[] = {
     {CMD_PAGE_MARKDOWN, IC_MARKDOWN, 0, "md, export, copy text"},
     {CMD_TEXT_MARKDOWN, IC_MARKDOWN, 0, "md, quote"},
     {CMD_SAVE_MARKDOWN, IC_MARKDOWN, 0, "md, export, download"},
+    {CMD_TRANSLATE, IC_GLOBE, 0, "translation, language"},
+    {CMD_SHOW_ORIGINAL, IC_GLOBE, 0, "translation, undo translate"},
     {CMD_PRINT, IC_PRINT, 0, "paper, export pdf"},
     {CMD_OPEN_FILE, IC_FILE, 0, "local file, pdf, browse"},
     {CMD_FULLSCREEN, IC_EXPAND, 0, "maximize, fullscreen"},
