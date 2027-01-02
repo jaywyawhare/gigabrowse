@@ -299,6 +299,9 @@ static void typing(Win* w) {
     in_push((InEvent){.kind = IN_COMMIT, .win = number_of(w), .text = str_dupz(S("\xE3\x81\x8B"))});
     rounds(30);
     CHECK_STR(buf_str(&f->text), S("a\xE3\x81\x8B"));
+    press(w, 0, "\xC3\xA9");
+    rounds(30);
+    CHECK_STR(buf_str(&f->text), S("a\xE3\x81\x8B\xC3\xA9"));
     press(w, 1, NULL);
     press(w, 1, NULL);
     rounds(30);

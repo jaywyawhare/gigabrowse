@@ -604,6 +604,18 @@ static bool* mod_of(int vk, Mods* m) {
 }
 
 /**
+ * Type what a key writes that has no place of ours, as a virtual keyboard's may have none.
+ * @param p (PWin*)
+ * @param e (const InEvent*) IN_KEY
+ * @return (void)
+ */
+static void type_unplaced(PWin* p, const InEvent* e) {
+    const char* t = e->text ? e->text : "";
+    if (e->down && !e->m.ctrl && !e->m.meta && (u8)*t >= ' ' && *t != 127)
+        in_push((InEvent){.kind = IN_COMMIT, .win = p->id, .text = str_dupz(str_c(t))});
+}
+
+/**
  * Handle a press or release of a key.
  * @param p (PWin*)
  * @param e (const InEvent*)
@@ -615,8 +627,10 @@ static void key(PWin* p, const InEvent* e) {
                .text   = str_c(e->text ? e->text : ""),
                .plain  = str_c(e->plain),
                .repeat = e->repeat};
-    if (k.vk < 0)
+    if (k.vk < 0) {
+        type_unplaced(p, e);
         return;
+    }
     if (e->level3 && k.vk == 61)
         k.vk = VK_ALT_GRAPH;
     Mods after = e->script ? e->m : held;
