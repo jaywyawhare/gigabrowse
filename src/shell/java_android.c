@@ -1979,6 +1979,35 @@ void java_open_file(const char* path) {
 }
 
 /**
+ * Job: have MediaStore look at a file, which else stays pending and unseen after its renaming.
+ * @param e (JNIEnv*)
+ * @param activity (jobject)
+ * @param ud (void*) a path
+ * @return (void)
+ */
+static void do_scan_file(JNIEnv* e, jobject activity, void* ud) {
+    jclass k = (*e)->FindClass(e, "android/media/MediaScannerConnection");
+    jmethodID m =
+        k ? (*e)->GetStaticMethodID(
+                e, k, "scanFile",
+                "(Landroid/content/Context;[Ljava/lang/String;[Ljava/lang/String;Landroid/media/"
+                "MediaScannerConnection$OnScanCompletedListener;)V")
+          : NULL;
+    jobject paths = m ? one_text(e, str_c(ud)) : NULL;
+    if (java_threw(e) || !paths)
+        return;
+    (*e)->CallStaticVoidMethod(e, k, m, activity, paths, NULL, NULL);
+    java_threw(e);
+}
+
+/**
+ * Make a finished file of ours one that other programs see.
+ * @param path (const char*)
+ * @return (void)
+ */
+void java_scan_file(const char* path) { java_ui(do_scan_file, (void*)path); }
+
+/**
  * Take calls for an activity from now on; an earlier one ends.
  * @param a (ANativeActivity*)
  * @param typed (SoftSink*)

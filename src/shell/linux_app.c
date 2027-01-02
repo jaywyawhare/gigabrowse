@@ -1104,6 +1104,16 @@ static void* await_child(void* arg) {
 bool plat_quarantine(const char* path, Str origin) { return false; }
 
 /**
+ * Tell the system that a download has its name, where it keeps a list of files.
+ * @param path (const char*)
+ * @return (void)
+ */
+void plat_downloaded(const char* path) {
+    if (running && g_screen && g_screen->landed)
+        g_screen->landed(path);
+}
+
+/**
  * Have the desktop open a file or an address.
  * @param what (const char*)
  * @return (void)

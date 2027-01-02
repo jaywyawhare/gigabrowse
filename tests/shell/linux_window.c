@@ -15,6 +15,7 @@ static struct {
     Buf primary, lent, ask_name;
     bool lent_uris, ask_ok;
     int ask_root, ask_n, ask_focus, ask_kind, ask_step, ask_was;
+    Buf landed;
 } seen;
 
 /**
@@ -167,7 +168,18 @@ static bool handed(PWin* p, Str text, bool uris) {
  */
 static const char* parent(PWin* p) { return ""; }
 
-static const Screen memory = {.name   = "memory",
+/**
+ * Note that a download has its name.
+ * @param path (const char*)
+ * @return (void)
+ */
+static void landed(const char* path) {
+    seen.landed.n = 0;
+    buf_puts(&seen.landed, str_c(path));
+}
+
+static const Screen memory = {.landed = landed,
+                              .name   = "memory",
                               .fd     = no_fd,
                               .pump   = pumped,
                               .due    = never,
@@ -639,12 +651,28 @@ static void saving(Win* w) {
 }
 
 /**
+ * Check that the screen hears of a download when its file has its name.
+ * @return (void)
+ */
+static void finished(void) {
+    ScratchPath dir;
+    char path[600];
+    CHECK(scratch_new(dir, "cblanded"));
+    snprintf(path, sizeof path, "%s/x.txt", dir);
+    app_download(0, S("data:text/plain,done"), S("x.txt"), path);
+    rounds(1500);
+    CHECK(str_eq(buf_str(&seen.landed), str_c(path)));
+    scratch_free(dir);
+}
+
+/**
  * Run the tests.
  * @return (int)
  */
 int main(void) {
     alarm(120);
     bool busy;
+    fake_with_net = true;
     CHECK(app_init(NULL, false, &busy));
     g_screen = &memory;
     running  = true;
@@ -665,6 +693,7 @@ int main(void) {
     readers(w);
     shortcuts();
     saving(w);
+    finished();
     running = false;
     for (size_t i = 0; i < app.wins.n; i++)
         drop(app.wins.p[i]);
@@ -673,5 +702,6 @@ int main(void) {
     buf_free(&seen.primary);
     buf_free(&seen.lent);
     buf_free(&seen.ask_name);
+    buf_free(&seen.landed);
     TEST_DONE();
 }

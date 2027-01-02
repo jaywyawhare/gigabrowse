@@ -39,6 +39,7 @@ bool java_pick_ready(void);
 int java_pick_take(void (*each)(void*, Str), void* ud);
 bool java_pick_save(Buf* path);
 void java_open_file(const char* path);
+void java_scan_file(const char* path);
 void java_keyboard(bool on, SoftKind kind, int round);
 void java_full_screen(bool on);
 void java_bars(bool dark);

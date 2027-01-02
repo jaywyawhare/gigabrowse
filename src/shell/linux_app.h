@@ -66,6 +66,7 @@ typedef struct Screen {
     void (*visit)(const char* url);
     bool (*visitor)(const char* url, Buf* name);
     void (*downloads)(void);
+    void (*landed)(const char* path);
     bool (*lend)(PWin* p, Str text, bool uris);
     bool (*hold)(PWin* p, bool on);
     u32 (*pads)(struct PadState* out);

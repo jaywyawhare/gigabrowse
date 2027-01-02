@@ -4327,6 +4327,13 @@ bool plat_quarantine(const char* path, Str origin) {
 }
 
 /**
+ * Do nothing: a file with its name is seen by all at once here.
+ * @param path (const char*)
+ * @return (void)
+ */
+void plat_downloaded(const char* path) {}
+
+/**
  * Open a file with its default application.
  * @param path (const char*)
  * @return (void)

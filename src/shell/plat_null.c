@@ -705,6 +705,13 @@ void plat_open_url(const char* url) { printf("outside: %s\n", url); }
 bool plat_quarantine(const char* path, Str origin) { return false; }
 
 /**
+ * Do nothing: a file with its name is seen by all at once here.
+ * @param path (const char*)
+ * @return (void)
+ */
+void plat_downloaded(const char* path) {}
+
+/**
  * Do nothing: there are no system settings.
  * @return (void)
  */

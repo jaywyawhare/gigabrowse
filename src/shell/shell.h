@@ -2380,6 +2380,7 @@ bool plat_program_for(const char* url, Buf* name);
 void plat_open_url(const char* url);
 void h_outside(void* ud, Str by, Str url);
 bool plat_quarantine(const char* path, Str origin);
+void plat_downloaded(const char* path);
 void plat_privacy_settings(void);
 void plat_apply_theme(int pref);
 void plat_beep(void);

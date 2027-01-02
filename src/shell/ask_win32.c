@@ -848,6 +848,13 @@ void plat_reveal(const char* path) {
 bool plat_quarantine(const char* path, Str origin) { return false; }
 
 /**
+ * Do nothing: a file with its name is seen by all at once here.
+ * @param path (const char*)
+ * @return (void)
+ */
+void plat_downloaded(const char* path) {}
+
+/**
  * Open a file or an address of the system with the program that is set for it.
  * @param s (const WCHAR*)
  * @return (void)

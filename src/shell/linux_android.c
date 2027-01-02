@@ -1486,4 +1486,5 @@ const Screen screen_android = {.name      = "android",
                                .share     = java_share,
                                .visit     = java_view,
                                .visitor   = java_viewer,
-                               .downloads = java_downloads};
+                               .downloads = java_downloads,
+                               .landed    = java_scan_file};

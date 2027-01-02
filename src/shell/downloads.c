@@ -241,8 +241,10 @@ static void put_in_place(Download* d) {
         d->path = path;
     }
     d->state = DL_DONE;
-    if (d->chosen ? os_rename(d->part, d->path) : os_rename_new(d->part, d->path))
+    if (d->chosen ? os_rename(d->part, d->path) : os_rename_new(d->part, d->path)) {
+        plat_downloaded(d->path);
         return;
+    }
     d->state = DL_FAILED;
     free(d->err);
     d->err = str_dupz(str_c(strerror(errno)));
