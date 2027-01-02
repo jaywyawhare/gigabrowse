@@ -13,7 +13,7 @@ typedef struct Seen {
 typedef struct Session {
     Net* n;
     WsConn* w;
-    bool opened, ready, closed, failed, clean, drained, got_close, holds;
+    bool opened, ready, closed, failed, clean, drained, got_close, holds, counted;
     int code;
     u64 room, close_code, written, written_of[8], token_id[8];
     char reason[64];
@@ -128,6 +128,9 @@ static void on_message(void* ud, Str data, bool binary) {
         g->got_close  = true;
         g->close_code = m.id;
         snprintf(g->reason, sizeof g->reason, STR_FMT, STR_ARG(m.data));
+        break;
+    case WT_STATS:
+        g->counted = true;
         break;
     case WT_DRAIN:
         g->drained = true;
@@ -398,7 +401,7 @@ static void test_reset_stop(Net* n, WtSrv* v) {
 
 /**
  * Of two streams of one send group the one with the higher order goes first, although it was filled
- * later.
+ * later; the server reads nothing until both are filled.
  * @param n (Net*)
  * @param v (WtSrv*)
  * @return (void)
@@ -413,8 +416,13 @@ static void test_order(Net* n, WtSrv* v) {
     for (int i = 0; i < SIZE; i++)
         buf_putc(&piece, 'x');
     say(g, WT_ORDER, b, 7, str_n((const char*)&group, sizeof group));
+    atomic_store(&v->held, 1);
+    UNTIL(g, atomic_load(&v->parked));
     say(g, WT_DATA, a, 0, buf_str(&piece));
     say(g, WT_DATA, b, 0, buf_str(&piece));
+    say(g, WT_STATS, 0, 0, S(""));
+    UNTIL(g, g->counted);
+    atomic_store(&v->held, 0);
     UNTIL(g, g->written_of[b / 4] == SIZE);
     CHECK(g->written_of[a / 4] < SIZE / 2);
     UNTIL(g, g->written_of[a / 4] == SIZE);

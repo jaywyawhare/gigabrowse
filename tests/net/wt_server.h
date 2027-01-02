@@ -58,7 +58,7 @@ struct WtSrv {
     SSL_CTX* ctx;
     WtsPeer* peers[WTS_PEERS];
     bool no_sessions;
-    atomic_int stop, conns, sessions, close_code, closed, bidi_most;
+    atomic_int stop, conns, sessions, close_code, closed, bidi_most, held, parked;
     char heads[4096], reason[1100];
     pthread_t t;
 };
@@ -812,6 +812,11 @@ static void wts_turn(WtsPeer* p) {
 static void* wts_main(void* arg) {
     WtSrv* v = arg;
     while (!atomic_load(&v->stop)) {
+        atomic_store(&v->parked, atomic_load(&v->held));
+        if (atomic_load(&v->parked)) {
+            poll(NULL, 0, 1);
+            continue;
+        }
         struct pollfd pf = {v->fd, POLLIN, 0};
         poll(&pf, 1, 2);
         for (int k = 0; k < 256; k++) {
