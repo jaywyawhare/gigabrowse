@@ -439,6 +439,45 @@ static void closing(void) {
 }
 
 /**
+ * Undo goes back one step after the other, also across windows.
+ * @return (void)
+ */
+static void one_after_another(void) {
+    Win* w = window("abcd");
+    click_on(w, 'c', CMD_KEY);
+    click_on(w, 'd', NO_KEY);
+    click_on(w, 'c', CMD_KEY);
+    win_command(w, CMD_CLOSE_TAB);
+    app_pump(1);
+    IS(w, "a b");
+    click_on(w, 'a', CMD_KEY);
+    win_command(w, CMD_PIN);
+    IS(w, "a* b*");
+    undo(w);
+    IS(w, "a b");
+    CHECK(w->toast.undo == UNDO_PICK && strstr(w->toast.text, "Closed 2 tabs"));
+    CHECK(win_edit(w, "undo"));
+    app_pump(1);
+    IS(w, "a b c d");
+    CHECK(!w->pick.step && !w->toast.undo);
+    click_on(w, 'a', NO_KEY);
+    click_on(w, 'b', CMD_KEY);
+    win_command(w, CMD_PIN);
+    click_on(w, 'c', NO_KEY);
+    click_on(w, 'd', CMD_KEY);
+    size_t windows = app.wins.n;
+    win_command(w, CMD_MOVE_TAB_WINDOW);
+    app_pump(1);
+    CHECK(app.wins.n == windows + 1);
+    Win* other = vec_last(&app.wins);
+    undo(other);
+    CHECK(app.wins.n == windows);
+    undo(w);
+    IS(w, "a b c d");
+    done(w);
+}
+
+/**
  * Pin, unpin, folders and spaces.
  * @return (void)
  */
@@ -1279,6 +1318,7 @@ int main(void) {
     by_keyboard();
     with_folders();
     closing();
+    one_after_another();
     placing();
     windows();
     copying();

@@ -20,6 +20,8 @@ typedef struct PickStep {
     bool host_stays;
     bool window_gone;
     Rect frame;
+    char* said;
+    struct PickStep* before;
 } PickStep;
 
 bool pick_live(const Win* w);

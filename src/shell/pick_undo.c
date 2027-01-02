@@ -6,6 +6,8 @@
 #include <stdarg.h>
 #include <stdio.h>
 
+#define STEP_MAX 20
+
 /**
  * Take down how a window is before something is done to its tabs.
  * @param w (Win*)
@@ -38,6 +40,8 @@ void step_keep(PickStep* s, const Tab* t, bool shut) {
 void step_free(PickStep* s) {
     if (!s)
         return;
+    step_free(s->before);
+    free(s->said);
     order_free(&s->was);
     vec_free(&s->came);
     for (size_t i = 0; i < s->gone.n; i++)
@@ -61,6 +65,31 @@ static void hand_back(Win* w) {
 }
 
 /**
+ * Take the steps that a new one comes after, if their message is still there.
+ * @param o (Win*) where the new one was done
+ * @param w (const Win*) where its message appears
+ * @return (PickStep*) or NULL
+ */
+static PickStep* earlier(Win* o, const Win* w) {
+    PickStep* list = o->toast.undo == UNDO_PICK ? o->pick.step : NULL;
+    if (!list)
+        return NULL;
+    o->pick.step = NULL;
+    int left     = STEP_MAX - 1;
+    for (PickStep* s = list; s; s = s->before) {
+        if (o != w && !s->home && !s->window_gone)
+            s->home = o;
+        if (s->home == w)
+            s->home = NULL;
+        if (!--left) {
+            step_free(s->before);
+            s->before = NULL;
+        }
+    }
+    return list;
+}
+
+/**
  * Say what was done and offer to take it back.
  * @param w (Win*) where the message appears
  * @param s (PickStep*) the window keeps it; or NULL: it cannot be taken back
@@ -73,6 +102,8 @@ void step_done(Win* w, PickStep* s, const char* fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(text, sizeof text, fmt, ap);
     va_end(ap);
+    if (s)
+        s->before = earlier(s->home ? s->home : w, w);
     pick_forget(w);
     if (s && s->home) {
         pick_forget(s->home);
@@ -93,6 +124,8 @@ void step_done(Win* w, PickStep* s, const char* fmt, ...) {
     w->pick.step  = s;
     Str whole     = str_cut(str_c(text), sizeof text - 4);
     text[whole.n] = 0;
+    if (s)
+        s->said = str_dupz(str_c(text));
     win_toast(w, text, s ? UNDO_PICK : 0);
 }
 
@@ -118,11 +151,12 @@ void pick_forget(Win* w) {
 void pick_returned(int tab) {
     for (size_t i = 0; tab && i < app.wins.n; i++) {
         PickStep* s = app.wins.p[i]->pick.step;
-        for (size_t k = s ? s->gone.n : 0; k-- > 0;)
-            if (s->gone.p[k].shut && s->gone.p[k].id == tab) {
-                sess_tab_free(&s->gone.p[k].rec);
-                vec_remove(&s->gone, k);
-            }
+        for (; s; s = s->before)
+            for (size_t k = s->gone.n; k-- > 0;)
+                if (s->gone.p[k].shut && s->gone.p[k].id == tab) {
+                    sess_tab_free(&s->gone.p[k].rec);
+                    vec_remove(&s->gone, k);
+                }
     }
 }
 
@@ -133,11 +167,11 @@ void pick_returned(int tab) {
  */
 void pick_homeless(const Win* w) {
     for (size_t i = 0; i < app.wins.n; i++) {
-        PickStep* s = app.wins.p[i]->pick.step;
-        if (s && s->home == w) {
-            s->home        = NULL;
-            s->window_gone = true;
-        }
+        for (PickStep* s = app.wins.p[i]->pick.step; s; s = s->before)
+            if (s->home == w) {
+                s->home        = NULL;
+                s->window_gone = true;
+            }
     }
 }
 
@@ -473,6 +507,26 @@ static void stand_again(Win* w, PickStep* s) {
 }
 
 /**
+ * Offer to take back the step before the one that has just been taken back.
+ * @param w (Win*) where that one was done
+ * @param s (PickStep*) the one before
+ * @param reopened (bool) w is new, in the place of one that had closed
+ * @return (void)
+ */
+static void offer_before(Win* w, PickStep* s, bool reopened) {
+    if (w->closing) {
+        step_free(s);
+        return;
+    }
+    if (reopened)
+        s->window_gone = false;
+    if (s->home == w)
+        s->home = NULL;
+    w->pick.step = s;
+    win_toast(w, s->said, UNDO_PICK);
+}
+
+/**
  * Take back what was last done to the chosen tabs.
  * @param w (Win*) with the message about it
  * @return (void)
@@ -494,8 +548,12 @@ void pick_undo(Win* w) {
         if (w->peek)
             peek_close(w);
     }
+    PickStep* before = s->before;
+    bool reopened    = false;
+    s->before        = NULL;
     if (!w->closing && s->was.items.n) {
-        if (s->window_gone)
+        reopened = s->window_gone;
+        if (reopened)
             w = win_new(&s->frame, false);
         stand_again(w, s);
         if (w->tabs.n)
@@ -508,4 +566,6 @@ void pick_undo(Win* w) {
     if (!w->closing)
         access_say(w, tr("Undone"));
     step_free(s);
+    if (before)
+        offer_before(w, before, reopened);
 }
