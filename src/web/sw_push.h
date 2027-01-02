@@ -18,7 +18,7 @@ struct SwSub {
 };
 
 typedef struct SwPushLine {
-    Str event, id, topic, message, encoding;
+    Str event, id, topic, message, encoding, attachment;
     f64 time;
 } SwPushLine;
 

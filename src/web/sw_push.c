@@ -1,5 +1,6 @@
 #include "cachedisk.h"
 #include "sw_push.h"
+#include "json.h"
 #include "os.h"
 #include <math.h>
 #include <openssl/rand.h>
@@ -34,7 +35,16 @@ struct SwStream {
     char ids[IDS][ID_MAX];
     int at;
     VEC(Asker) askers;
+    VEC(struct Attached*) attached;
 };
+
+typedef struct Attached {
+    SwHost* h;
+    NetRequest* r;
+    Buf body;
+    char topic[PUSH_TOPIC + 1];
+    bool ok;
+} Attached;
 
 /**
  * Return the stream of a host, made on demand.
@@ -281,18 +291,28 @@ bool sw_sub_take(SwReg* r, Str s) {
 }
 
 /**
- * Give a message to the service worker that it is for.
- * @param h (SwHost*)
- * @param l (const SwPushLine*)
- * @return (void)
+ * Return the registration that a topic is for, or NULL.
+ * @param h (const SwHost*)
+ * @param topic (Str)
+ * @return (SwReg*)
  */
-static void deliver(SwHost* h, const SwPushLine* l) {
+static SwReg* subscribed(const SwHost* h, Str topic) {
     SwReg* r = NULL;
     for (size_t i = 0; i < h->regs.n; i++)
-        if (h->regs.p[i]->sub && str_eq(str_c(h->regs.p[i]->sub->topic), l->topic))
+        if (h->regs.p[i]->sub && str_eq(str_c(h->regs.p[i]->sub->topic), topic))
             r = h->regs.p[i];
-    if (!r || !r->at[SW_ACTIVE])
-        return;
+    return r && r->at[SW_ACTIVE] ? r : NULL;
+}
+
+/**
+ * Give a message to its service worker.
+ * @param h (SwHost*)
+ * @param r (SwReg*)
+ * @param has (bool) it has a body
+ * @param wire (const Str*) that body as it was sent; NULL: it cannot be read
+ * @return (void)
+ */
+static void hand_on(SwHost* h, SwReg* r, bool has, const Str* wire) {
     if (allowed(r) != PERM_ALLOW) {
         sw_push_end(r);
         return;
@@ -300,12 +320,8 @@ static void deliver(SwHost* h, const SwPushLine* l) {
     int waiting = 0;
     for (size_t i = 0; i < h->pending.n; i++)
         waiting += h->pending.p[i].kind == SWE_PUSH && h->pending.p[i].v->reg == r;
-    Buf body = {0}, text = {0};
-    bool has = str_eq(l->encoding, S("base64"));
-    bool ok  = has ? web_base64_decode(l->message, &body) &&
-                        sw_push_open(&r->sub->keys, buf_str(&body), &text)
-                   : str_eq(l->message, S("triggered"));
-    buf_free(&body);
+    Buf text = {0};
+    bool ok  = wire && (!has || sw_push_open(&r->sub->keys, *wire, &text));
     if (!ok || waiting >= EVENTS_MAX) {
         LOGD("web", "push: a message for " STR_FMT " was dropped", STR_ARG(r->scope));
         buf_free(&text);
@@ -320,6 +336,114 @@ static void deliver(SwHost* h, const SwPushLine* l) {
     e->has     = has;
     e->data    = text;
     sw_send(r->at[SW_ACTIVE], e);
+}
+
+/**
+ * Drop the request for an attached message.
+ * @param a (Attached*) freed
+ * @return (void)
+ */
+static void attached_free(Attached* a) {
+    struct SwStream* s = a->h->push;
+    for (size_t i = 0; i < s->attached.n; i++)
+        if (s->attached.p[i] == a)
+            vec_remove(&s->attached, i--);
+    buf_free(&a->body);
+    free(a);
+}
+
+/**
+ * NetCallbacks.headers of an attached message.
+ * @param ud (void*) Attached
+ * @param r (const NetResponse*)
+ * @return (void)
+ */
+static void attached_head(void* ud, const NetResponse* r) {
+    ((Attached*)ud)->ok = r->status == 200;
+}
+
+/**
+ * NetCallbacks.data of an attached message.
+ * @param ud (void*) Attached
+ * @param c (Str)
+ * @return (void)
+ */
+static void attached_data(void* ud, Str c) {
+    Attached* a = ud;
+    if (a->body.n <= PART_MAX)
+        buf_puts(&a->body, c);
+}
+
+/**
+ * NetCallbacks.done of an attached message: it is whole.
+ * @param ud (void*) Attached
+ * @param err (const char*)
+ * @return (void)
+ */
+static void attached_done(void* ud, const char* err) {
+    Attached* a     = ud;
+    SwReg* r        = subscribed(a->h, str_c(a->topic));
+    const Str whole = buf_str(&a->body);
+    if (r)
+        hand_on(a->h, r, true, !err && a->ok && a->body.n <= PART_MAX ? &whole : NULL);
+    attached_free(a);
+}
+
+/**
+ * Fetch a message that the service keeps as a file, being too long for a line. Only a file of the
+ * service itself is asked for.
+ * @param h (SwHost*)
+ * @param l (const SwPushLine*)
+ * @return (void)
+ */
+static void fetch_attached(SwHost* h, const SwPushLine* l) {
+    struct SwStream* s = h->push;
+    Arena ar           = {0};
+    const Str url      = json_text(json_parse(&ar, l->attachment), "url");
+    Buf base           = {0};
+    buf_printf(&base, "%s/file/", browser_push_service(h->b));
+    if (str_starts(url, buf_str(&base)) && l->topic.n == PUSH_TOPIC && s->attached.n < EVENTS_MAX) {
+        Attached* a = xcalloc(1, sizeof *a);
+        a->h        = h;
+        memcpy(a->topic, l->topic.p, PUSH_TOPIC);
+        NetFetch f      = {.method   = S("GET"),
+                           .url      = url,
+                           .mode     = MODE_NO_CORS,
+                           .cred     = CRED_OMIT,
+                           .cache    = CACHE_NO_STORE,
+                           .redirect = REDIR_ERROR,
+                           .dest     = S("empty"),
+                           .priority = -1};
+        NetCallbacks cb = {a, attached_head, attached_data, attached_done, NULL};
+        vec_push(&s->attached, a);
+        a->r = net_fetch(h->net, &f, &cb);
+        if (!a->r)
+            attached_free(a);
+    }
+    buf_free(&base);
+    arena_free(&ar);
+}
+
+/**
+ * Give a message to the service worker that it is for.
+ * @param h (SwHost*)
+ * @param l (const SwPushLine*)
+ * @return (void)
+ */
+static void deliver(SwHost* h, const SwPushLine* l) {
+    SwReg* r = subscribed(h, l->topic);
+    if (!r)
+        return;
+    if (l->attachment.n) {
+        fetch_attached(h, l);
+        return;
+    }
+    Buf body       = {0};
+    const bool in  = str_eq(l->encoding, S("base64"));
+    const bool ok  = in ? web_base64_decode(l->message, &body) : str_eq(l->message, S("triggered"));
+    const Str wire = buf_str(&body);
+    hand_on(h, r, in, ok ? &wire : NULL);
+    buf_free(&body);
 }
 
 /**
@@ -597,6 +721,11 @@ void sw_push_free(SwHost* h) {
         return;
     if (s->r)
         net_cancel(s->r);
+    while (s->attached.n) {
+        net_cancel(vec_last(&s->attached)->r);
+        attached_free(vec_last(&s->attached));
+    }
+    vec_free(&s->attached);
     for (size_t i = 0; i < s->askers.n; i++)
         web_inbox_unref(s->askers.p[i].reply);
     vec_free(&s->askers);

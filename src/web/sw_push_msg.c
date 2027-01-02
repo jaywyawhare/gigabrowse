@@ -17,11 +17,11 @@ bool sw_keys_new(SwKeys* k) {
     BIGNUM* d   = NULL;
     size_t n    = 0;
     bool ok     = p && RAND_bytes(k->auth, PUSH_AUTH) == 1 &&
-              EVP_PKEY_get_bn_param(p, OSSL_PKEY_PARAM_PRIV_KEY, &d) &&
-              BN_bn2binpad(d, k->secret, PUSH_SECRET) == PUSH_SECRET &&
-              EVP_PKEY_get_octet_string_param(p, OSSL_PKEY_PARAM_ENCODED_PUBLIC_KEY, k->point,
-                                              PUSH_POINT, &n) &&
-              n == PUSH_POINT;
+                  EVP_PKEY_get_bn_param(p, OSSL_PKEY_PARAM_PRIV_KEY, &d) &&
+                  BN_bn2binpad(d, k->secret, PUSH_SECRET) == PUSH_SECRET &&
+                  EVP_PKEY_get_octet_string_param(p, OSSL_PKEY_PARAM_ENCODED_PUBLIC_KEY, k->point,
+                                                  PUSH_POINT, &n) &&
+                  n == PUSH_POINT;
     BN_clear_free(d);
     EVP_PKEY_free(p);
     return ok;
@@ -53,7 +53,7 @@ static bool agree(const SwKeys* k, Str point, u8* out) {
     EVP_PKEY_CTX* c = mine && its ? EVP_PKEY_CTX_new(mine, NULL) : NULL;
     size_t n        = HASH;
     bool ok         = c && EVP_PKEY_derive_init(c) == 1 && EVP_PKEY_derive_set_peer(c, its) == 1 &&
-              EVP_PKEY_derive(c, out, &n) == 1 && n == HASH;
+                      EVP_PKEY_derive(c, out, &n) == 1 && n == HASH;
     EVP_PKEY_CTX_free(c);
     EVP_PKEY_free(mine);
     EVP_PKEY_free(its);
@@ -201,6 +201,8 @@ static void member(SwPushLine* o, Str name, Str v) {
                  {"message", offsetof(SwPushLine, message)},
                  {"encoding", offsetof(SwPushLine, encoding)}};
 
+    if (v.n && v.p[0] == '{' && str_eq(name, S("attachment")))
+        o->attachment = v;
     if (v.n >= 2 && v.p[0] == '"') {
         for (size_t i = 0; i < ARRAY_LEN(texts); i++)
             if (str_eq(name, str_c(texts[i].name)))

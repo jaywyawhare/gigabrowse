@@ -27,7 +27,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Payment Request has no payment handler: `canMakePayment()` says no and `show()` rejects. There are no `PaymentResponse` or update events.
 - Background Sync is one-off, and forgotten when the browser ends. It runs only while a page of the site is open. A lost network is not noticed in advance: a sync that fails is tried again after 30 seconds and after 5 minutes. The DevTools offline switch holds syncs back.
 - Push messages are off: no server is set.
-- A document's synchronous XMLHttpRequest that a service worker has not answered in a minute fails. Push messages over 4 KB do not arrive.
+- A document's synchronous XMLHttpRequest that a service worker has not answered in a minute fails. A push message too long for a line of the push service is fetched from it as a file, up to 64 KB; tried with our own test service only.
 - WebTransport: one HTTP/3 connection for each session. Not there: `serverCertificateHashes` (it throws `NotSupportedError`), statistics, keying material, send groups and send order, application protocols, request and response headers, transferring streams. A create call waits for the server to allow a stream. Developer tools do not show sessions. Tested only against our own test server, not against other servers.
 - WebSockets and plain http stay on TCP. Behind a proxy there is no HTTP/3, no WebTransport and no calls. With a proxy script there are no calls, and HTTP/3 only to what it answers `DIRECT`. Digest, NTLM and Kerberos logins to proxies do not work.
 - Encrypted DNS has no exceptions: private company or VPN names and hotel sign-in pages fail while it is on.

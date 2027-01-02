@@ -39,7 +39,8 @@ static const char home[] =
     "key = await kdf(salt, ikm, B('Content-Encoding: aes128gcm\\0'), 16), iv = await kdf(salt, "
     "ikm, B('Content-Encoding: nonce\\0'), 12); const c = await crypto.subtle.encrypt({ name: "
     "'AES-GCM', iv }, await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt']), "
-    "cat(B(text), [2])); const body = cat(salt, [0, 0, 16, 0, 65], mine, c); if (bad) body[90] ^= "
+    "cat(B(text), [2])); const body = cat(salt, [0, 0, Math.max(16, (text.length >> 8) + 1), 0, "
+    "65], mine, c); if (bad) body[90] ^= "
     "1; return post(s, body) }\n"
     "const post = async (s, body) => (await fetch(s.endpoint, { method: 'POST', headers: { TTL: "
     "60, 'Content-Encoding': 'aes128gcm' }, body })).status;\n"
@@ -62,6 +63,8 @@ static struct {
 } svc = {.listening = -1, .mu = PTHREAD_MUTEX_INITIALIZER};
 
 static char kept[1 << 16];
+static char filed[8192];
+static size_t filed_n;
 
 /**
  * Read a request with its body.
@@ -92,6 +95,20 @@ static Str request(int fd, Buf* b) {
  */
 static void publish(Str topic, Str body) {
     Buf line = {0}, text = {0};
+    if (body.n > 4096 && body.n <= sizeof filed) {
+        memcpy(filed, body.p, body.n);
+        filed_n = body.n;
+        buf_printf(&line,
+                   "{\"id\":\"m%d\",\"time\":%d,\"event\":\"message\",\"topic\":\"" STR_FMT
+                   "\",\"message\":\"You received a file\",\"attachment\":{\"name\":\"a.bin\","
+                   "\"url\":\"http://127.0.0.1:%d/file/a.bin\"}}\n",
+                   ++svc.ids, 1700000000 + svc.ids, STR_ARG(topic), svc.port);
+        snprintf(kept + strlen(kept), sizeof kept - strlen(kept), STR_FMT, STR_ARG(buf_str(&line)));
+        if (svc.listening >= 0)
+            os_send(svc.listening, line.p, line.n);
+        buf_free(&line);
+        return;
+    }
     base64url_put(body, &text);
     for (size_t i = 0; i < text.n; i++)
         text.p[i] = (char)(text.p[i] == '-' ? '+' : text.p[i] == '_' ? '/' : text.p[i]);
@@ -125,7 +142,15 @@ static void* svc_conn(void* arg) {
                              "Content-Length: 0\r\nConnection: close\r\n\r\n";
     pthread_mutex_lock(&svc.mu);
     bool get = b.n > 5 && !strncmp(b.p, "GET /", 5);
-    if (get && !svc.deaf) {
+    if (b.n > 10 && !strncmp(b.p, "GET /file/", 10)) {
+        char head[200];
+        const int n = snprintf(
+            head, sizeof head,
+            "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", filed_n);
+        os_send(fd, head, (size_t)n);
+        os_send(fd, filed, filed_n);
+        os_sock_close(fd);
+    } else if (get && !svc.deaf) {
         snprintf(svc.head, sizeof svc.head, "%s", b.p);
         sscanf(b.p, "GET /%399[^/]/json?%399[^ ]", svc.topics, svc.query);
         static const char head[] = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\n"
@@ -350,7 +375,7 @@ static void example(void) {
                     "XPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN");
     Buf secret = un64("q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94");
     Buf point  = un64("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6S"
-                       "RpkNtoIAiw4");
+                      "RpkNtoIAiw4");
     Buf auth = un64("BTBZMqHH6r4Tts7J_aSIgg"), out = {0};
     SwKeys k = {0};
     CHECK(secret.n == PUSH_SECRET && point.n == PUSH_POINT && auth.n == PUSH_AUTH);
@@ -462,6 +487,12 @@ static void subscribing(const char* dir) {
     GIVES(p, "const h = heard(); await send(s, 'damaged', true); await send(s, ''); return h",
           ",0,0,0,");
     CHECK(notices == 3);
+    GIVES(p,
+          "const h = heard(); await send(s, 'x'.repeat(5000)); const got = await h; return "
+          "got.split(',')[0].length + ' ' + got.split(',')[0].slice(-3)",
+          "5000 xxx");
+    notices--;
+    svc.posts--;
     GIVES(p,
           "const h = heard(); (await reg()).active.postMessage(1); return (await h).replace("
           "s.endpoint, 'E')",
