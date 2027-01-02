@@ -23,6 +23,17 @@ Six of the fifteen ciphers are old, because the browser we name offers them. Fou
 
 The larger lists are fetched only after you turn on "Fetch filter lists and keep them up to date" in the settings, or press the button there. Only the lists that are on are asked for, each from its own address (easylist.to, ublockorigin.github.io, filters.adtidy.org, easylist-downloads.adblockplus.org), at most once a day by itself; "Update Now" asks at once. A request has no cookies, no referrer and a user agent that says only `Mozilla/5.0`, and asks for the list only if it has changed (`If-None-Match`, `If-Modified-Since`). If you turned on Global Privacy Control, it is sent too. A download that fails, is over 32 MB, does not read like a filter list, or is less than a third or more than four times (and 1 MB) the size of a recent one is dropped, and the old list stays.
 
+## Translating pages
+
+Nothing is sent anywhere until you choose "Translate Page". Then the text goes to one service, and the browser says which one first. You are asked once for each service, and every time in a private window. Settings takes the agreement back.
+
+- The service is **MyMemory** (`api.mymemory.translated.net`, a company in Italy) unless you name a LibreTranslate compatible server of your own in Settings. We run no server.
+- MyMemory says in its [terms](https://mymemory.translated.net/terms-and-conditions) that it stores every piece of text for a long time, counts it as public unless marked private (the request we use marks nothing), may license it to partners, and may record IP addresses and times. Do not translate anything confidential.
+- Sent: the visible text on the screen, in pieces of at most 500 bytes, and text you scroll to or that appears there, until you choose "Show Original" or leave the page. Also the page's language and yours. The page's address and title are not sent.
+- Not sent: what is in form fields, including passwords and rich text editors (`contenteditable`, `role=textbox`), lists of choices, code, text that is not displayed (`display: none`, `visibility: hidden`; text made see-through or clipped away still counts as displayed), text marked `translate="no"`, single addresses, and anything in frames, also of the same site.
+- The browser cannot know that text a page shows is secret or yours. A mail, a bank statement, or a field that a page draws itself is text like any other.
+- A request has no cookies and no referrer, is not cached, follows no redirect, and goes through the proxy of the tab. A server of your own needs https, except on this computer.
+
 ## Short links
 
 Only the server of a short link (`t.co`, `bit.ly` and the others in `url_is_short`, `src/net/signals.c`) knows where it leads, so it is still visited. While trackers are blocked, a tab that opens one sends it no cookies and no referrer, and keeps no cookie it answers with. It still sees your IP address and which link. Short links loaded as parts of a page, and shorteners that are not in the list, are asked as any site.
