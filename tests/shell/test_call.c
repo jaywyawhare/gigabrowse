@@ -276,14 +276,17 @@ static void call(void) {
            "tone: %d frames, %.0f Hz, %.2f loud; rtt %.1f ms\n",
            film.pictures, film.w, film.h, out.w, out.h, out.bits / 1000, s.rate / 1000, out.keys,
            got.lost, tone.frames, hz, (f64)tone.loud, s.rtt);
-    CHECK(film.pictures > 180 && near(film.left, 0xffe8e8e8) && near(film.middle, 0xffc45bb8));
-    CHECK(film.w == 1280 && film.h == 720);
+    const bool seen = media_encodes(CODEC_H264) && media_can(CODEC_H264);
+    if (seen) {
+        CHECK(film.pictures > 180 && near(film.left, 0xffe8e8e8) && near(film.middle, 0xffc45bb8));
+        CHECK(film.w == 1280 && film.h == 720);
+    }
     CHECK(got.lost == 0 && got.frames_got == (u32)film.pictures);
     CHECK(fabs(hz - 440) < 12 && tone.loud > .2f && tone.loud < .5f);
     CHECK(tone.frames - before.frames > LIVE_RATE * 4.8 &&
           tone.frames - before.frames < LIVE_RATE * 5.3);
     CHECK(back.frames > LIVE_RATE * 6);
-    CHECK(e[1].arriving == 2 && e[0].arriving == 1);
+    CHECK(e[1].arriving == 1 + seen && e[0].arriving == 1);
     rtc_free(e[1].k);
     rtc_free(e[0].k);
     services.stop(a);

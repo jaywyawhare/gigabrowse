@@ -290,6 +290,12 @@ static void proxied(void) {
 }
 
 /**
+ * Tell whether the pictures of a call can be coded and decoded here: Linux needs x264 and VA-API.
+ * @return (bool)
+ */
+static bool pictures(void) { return media_encodes(CODEC_H264) && media_can(CODEC_H264); }
+
+/**
  * Check a call between two pages with pictures and sound, renegotiation and its end.
  * @return (void)
  */
@@ -310,45 +316,52 @@ static void call(void) {
                     "await new Promise(r => setTimeout(r, 30)); await swap(a, b); return "
                     "log.join()"),
               S("needed,audio1true0,video1true1"));
-    CHECK_STR(later(p,
-                    "await until(() => v.videoWidth == 640 && v.readyState == 4 && !v.paused && "
-                    "b.getReceivers().every(r => !r.track.muted)); const t = "
-                    "b.getReceivers().map(r => r.track.muted); return "
-                    "[v.videoWidth, v.videoHeight, t, s.id == v.srcObject.id, "
-                    "a.getTransceivers().map(t => t.currentDirection), b.getTransceivers().map(t "
-                    "=> t.currentDirection)].join()"),
-              S("640,360,false,false,true,sendonly,sendonly,recvonly,recvonly"));
-    CHECK_STR(later(p, "const c = document.createElement('canvas'); c.width = 640; c.height = 360; "
-                       "const x = c.getContext('2d'); const near = (i, r, g, b) => { "
-                       "x.drawImage(v, 0, 0); const d = x.getImageData(i, 20, 1, 1).data; return "
-                       "Math.abs(d[0] - r) + Math.abs(d[1] - g) + Math.abs(d[2] - b) < 60 }; await "
-                       "until(() => near(40, 232, 232, 232) && near(440, 207, 74, 74)); return 1"),
-              S("1"));
-    CHECK_STR(later(p,
-                    "let s, v, a; await until(async () => { s = [...(await "
-                    "b.getStats()).values()].filter(x => x.type == 'inbound-rtp'); v = s.find(x => "
-                    "x.kind == 'video'); a = s.find(x => x.kind == 'audio'); return v && a && "
-                    "v.framesDecoded > 20 && a.packetsReceived > 40 && "
-                    "b.getReceivers()[0].getSynchronizationSources()[0]?.audioLevel > .1 }); "
-                    "return [s.length, v.packetsLost].join()"),
-              S("2,0"));
+    if (pictures())
+        CHECK_STR(
+            later(p, "await until(() => v.videoWidth == 640 && v.readyState == 4 && !v.paused && "
+                     "b.getReceivers().every(r => !r.track.muted)); const t = "
+                     "b.getReceivers().map(r => r.track.muted); return "
+                     "[v.videoWidth, v.videoHeight, t, s.id == v.srcObject.id, "
+                     "a.getTransceivers().map(t => t.currentDirection), b.getTransceivers().map(t "
+                     "=> t.currentDirection)].join()"),
+            S("640,360,false,false,true,sendonly,sendonly,recvonly,recvonly"));
+    if (pictures())
+        CHECK_STR(
+            later(p, "const c = document.createElement('canvas'); c.width = 640; c.height = 360; "
+                     "const x = c.getContext('2d'); const near = (i, r, g, b) => { "
+                     "x.drawImage(v, 0, 0); const d = x.getImageData(i, 20, 1, 1).data; return "
+                     "Math.abs(d[0] - r) + Math.abs(d[1] - g) + Math.abs(d[2] - b) < 60 }; await "
+                     "until(() => near(40, 232, 232, 232) && near(440, 207, 74, 74)); return 1"),
+            S("1"));
+    if (pictures())
+        CHECK_STR(
+            later(p,
+                  "let s, v, a; await until(async () => { s = [...(await "
+                  "b.getStats()).values()].filter(x => x.type == 'inbound-rtp'); v = s.find(x => "
+                  "x.kind == 'video'); a = s.find(x => x.kind == 'audio'); return v && a && "
+                  "v.framesDecoded > 20 && a.packetsReceived > 40 && "
+                  "b.getReceivers()[0].getSynchronizationSources()[0]?.audioLevel > .1 }); "
+                  "return [s.length, v.packetsLost].join()"),
+            S("2,0"));
     CHECK(H.asks == 0 && H.recording);
     CHECK_STR(later(p, "log.length = 0; a.ontrack = e => log.push('a' + e.track.kind); const t = "
                        "b.getTransceivers(); t[0].direction = 'sendrecv'; await "
                        "t[0].sender.replaceTrack(s.getAudioTracks()[0].clone()); await swap(b, a); "
                        "return log.join() + b.getTransceivers()[0].currentDirection"),
               S("aaudiosendrecv"));
-    CHECK_STR(later(p, "const tr = b.getReceivers()[1].track; const m = when(tr, 'mute'); "
-                       "a.removeTrack(a.getSenders()[1]); await swap(a, b); await m; return "
-                       "tr.muted + a.getTransceivers()[1].currentDirection + "
-                       "v.srcObject.getTracks().length"),
-              S("trueinactive1"));
-    CHECK_STR(later(p,
-                    "log.length = 0; await a.getSenders()[1].replaceTrack(s.getVideoTracks()[0]); "
-                    "a.getTransceivers()[1].direction = 'sendonly'; await swap(a, b); await "
-                    "until(() => !b.getReceivers()[1].track.muted); "
-                    "return log.join().replace(/true|false/, '')"),
-              S("video11"));
+    if (pictures())
+        CHECK_STR(later(p, "const tr = b.getReceivers()[1].track; const m = when(tr, 'mute'); "
+                           "a.removeTrack(a.getSenders()[1]); await swap(a, b); await m; return "
+                           "tr.muted + a.getTransceivers()[1].currentDirection + "
+                           "v.srcObject.getTracks().length"),
+                  S("trueinactive1"));
+    if (pictures())
+        CHECK_STR(
+            later(p, "log.length = 0; await a.getSenders()[1].replaceTrack(s.getVideoTracks()[0]); "
+                     "a.getTransceivers()[1].direction = 'sendonly'; await swap(a, b); await "
+                     "until(() => !b.getReceivers()[1].track.muted); "
+                     "return log.join().replace(/true|false/, '')"),
+            S("video11"));
     CHECK_STR(later(p,
                     "const name = () => /ice-ufrag:(\\S+)/.exec(a.localDescription.sdp)[1]; const "
                     "was = name(); a.restartIce(); await swap(a, b); await until(() => "
@@ -371,6 +384,8 @@ static void call(void) {
  * @return (void)
  */
 static void used_again(void) {
+    if (!pictures())
+        return;
     state[PERM_CAMERA] = state[PERM_MICROPHONE] = PERM_ALLOW;
     Page* p                                     = go("localhost");
     ev(p, HELP
