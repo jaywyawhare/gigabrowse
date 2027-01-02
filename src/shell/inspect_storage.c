@@ -124,14 +124,14 @@ static void ask_dbs(Inspect* v, Keep* k, const char* frame) {
     enum { DBS_MAX = 100 };
 
     VEC(char*) names = {0};
-    const Json* r    = inspect_ask(v, "IndexedDB.requestDatabaseNames", "{'frameId':%z}", frame);
+    const Json* r    = inspect_want(v, "IndexedDB.requestDatabaseNames", "{'frameId':%z}", frame);
     const Json* l    = json_get(r, "databaseNames");
     for (const Json* e = l ? l->child : NULL; e && names.n < DBS_MAX; e = e->next)
         vec_push(&names, str_dupz(e->text));
     for (size_t i = 0; i < names.n; i++) {
         add_place(k, P_DB, str_c(names.p[i]), S(""), -1);
-        r = inspect_ask(v, "IndexedDB.requestDatabase", "{'frameId':%z,'databaseName':%z}", frame,
-                        names.p[i]);
+        r = inspect_want(v, "IndexedDB.requestDatabase", "{'frameId':%z,'databaseName':%z}", frame,
+                         names.p[i]);
         l = json_get(json_get(r, "databaseWithObjectStores"), "objectStores");
         for (const Json* e = l ? l->child : NULL; e; e = e->next)
             add_place(k, P_STORE, str_c(names.p[i]), json_text(e, "name"), json_num(e, "count", 0));
@@ -148,7 +148,7 @@ static void ask_dbs(Inspect* v, Keep* k, const char* frame) {
  */
 static void ask_places(Inspect* v, Keep* k) {
     VEC(KeptSite) found = {0};
-    const Json* r       = inspect_ask(v, "DOMStorage.getSites", "{}");
+    const Json* r       = inspect_want(v, "DOMStorage.getSites", "{}");
     const Json* l       = json_get(r, "sites");
     for (const Json* e = l ? l->child : NULL; e; e = e->next)
         vec_push(&found,
@@ -163,7 +163,7 @@ static void ask_places(Inspect* v, Keep* k) {
         add_place(k, P_LOCAL, S("Local storage"), S(""), -1);
         add_place(k, P_SESSION, S("Session storage"), S(""), -1);
         ask_dbs(v, k, frame);
-        r = inspect_ask(v, "CacheStorage.requestCacheNames", "{'frameId':%z}", frame);
+        r = inspect_want(v, "CacheStorage.requestCacheNames", "{'frameId':%z}", frame);
         l = json_get(r, "caches");
         for (const Json* e = l ? l->child : NULL; e; e = e->next)
             add_place(k, P_CACHE, json_text(e, "cacheName"), json_text(e, "cacheId"),
@@ -221,7 +221,7 @@ static void put_cookie(const Json* e, Buf* out) {
  * @return (void)
  */
 static void ask_cookies(Inspect* v, Keep* k, const KeptSite* s) {
-    const Json* r = inspect_ask(v, "Network.getCookies", "{'urls':[%z],'allPaths':true}", s->url);
+    const Json* r = inspect_want(v, "Network.getCookies", "{'urls':[%z],'allPaths':true}", s->url);
     const Json* l = json_get(r, "cookies");
     for (const Json* e = l ? l->child : NULL; e; e = e->next) {
         const f64 till = json_num(e, "expires", -1);
@@ -258,8 +258,8 @@ static void ask_cookies(Inspect* v, Keep* k, const KeptSite* s) {
  * @return (void)
  */
 static void ask_area(Inspect* v, Keep* k, const char* frame, bool local) {
-    const Json* r = inspect_ask(v, "DOMStorage.getDOMStorageItems",
-                                "{'frameId':%z,'isLocalStorage':%b}", frame, local);
+    const Json* r = inspect_want(v, "DOMStorage.getDOMStorageItems",
+                                 "{'frameId':%z,'isLocalStorage':%b}", frame, local);
     const Json* l = json_get(r, "entries");
     for (const Json* e = l ? l->child : NULL; e; e = e->next)
         if (e->child && e->child->next) {
@@ -277,10 +277,10 @@ static void ask_area(Inspect* v, Keep* k, const char* frame, bool local) {
  * @return (void)
  */
 static void ask_records(Inspect* v, Keep* k, const char* frame, const Place* p) {
-    const Json* r = inspect_ask(v, "IndexedDB.requestData",
-                                "{'frameId':%z,'databaseName':%z,'objectStoreName':%z,"
-                                "'indexName':'','skipCount':%f,'pageSize':%d}",
-                                frame, p->name, p->part, k->skip, ROWS);
+    const Json* r = inspect_want(v, "IndexedDB.requestData",
+                                 "{'frameId':%z,'databaseName':%z,'objectStoreName':%z,"
+                                 "'indexName':'','skipCount':%f,'pageSize':%d}",
+                                 frame, p->name, p->part, k->skip, ROWS);
     const Json* l = json_get(r, "objectStoreDataEntries");
     k->total      = json_num(r, "total", 0);
     for (const Json* e = l ? l->child : NULL; e; e = e->next) {
@@ -300,8 +300,8 @@ static void ask_records(Inspect* v, Keep* k, const char* frame, const Place* p) 
  */
 static void ask_cached(Inspect* v, Keep* k, const Place* p) {
     const Json* r =
-        inspect_ask(v, "CacheStorage.requestEntries", "{'cacheId':%z,'skipCount':%f,'pageSize':%d}",
-                    p->part, k->skip, ROWS);
+        inspect_want(v, "CacheStorage.requestEntries",
+                     "{'cacheId':%z,'skipCount':%f,'pageSize':%d}", p->part, k->skip, ROWS);
     const Json* l = json_get(r, "cacheDataEntries");
     k->total      = p->count;
     for (const Json* e = l ? l->child : NULL; e; e = e->next) {
@@ -329,7 +329,7 @@ static void ask_cached(Inspect* v, Keep* k, const Place* p) {
  * @return (void)
  */
 static void ask_workers(Inspect* v, Keep* k, const char* frame) {
-    const Json* r = inspect_ask(v, "ServiceWorker.getRegistrations", "{'frameId':%z}", frame);
+    const Json* r = inspect_want(v, "ServiceWorker.getRegistrations", "{'frameId':%z}", frame);
     const Json* l = json_get(r, "registrations");
     for (const Json* e = l ? l->child : NULL; e; e = e->next) {
         static const char* const states[] = {"installing", "waiting", "active"};
@@ -392,6 +392,16 @@ static void ask_items(Inspect* v, Keep* k) {
     }
     vec_free(&opened);
     k->chosen = chosen < (int)k->items.n ? chosen : -1;
+}
+
+/**
+ * InspectPanel.again: an answer has come late.
+ * @param v (Inspect*)
+ * @return (void)
+ */
+static void again(Inspect* v) {
+    own(v)->fresh  = false;
+    own(v)->looked = 0;
 }
 
 /**
@@ -1002,6 +1012,7 @@ const InspectPanel inspect_storage = {.name  = "Storage",
                                       .place = place,
                                       .shown = shown,
                                       .look  = look,
+                                      .again = again,
                                       .rows  = rows,
                                       .row   = row,
                                       .edit  = edit,

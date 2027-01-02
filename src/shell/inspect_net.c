@@ -908,7 +908,9 @@ static void look(Inspect* v) {
     if (!v->req || v->sub[INSPECT_NETWORK] != 1 || v->body || !(v->req->ended > 0) ||
         !strcmp(v->req->type, "websocket"))
         return;
-    const Json* r  = inspect_ask(v, "Network.getResponseBody", "{'requestId':%z}", v->req->id);
+    const Json* r = inspect_want(v, "Network.getResponseBody", "{'requestId':%z}", v->req->id);
+    if (!r && v->late)
+        return;
     const Str text = !r                              ? S("The response is not there any more")
                      : json_true(r, "base64Encoded") ? S("This response is not text")
                                                      : json_text(r, "body");

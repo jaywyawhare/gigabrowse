@@ -41,8 +41,11 @@ typedef struct Class {
     bool old;
 } Class;
 
+typedef enum { OWED_NONE, OWED_PROFILE, OWED_COUNT } Owed;
+
 typedef struct Speed {
     bool on, done;
+    u8 owed;
     bool heap;
     VEC(Span) spans;
     VEC(Fn) fns;
@@ -223,7 +226,10 @@ static void take_samples(Speed* s, const Json* samples, const Json* deltas) {
  * @return (void)
  */
 static void stop(Inspect* v, Speed* s) {
-    const Json* r = inspect_ask(v, "Profiler.stop", "{}");
+    const Json* r = inspect_want(v, "Profiler.stop", "{}");
+    s->owed       = !r && v->late ? OWED_PROFILE : OWED_NONE;
+    if (s->owed)
+        return;
     const Json *p = json_get(r, "profile"), *see = json_get(r, "vitals");
     s->on    = false;
     v->stale = true;
@@ -290,7 +296,8 @@ static int by_growth(const void* a, const void* b) {
  * @return (void)
  */
 static void count(Inspect* v, Speed* s) {
-    const Json* r = inspect_ask(v, "HeapProfiler.getClassCounts", "{}");
+    const Json* r = inspect_want(v, "HeapProfiler.getClassCounts", "{}");
+    s->owed       = !r && v->late ? OWED_COUNT : OWED_NONE;
     const Json* l = json_get(r, "classes");
     Map before    = {0};
     v->stale      = true;
@@ -906,11 +913,25 @@ static void end(Inspect* v) {
     v->own[INSPECT_SPEED] = NULL;
 }
 
+/**
+ * InspectPanel.look: take a recording or a count that the page was slow to give.
+ * @param v (Inspect*)
+ * @return (void)
+ */
+static void look(Inspect* v) {
+    Speed* s = own(v);
+    if (s->owed == OWED_PROFILE)
+        stop(v, s);
+    else if (s->owed == OWED_COUNT)
+        count(v, s);
+}
+
 const InspectPanel inspect_speed = {.name      = "Performance",
                                     .find      = "Filter",
                                     .tools     = tools,
                                     .act       = act,
                                     .place     = place,
+                                    .look      = look,
                                     .rows      = rows,
                                     .paint     = paint,
                                     .paint_row = paint_row,

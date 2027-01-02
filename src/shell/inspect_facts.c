@@ -16,7 +16,7 @@ enum { LISTENERS_MAX = 1000, BOX_ROWS = 10, IFACT_STOP = 300, IFACT_LISTENER = 3
  */
 static void keep(Inspect* v, const char* method, Buf* to, int node) {
     to->n = 0;
-    if (inspect_ask(v, method, "{'nodeId':%d}", node))
+    if (inspect_want(v, method, "{'nodeId':%d}", node))
         buf_puts(to, buf_str(&v->got));
 }
 
@@ -31,7 +31,7 @@ void ifacts_look(Inspect* v) {
     v->restyle = false;
     v->stale   = true;
     v->facts.n = v->colors.n = v->computed.n = 0;
-    if (view == IVIEW_ACCESS && v->stops && inspect_ask(v, "Accessibility.getTabOrder", "{}"))
+    if (view == IVIEW_ACCESS && v->stops && inspect_want(v, "Accessibility.getTabOrder", "{}"))
         buf_puts(&v->facts, buf_str(&v->got));
     if (!n)
         return;
@@ -44,12 +44,13 @@ void ifacts_look(Inspect* v) {
         keep(v, "CSS.getBackgroundColors", &v->colors, id);
     } else {
         const Json* r =
-            inspect_ask(v, "DOM.resolveNode", "{'nodeId':%d,'objectGroup':'facts'}", id);
+            inspect_want(v, "DOM.resolveNode", "{'nodeId':%d,'objectGroup':'facts'}", id);
         char* const of = inspect_copy(json_get(r, "object"), "objectId");
-        if (of && inspect_ask(v, "DOMDebugger.getEventListeners",
-                              "{'objectId':%z,'objectGroup':'facts'}", of))
+        if (of && inspect_want(v, "DOMDebugger.getEventListeners",
+                               "{'objectId':%z,'objectGroup':'facts'}", of))
             buf_puts(&v->facts, buf_str(&v->got));
-        inspect_ask(v, "Runtime.releaseObjectGroup", "{'objectGroup':'facts'}");
+        if (!v->late)
+            inspect_ask(v, "Runtime.releaseObjectGroup", "{'objectGroup':'facts'}");
         free(of);
     }
 }

@@ -18,7 +18,7 @@ typedef struct IValue {
     char *name, *text;
     char* object;
     u8 tone;
-    bool open, asked;
+    bool open, asked, waits;
     VEC(struct IValue*) kids;
 } IValue;
 
@@ -53,7 +53,7 @@ typedef struct IReq {
 
 typedef struct IScript {
     char *id, *url, *text;
-    bool sheet, inside;
+    bool sheet, inside, waits;
     char* map;
     u8 asked;
     IMap* maps;
@@ -170,6 +170,12 @@ typedef struct ITool {
     bool left;
 } ITool;
 
+typedef struct IWant {
+    int id;
+    char *key, *result;
+    bool came, used;
+} IWant;
+
 typedef struct Inspect {
     int tab;
     int host;
@@ -193,6 +199,7 @@ typedef struct Inspect {
     struct ITool tools[ITOOLS_MAX];
     int ntools;
     int serial, waits, late;
+    VEC(IWant) wanted;
     Buf got;
     bool failed;
     Arena reply;
@@ -253,6 +260,7 @@ struct InspectPanel {
     f32 heads;
     void (*shown)(Inspect* v);
     void (*look)(Inspect* v);
+    void (*again)(Inspect* v);
     void (*rows)(Inspect* v);
     void (*paint)(Win* w, Canvas* c, const Theme* t, Inspect* v);
     bool (*paint_row)(Canvas* c, const Theme* t, const Inspect* v, const IRow* r, Rect q);
@@ -284,11 +292,15 @@ Inspect* inspect_of(const Win* w);
 Win* inspect_page_win(const Inspect* v);
 void inspect_move_out(Win* w, Inspect* v, bool out);
 const Json* inspect_ask(Inspect* v, const char* method, const char* params, ...);
+const Json* inspect_want(Inspect* v, const char* method, const char* params, ...);
+void inspect_forget_wanted(Inspect* v);
+void inspect_wanted_used(Inspect* v);
 void inspect_choose(Inspect* v, INode* n);
 void inspect_open_node(Inspect* v, INode* n, bool open);
 void inspect_reveal(Inspect* v, int node);
 void inspect_look(Inspect* v);
 void inspect_open_value(Inspect* v, IValue* x);
+void inspect_read_value(Inspect* v, IValue* x);
 void inspect_run(Inspect* v, Str line);
 void inspect_late(Inspect* v, int id, const Json* result);
 bool inspect_may_paste(Inspect* v);

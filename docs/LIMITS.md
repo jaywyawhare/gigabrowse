@@ -53,6 +53,7 @@ What is missing or weak. Sandbox gaps: [SANDBOX.md](SANDBOX.md). Other systems: 
 - Passkeys stay on this computer; security keys work over USB only.
 - Sign-ins are imported on macOS only, and not from every browser; `localStorage` does not come along.
 - VoiceOver was tested by script, not by ear; no MathML, spelling marks or text in images.
+- DevTools: finding in the document, copying a node and the bodies saved into a HAR file still drop what a slow page answers late.
 - Quick windows have only been tried in hidden test runs.
 - The date field shows and edits dates in a fixed width, and "Choose File" stays English, so pages cannot measure your language.
 - Translations are machine made. The window is mirrored for right-to-left languages.

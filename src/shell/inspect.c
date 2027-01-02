@@ -79,24 +79,19 @@ int inspect_int(const Json* o, const char* key, int dflt) {
 }
 
 /**
- * Send a message and wait a moment for its result; v->late names a call that has none yet.
+ * Send a call and wait a moment for its result; v->late names a call that has none yet.
  * @param v (Inspect*)
  * @param method (const char*)
- * @param params (const char*) as dev_put has it
+ * @param params (Str) JSON
  * @return (const Json*) valid until the next message; NULL when it failed or is late
  */
-const Json* inspect_ask(Inspect* v, const char* method, const char* params, ...) {
+static const Json* ask(Inspect* v, const char* method, Str params) {
     v->late = 0;
     if (app.in_page && !dev_debug_stopped())
         return NULL;
     const int outer = v->waits, id = ++v->serial;
     Buf b = {0};
-    va_list ap;
-    dev_put(&b, "{'id':%d,'method':%z,'params':", id, method);
-    va_start(ap, params);
-    dev_vput(&b, params, ap);
-    va_end(ap);
-    buf_putc(&b, '}');
+    dev_put(&b, "{'id':%d,'method':%z,'params':%r}", id, method, params);
     v->waits  = id;
     v->failed = true;
     dev_message(v->client, buf_str(&b));
@@ -108,6 +103,139 @@ const Json* inspect_ask(Inspect* v, const char* method, const char* params, ...)
     arena_free(&v->reply);
     v->reply = (Arena){0};
     return failed ? NULL : json_parse_most(&v->reply, buf_str(&v->got), 2000000);
+}
+
+/**
+ * Send a message and wait a moment for its result; v->late names a call that has none yet.
+ * @param v (Inspect*)
+ * @param method (const char*)
+ * @param params (const char*) as dev_put has it
+ * @return (const Json*) as ask has it
+ */
+const Json* inspect_ask(Inspect* v, const char* method, const char* params, ...) {
+    Buf p = {0};
+    va_list ap;
+    va_start(ap, params);
+    dev_vput(&p, params, ap);
+    va_end(ap);
+    const Json* r = ask(v, method, buf_str(&p));
+    buf_free(&p);
+    return r;
+}
+
+/**
+ * Give the answer that came late to a question that is asked again.
+ * @param v (Inspect*)
+ * @param x (IWant*)
+ * @return (const Json*) NULL: it failed or is still awaited, and then v->late names it
+ */
+static const Json* kept(Inspect* v, IWant* x) {
+    v->late = x->came ? 0 : x->id;
+    if (!x->result)
+        return NULL;
+    v->got.n = 0;
+    buf_puts(&v->got, str_c(x->result));
+    arena_free(&v->reply);
+    v->reply = (Arena){0};
+    return json_parse_most(&v->reply, buf_str(&v->got), 2000000);
+}
+
+/**
+ * Ask for something to show: a late answer is kept, and the same question gets it.
+ * @param v (Inspect*)
+ * @param method (const char*)
+ * @param params (const char*) as dev_put has it
+ * @return (const Json*) as ask has it
+ */
+const Json* inspect_want(Inspect* v, const char* method, const char* params, ...) {
+    Buf p = {0}, key = {0};
+    va_list ap;
+    va_start(ap, params);
+    dev_vput(&p, params, ap);
+    va_end(ap);
+    buf_printf(&key, "%s " STR_FMT, method, STR_ARG(buf_str(&p)));
+    const Json* r = NULL;
+    size_t i      = 0;
+    while (i < v->wanted.n && !str_eq(str_c(v->wanted.p[i].key), buf_str(&key)))
+        i++;
+    if (i < v->wanted.n)
+        r = kept(v, &v->wanted.p[i]);
+    else {
+        r = ask(v, method, buf_str(&p));
+        if (v->late)
+            vec_push(&v->wanted, ((IWant){.id = v->late, .key = str_dupz(buf_str(&key))}));
+    }
+    buf_free(&p);
+    buf_free(&key);
+    return r;
+}
+
+/**
+ * Forget the questions that wait: their answers are of no use any more.
+ * @param v (Inspect*)
+ * @return (void)
+ */
+void inspect_forget_wanted(Inspect* v) {
+    while (v->wanted.n) {
+        const IWant x = vec_pop(&v->wanted);
+        free(x.key);
+        free(x.result);
+    }
+}
+
+/**
+ * Keep an answer that was wanted and has the pane ask for it again.
+ * @param v (Inspect*)
+ * @param id (int) of the call
+ * @param r (const Json*) its result, NULL when it failed
+ * @return (bool) false: nothing wanted it
+ */
+static bool wanted_came(Inspect* v, int id, const Json* r) {
+    size_t i = 0;
+    while (i < v->wanted.n && v->wanted.p[i].id != id)
+        i++;
+    if (i == v->wanted.n)
+        return false;
+    IWant* x      = &v->wanted.p[i];
+    const Str key = str_c(x->key);
+    x->came       = true;
+    x->result     = r ? str_dupz(r->raw) : NULL;
+    v->stale      = true;
+    v->restyle |= str_starts(key, S("CSS.")) || str_starts(key, S("DOM")) ||
+                  str_starts(key, S("Accessibility."));
+    v->rewatch |= str_starts(key, S("Runtime.evaluate")) ||
+                  str_starts(key, S("Debugger.evaluateOnCallFrame"));
+    v->wants |= str_starts(key, S("DOM.getDocument"));
+    if (v->pane >= 0 && inspect_panel(v->pane)->again)
+        inspect_panel(v->pane)->again(v);
+    return true;
+}
+
+/**
+ * Before a pane asks: note which late answers it can use now.
+ * @param v (Inspect*)
+ * @return (void)
+ */
+static void wanted_mark(Inspect* v) {
+    for (size_t i = 0; i < v->wanted.n; i++)
+        v->wanted.p[i].used = v->wanted.p[i].came;
+}
+
+/**
+ * After a pane has made its lines: drop the late answers it has had, once none is awaited.
+ * @param v (Inspect*)
+ * @return (void)
+ */
+void inspect_wanted_used(Inspect* v) {
+    for (size_t i = 0; i < v->wanted.n; i++)
+        if (!v->wanted.p[i].came)
+            return;
+    for (size_t i = v->wanted.n; i-- > 0;)
+        if (v->wanted.p[i].used) {
+            free(v->wanted.p[i].key);
+            free(v->wanted.p[i].result);
+            vec_remove(&v->wanted, i);
+        }
 }
 
 /**
@@ -132,15 +260,16 @@ static void on_message(void* ud, Str json) {
                 v->got.n  = 0;
                 buf_puts(&v->got, r->raw);
             }
-        } else if (id)
+        } else if (id && !wanted_came(v, id, r))
             inspect_late(v, id, r);
     } else if (str_eq(method, S("Page.frameNavigated")) &&
-               !json_get(json_get(p, "frame"), "parentId"))
+               !json_get(json_get(p, "frame"), "parentId")) {
+        inspect_forget_wanted(v);
         EACH_PANEL(x) {
             if (x->anew)
                 x->anew(v);
         }
-    else if (str_eq(method, S("Overlay.inspectNodeRequested")))
+    } else if (str_eq(method, S("Overlay.inspectNodeRequested")))
         v->picked = (int)json_num(p, "backendNodeId", 0);
     else
         EACH_PANEL(x)
@@ -160,6 +289,7 @@ static void on_message(void* ud, Str json) {
 void inspect_look(Inspect* v) {
     if (app.in_page && !v->frames.n)
         return;
+    wanted_mark(v);
     if (v->picked) {
         const int node = v->picked;
         v->picked      = 0;
@@ -243,6 +373,8 @@ static void close_tools(Inspect* v) {
         }
     vec_push(&closed, v);
     dev_client_free(v->client);
+    inspect_forget_wanted(v);
+    vec_free(&v->wanted);
     if (!open_ones.n)
         vec_free(&open_ones);
     if (t && t->win) {

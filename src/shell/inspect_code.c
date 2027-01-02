@@ -128,8 +128,9 @@ static void read_text(Inspect* v, IScript* s) {
     if (s->text)
         return;
     const Json* r = s->sheet
-                        ? inspect_ask(v, "CSS.getStyleSheetText", "{'styleSheetId':%z}", s->id + 3)
-                        : inspect_ask(v, "Debugger.getScriptSource", "{'scriptId':%z}", s->id);
+                        ? inspect_want(v, "CSS.getStyleSheetText", "{'styleSheetId':%z}", s->id + 3)
+                        : inspect_want(v, "Debugger.getScriptSource", "{'scriptId':%z}", s->id);
+    s->waits      = !r && v->late;
     if (!r)
         return;
     s->text = str_dupz(json_text(r, s->sheet ? "text" : "scriptSource"));
@@ -721,15 +722,19 @@ static void watch_look(Inspect* v) {
         IValue* x = v->watch.p[i];
         const Json* r =
             v->frames.n
-                ? inspect_ask(v, "Debugger.evaluateOnCallFrame",
-                              "{'callFrameId':%z,'expression':%z,'generatePreview':"
-                              "true}",
-                              v->frames.p[v->frame]->id, x->name)
-                : inspect_ask(v, "Runtime.evaluate",
-                              "{'expression':%z,'generatePreview':true,'silent':true}", x->name);
+                ? inspect_want(v, "Debugger.evaluateOnCallFrame",
+                               "{'callFrameId':%z,'expression':%z,'generatePreview':"
+                               "true}",
+                               v->frames.p[v->frame]->id, x->name)
+                : inspect_want(v, "Runtime.evaluate",
+                               "{'expression':%z,'generatePreview':true,'silent':true}", x->name);
         IValue* now = inspect_value(json_get(r, "result"), str_c(x->name), false);
         if (json_get(r, "exceptionDetails"))
             now->tone = INK_BAD;
+        if (!r && v->late) {
+            set_z(&now->text, S("\xe2\x80\xa6"));
+            now->tone = INK_DIM;
+        }
         inspect_value_free(x);
         v->watch.p[i] = now;
     }
@@ -1038,7 +1043,7 @@ static void look(Inspect* v) {
     if (v->rewatch)
         watch_look(v);
     IScript* s = v->script;
-    if (s && s->sheet && !s->text)
+    if (s && (s->sheet || s->waits) && !s->text)
         read_text(v, s);
     if (s && s->map && !s->asked)
         iload_map(v, s);

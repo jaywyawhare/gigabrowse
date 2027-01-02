@@ -289,6 +289,62 @@ static void slow_console(void) {
 }
 
 /**
+ * Draw frames until the right side of the tools has a line with a text, for some seconds.
+ * @param v (Inspect*)
+ * @param part (const char*)
+ * @return (bool)
+ */
+static bool comes(Inspect* v, const char* part) {
+    for (const f64 end = now_ms() + 15000; now_ms() < end;) {
+        bool found = false;
+        win_frame(app.wins.p[0], now_ms());
+        for (size_t i = 0; i < v->right.rows.n; i++) {
+            Buf b = {0};
+            for (int k = 0; k < v->right.rows.p[i].nruns; k++)
+                buf_puts(&b, v->right.rows.p[i].run[k].s);
+            found |= str_find(buf_str(&b), str_c(part)) >= 0;
+            buf_free(&b);
+        }
+        if (found)
+            return true;
+        rest(20);
+    }
+    return false;
+}
+
+/**
+ * Type an expression to watch.
+ * @param v (Inspect*)
+ * @param js (Str)
+ * @return (void)
+ */
+static void watch(Inspect* v, Str js) {
+    set_z(&v->editing, S("watch"));
+    inspect_panel(v->pane)->done(app.wins.p[0], v, js);
+}
+
+/**
+ * What a slow page answers after the tools have stopped waiting is shown all the same.
+ * @return (void)
+ */
+static void slow_watch(void) {
+    win_command(app.wins.p[0], CMD_INSPECT);
+    rest(400);
+    Inspect* v = inspect_of(app.wins.p[0]);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    inspect_pane(v, INSPECT_SOURCES);
+    win_frame(app.wins.p[0], now_ms());
+    watch(v, S("(() => { " BUSY "return 'slow' + 'one'; })()"));
+    watch(v, S("(() => { " BUSY "return {deep: 'in' + 'side'}; })()"));
+    CHECK(comes(v, ": \"slowone\""));
+    CHECK(comes(v, "deep: \"inside\""));
+    win_command(app.wins.p[0], CMD_INSPECT);
+    rest(50);
+}
+
+/**
  * While a tool says there is no network, a page in a renderer gets no sync.
  * @param one (Tool*) of the tab in front
  * @return (void)
@@ -374,6 +430,7 @@ int main(int argc, char** argv) {
     win_select(app.wins.p[0], tabs_find(app.wins.p[0], a));
     attaching(a);
     slow_console();
+    slow_watch();
     Tool one = {0}, two = {0};
     one.c = dev_client(hear, &one, DEV_TARGET, a->id, false);
     two.c = dev_client(hear, &two, DEV_TARGET, b->id, false);

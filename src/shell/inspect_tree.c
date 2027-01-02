@@ -312,7 +312,7 @@ void inspect_find(Inspect* v) {
  */
 void inspect_document(Inspect* v) {
     v->wants      = false;
-    const Json* r = inspect_ask(v, "DOM.getDocument", "{'depth':3}");
+    const Json* r = inspect_want(v, "DOM.getDocument", "{'depth':3}");
     if (!r) {
         v->wants = app.in_page > 0;
         return;

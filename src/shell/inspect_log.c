@@ -99,12 +99,24 @@ IValue* inspect_value(const Json* j, Str name, bool plain) {
 void inspect_open_value(Inspect* v, IValue* x) {
     v->stale = true;
     x->open  = !x->open;
-    if (x->asked || !x->object || !x->open)
+    if (x->open)
+        inspect_read_value(v, x);
+}
+
+/**
+ * Ask for what is inside a value that is open.
+ * @param v (Inspect*)
+ * @param x (IValue*)
+ * @return (void)
+ */
+void inspect_read_value(Inspect* v, IValue* x) {
+    if (x->asked || !x->object)
         return;
     const Json* r =
-        inspect_ask(v, "Runtime.getProperties",
-                    "{'objectId':%z,'ownProperties':true,'generatePreview':true}", x->object);
+        inspect_want(v, "Runtime.getProperties",
+                     "{'objectId':%z,'ownProperties':true,'generatePreview':true}", x->object);
     x->asked        = r != NULL;
+    x->waits        = !r && v->late;
     const Json *own = json_get(r, "result"), *inner = json_get(r, "internalProperties");
     for (const Json* e = own ? own->child : NULL; e && x->kids.n < KIDS_MAX; e = e->next)
         if (json_get(e, "value"))
@@ -400,6 +412,8 @@ void inspect_run(Inspect* v, Str line) {
  */
 void irow_value(Inspect* v, IList* l, IValue* x, int depth) {
     IRow* r = irow_add(l, IR_VALUE, x, depth);
+    if (x->waits && x->open)
+        inspect_read_value(v, x);
     if (x->object)
         r->fold = x->open;
     if (x->name) {

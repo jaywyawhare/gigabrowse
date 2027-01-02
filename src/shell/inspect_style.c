@@ -128,13 +128,13 @@ static void style_rows(Inspect* v, const IStyle* of, const Json* props, Taken* t
             const Str name = d.name, value = d.value;
             const bool vital = str_ends(value, S("!important"));
             const bool gone  = d.off || (e && !json_true(e, "parsedOk")) ||
-                              is_taken(t->vital.p, t->vital.n, name) ||
-                              (!vital && is_taken(t->names.p, t->names.n, name));
-            IStyle* one = arena_alloc(&v->rows, sizeof *one);
-            *one        = *of;
-            one->one    = d.all;
-            one->off    = d.off;
-            IRow* r     = irow_add(&v->right, of->sheet.n ? IR_STYLE : IR_NOTE, one, 1);
+                               is_taken(t->vital.p, t->vital.n, name) ||
+                               (!vital && is_taken(t->names.p, t->names.n, name));
+            IStyle* one      = arena_alloc(&v->rows, sizeof *one);
+            *one             = *of;
+            one->one         = d.all;
+            one->off         = d.off;
+            IRow* r          = irow_add(&v->right, of->sheet.n ? IR_STYLE : IR_NOTE, one, 1);
             if (of->sheet.n)
                 r->box = !d.off;
             irow_text(r, name, gone ? INK_DIM : INK_NAME);
@@ -706,8 +706,8 @@ void istyle_look(Inspect* v) {
     v->restyle     = false;
     v->stale       = true;
     v->styles.n = v->computed.n = 0;
-    if (n && inspect_ask(v, all ? "CSS.getComputedStyleForNode" : "CSS.getMatchedStylesForNode",
-                         "{'nodeId':%d}", n->id))
+    if (n && inspect_want(v, all ? "CSS.getComputedStyleForNode" : "CSS.getMatchedStylesForNode",
+                          "{'nodeId':%d}", n->id))
         buf_puts(all ? &v->computed : &v->styles, buf_str(&v->got));
     if (!all && n)
         look_up_values(v, n->id);

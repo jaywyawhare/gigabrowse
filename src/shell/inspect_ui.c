@@ -346,6 +346,8 @@ void inspect_frame(Win* w) {
         chrome_layout(w);
         inspect_rows_anew(w, v);
     }
+    if (!app.in_page)
+        inspect_wanted_used(v);
     settle(&v->left);
     settle(&v->right);
 }
